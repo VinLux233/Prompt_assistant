@@ -1,5 +1,47 @@
 <template>
-    <div class="CascadeAssistant4">
+    <div class="CascadeAssistantShell">
+        <!-- 全局毛玻璃 Toast 悬浮通知 -->
+        <transition name="toast-slide">
+            <div v-if="toastMessage" class="pa-toast" :class="`toast-${toastType}`">
+                <span>{{ toastMessage }}</span>
+            </div>
+        </transition>
+
+        <!-- 3 步轻量新手引导气泡 -->
+        <div v-if="showOnboarding" class="onboarding-card">
+            <div class="ob-head">
+                <span class="ob-badge">✨ 快速上手 ({{ onboardingStep }}/3)</span>
+                <button type="button" class="ob-close" title="跳过引导 (Esc)" @click="dismissOnboarding">×</button>
+            </div>
+            <div class="ob-body">
+                <template v-if="onboardingStep === 1">
+                    <h4>1. 左侧选择或叠加主体支点</h4>
+                    <p>在左侧 8 大资产管线中点击任意支点（如“青年女性”、“巨龙”）。连续点击多个支点可实现<b>多主体同框叠加</b>，右侧会自动串联！</p>
+                </template>
+                <template v-else-if="onboardingStep === 2">
+                    <h4>2. 中间自由挑词与随手造词</h4>
+                    <p>规则一为当前支点专属属性，规则二为跨支点复用的全局词典。找不到想要的词？直接点击卡片末尾 <code>+ 新增词条</code> 输入中文回车自动翻译入库。</p>
+                </template>
+                <template v-else>
+                    <h4>3. 右侧调权、抽卡与一键复制</h4>
+                    <p>鼠标滚轮调整权重 <code>(tag:1.2)</code>，点击 <code>🎲</code> 设为通配符变体池，点击 <code>🚫</code> 一键拉黑到负向词。按 <code>/</code> 或 <code>Ctrl+K</code> 可随时快速搜索。</p>
+                </template>
+            </div>
+            <div class="ob-foot">
+                <button v-if="onboardingStep > 1" type="button" class="ob-btn-sec" @click="onboardingStep--">上一步</button>
+                <button
+                    v-if="onboardingStep < 3"
+                    type="button"
+                    class="ob-btn-pri"
+                    @click="onboardingStep++"
+                >
+                    下一步
+                </button>
+                <button v-else type="button" class="ob-btn-pri" @click="dismissOnboarding">开始创作</button>
+            </div>
+        </div>
+
+        <div class="CascadeAssistant4">
         <!-- 1. 左侧栏 (~224px)：配方管理 + 精简树形导航 + 底部词库管理折叠菜单 -->
         <aside class="nav-sidebar">
             <div class="recipe-section" v-if="tree.quickRecipes">
@@ -152,10 +194,11 @@
                     <div class="search-wrap">
                         <Icon icon="radix-icons:magnifying-glass" class="s-icon" />
                         <input
+                            ref="searchInput"
                             v-model="searchQuery"
                             type="text"
                             class="s-input"
-                            placeholder="搜索支点专属或全局通用词条 (中/英文)..."
+                            placeholder="搜索支点专属或全局通用词条 (按 / 或 Ctrl+K 聚焦)..."
                         />
                         <button v-if="searchQuery" type="button" class="s-clear" @click="searchQuery = ''">×</button>
                     </div>
@@ -623,7 +666,10 @@
                 </div>
 
                 <div v-if="searchQuery && visibleDimensions.length === 0 && visibleOpsCategories.length === 0 && !showAssetSpecCard" class="empty-search">
-                    未找到匹配 “{{ searchQuery }}” 的词条，可点击右上角【+ 录入词库】直接添加。
+                    <Icon icon="radix-icons:magnifying-glass" class="empty-icon" />
+                    <div class="empty-title">未找到匹配 “{{ searchQuery }}” 的词条</div>
+                    <div class="empty-sub">可在各维度卡片末尾点击【+ 新增词条】直接输入中文自动翻译并入库</div>
+                    <button type="button" class="empty-reset-btn" @click="searchQuery = ''">清空搜索条件</button>
                 </div>
             </div>
         </section>
@@ -710,7 +756,7 @@
 
             <!-- 已选语义胶囊区 + 原版 OPS 虚框行内输入 -->
             <div class="inspector-capsules">
-                <div class="sub-hint">滚轮 / +/- 调权 · 拖拽排序 · 点击禁用 · 支持多主体叠加</div>
+                <div class="sub-hint">滚轮调权 · 拖拽排序 · 点击 🎲 设变体 · 点击 🚫 转负向</div>
                 <div class="glass-capsule-list">
                     <div
                         v-for="(cap, idx) in capsules"
@@ -1248,6 +1294,22 @@
                 </div>
             </div>
         </div>
+        </div>
+
+        <!-- 底部 28px 状态微条 -->
+        <footer class="bottom-status-bar">
+            <div class="bsb-left">
+                <span>支点: <b>{{ totalAnchorCount }}</b></span>
+                <span class="bsb-sep">·</span>
+                <span>词条: <b>{{ totalOptionCount }}</b></span>
+            </div>
+            <div class="bsb-center">
+                快捷键：<code>/</code> 或 <code>Ctrl+K</code> 快速搜索 · <code>Esc</code> 关闭弹窗
+            </div>
+            <div class="bsb-right">
+                <a href="https://github.com/VinLux233/Prompt_assistant" target="_blank">MIT Open Source · GitHub</a>
+            </div>
+        </footer>
     </div>
 </template>
 
@@ -1296,6 +1358,7 @@ import {
     cleanTreeForExport,
 } from "../../utils/treeStorage.js"
 
+const ONBOARDING_KEY = "prompt_assistant_onboarded_v1"
 const { copy } = useClipboard({ legacy: true })
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -1441,7 +1504,13 @@ export default Vue.extend({
             adminEditLabel: "",
             adminEditEn: "",
             adminEditNegative: "",
-            // 模板弹窗
+            // Toast 与新手引导
+            toastMessage: "",
+            toastType: "success" as "success" | "info",
+            toastTimer: null as any,
+            showOnboarding: false,
+            onboardingStep: 1,
+            // 词库统计与模板弹窗
             showTemplateModal: false,
             templateName: "" as string,
         }
@@ -1604,6 +1673,24 @@ export default Vue.extend({
             const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
             return this.capsules.filter((c) => !c.disabled && track2Set.has(c.dimId)).length
         },
+        totalAnchorCount(): number {
+            return (this.tree.domains || []).reduce((acc: number, d: any) => acc + (d.anchors ? d.anchors.length : 0), 0)
+        },
+        totalOptionCount(): number {
+            let count = 0
+            for (const d of this.tree.domains || []) {
+                for (const a of d.anchors || []) {
+                    for (const dim of a.dimensions || []) {
+                        count += (dim.options || []).length
+                    }
+                }
+            }
+            for (const cat of this.opsCategories || []) {
+                count += cat.totalCount || 0
+            }
+            count += (this.tree.globalAssetPresets || []).length
+            return count
+        },
         modalAnchors(): any[] {
             if (this.modalDomainId === "__GLOBAL__") return []
             const dom = (this.tree.domains || []).find((d: any) => d.domain_id === this.modalDomainId)
@@ -1623,14 +1710,22 @@ export default Vue.extend({
         },
     },
     created() {
-        const firstDomain = this.tree.domains && this.tree.domains[0]
-        const firstAnchor = firstDomain && firstDomain.anchors && firstDomain.anchors[0]
-        if (firstDomain && firstAnchor) {
-            this.selectAnchor(firstAnchor, firstDomain)
+        const isFirstVisit = !localStorage.getItem(ONBOARDING_KEY) && this.promptHistory.length === 0
+        if (isFirstVisit) {
+            this.initColdStartSample()
+            this.showOnboarding = true
+        } else {
+            const firstDomain = this.tree.domains && this.tree.domains[0]
+            const firstAnchor = firstDomain && firstDomain.anchors && firstDomain.anchors[0]
+            if (firstDomain && firstAnchor) {
+                this.selectAnchor(firstAnchor, firstDomain)
+            }
         }
     },
     mounted() {
         window.addEventListener("open-admin-login", this.openAdminLogin)
+        window.addEventListener("open-onboarding-guide", this.reopenOnboarding)
+        window.addEventListener("keydown", this.onGlobalKeydown)
         this.unsubAdminAuth = onAdminAuthChange(async (user: any) => {
             if (user) {
                 this.isAdminMode = true
@@ -1648,11 +1743,89 @@ export default Vue.extend({
     },
     beforeDestroy() {
         window.removeEventListener("open-admin-login", this.openAdminLogin)
+        window.removeEventListener("open-onboarding-guide", this.reopenOnboarding)
+        window.removeEventListener("keydown", this.onGlobalKeydown)
         if (typeof this.unsubAdminAuth === "function") {
             this.unsubAdminAuth()
         }
     },
     methods: {
+        showToast(msg: string, type: "success" | "info" = "success") {
+            this.toastMessage = msg
+            this.toastType = type
+            clearTimeout(this.toastTimer)
+            this.toastTimer = setTimeout(() => {
+                this.toastMessage = ""
+            }, 2400)
+        },
+        initColdStartSample() {
+            const humDom = (this.tree.domains || []).find((d: any) => d.domain_id === "dom_characters")
+            const femAnc = humDom && (humDom.anchors || []).find((a: any) => a.id === "anc_female_adult")
+            if (humDom && femAnc) {
+                this.selectAnchor(femAnc, humDom)
+                const outfitDim = (femAnc.dimensions || []).find((d: any) => d.dim_id === "outfit_material")
+                const scifiOpt = outfitDim && (outfitDim.options || []).find((o: any) => o.id === "out_f_scifi")
+                if (scifiOpt) {
+                    this.toggleOption("outfit_material", "outfit_material", scifiOpt)
+                }
+            }
+            const dofOpt = this.findOpsOptionById("ops_dict_depth of field")
+            if (dofOpt) this.toggleOption("ops_effect", "ops_effect", dofOpt)
+            const cineOpt = this.findOpsOptionById("ops_dict_cinematic lighting")
+            if (cineOpt) this.toggleOption("ops_effect", "ops_effect", cineOpt)
+            if (this.negativePresets && this.negativePresets[0]) {
+                this.toggleNegativePreset(this.negativePresets[0])
+            }
+        },
+        findOpsOptionById(optId: string) {
+            for (const cat of this.opsCategories || []) {
+                for (const sub of cat.subGroups || []) {
+                    const found = (sub.options || []).find((o: any) => o.id === optId)
+                    if (found) return found
+                }
+            }
+            return null
+        },
+        dismissOnboarding() {
+            this.showOnboarding = false
+            localStorage.setItem(ONBOARDING_KEY, "1")
+        },
+        reopenOnboarding() {
+            this.onboardingStep = 1
+            this.showOnboarding = true
+        },
+        onGlobalKeydown(e: KeyboardEvent) {
+            const target = e.target as HTMLElement | null
+            const isTyping =
+                target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
+
+            if ((e.key === "/" && !isTyping) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+                e.preventDefault()
+                const input = this.$refs.searchInput as HTMLInputElement | undefined
+                if (input) {
+                    input.focus()
+                    input.select()
+                }
+                return
+            }
+
+            if (e.key === "Escape") {
+                this.showOnboarding = false
+                this.showEntryModal = false
+                this.showTemplateModal = false
+                this.showAnchorModal = false
+                this.showDuplicateModal = false
+                this.showAdminLoginModal = false
+                this.showAdminDrawer = false
+                this.showAdminEditModal = false
+                this.showHistoryDrawer = false
+                this.showRecipeDropdown = false
+                this.showLibMenu = false
+                this.cancelInlineInput()
+                this.cancelNegInlineInput()
+                this.cancelDimInlineAdd()
+            }
+        },
         getColor(colorType: string): string {
             return (this.tree.categoryColors && this.tree.categoryColors[colorType]) || "#6366F1"
         },
@@ -2171,7 +2344,7 @@ export default Vue.extend({
                 this.refreshTreeFromPatches()
                 this.toggleOption(target.dimId, target.dimId, { ...newOpt, _isCustom: true })
                 if (this.shareToCommunity && this.cloudOnline) {
-                    await submitCommunityTag({
+                    const res = await submitCommunityTag({
                         domain_id: this.selectedDomainId,
                         anchor_id: this.selectedAnchorId,
                         dim_id: target.dimId,
@@ -2179,6 +2352,7 @@ export default Vue.extend({
                         en: newOpt.en,
                         author_name: this.authorName,
                     })
+                    if (res.ok) this.showToast("☁️ 词条已提交至社区待审池", "info")
                     this.loadCommunityForAnchor(this.selectedAnchorId)
                 }
             } else {
@@ -2191,7 +2365,7 @@ export default Vue.extend({
                 this.refreshTreeFromPatches()
                 this.toggleOption(target.colorType, target.colorType, { ...newOpt, _isCustom: true })
                 if (this.shareToCommunity && this.cloudOnline) {
-                    await submitCommunityTag({
+                    const res = await submitCommunityTag({
                         domain_id: "__OPS__",
                         anchor_id: "__OPS__",
                         dim_id: `${target.catName}/${target.subName}`,
@@ -2199,6 +2373,7 @@ export default Vue.extend({
                         en: newOpt.en,
                         author_name: this.authorName,
                     })
+                    if (res.ok) this.showToast("☁️ 词条已提交至社区待审池", "info")
                     this.loadCommunityForAnchor(this.selectedAnchorId)
                 }
             }
@@ -2623,6 +2798,7 @@ export default Vue.extend({
             this.refreshTreeFromPatches()
             this.selectedRecipeId = recipe.id
             this.showTemplateModal = false
+            this.showToast(`★ 已保存配方「${name}」`)
         },
         toggleOption(dimId: string, colorType: string, opt: any) {
             const existingIdx = this.capsules.findIndex((c) => c.id === opt.id)
@@ -2725,6 +2901,7 @@ export default Vue.extend({
                 autoNegativeEnabled: this.autoNegativeEnabled,
             })
             this.justCopied = true
+            this.showToast("✓ 已复制正向 Prompt，可直接粘贴至 ComfyUI")
             clearTimeout(this.copyTimer)
             this.copyTimer = setTimeout(() => {
                 this.justCopied = false
@@ -2734,6 +2911,7 @@ export default Vue.extend({
             if (!this.compiledNegative) return
             copy(this.compiledNegative)
             this.justCopiedNeg = true
+            this.showToast("✓ 已复制 Negative Prompt")
             clearTimeout(this.copyNegTimer)
             this.copyNegTimer = setTimeout(() => {
                 this.justCopiedNeg = false
@@ -2744,9 +2922,196 @@ export default Vue.extend({
 </script>
 
 <style lang="scss">
+.CascadeAssistantShell {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 46px);
+    background: #0B0D11;
+    color: #e2e8f0;
+    position: relative;
+
+    @media screen and (max-width: 1080px) {
+        height: auto;
+    }
+
+    .pa-toast {
+        position: fixed;
+        top: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 400;
+        background: rgba(18, 21, 28, 0.86);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        color: #a7f3d0;
+        padding: 8px 16px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 600;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        pointer-events: none;
+
+        &.toast-info {
+            border-color: rgba(56, 189, 248, 0.45);
+            color: #bae6fd;
+        }
+    }
+
+    .toast-slide-enter-active,
+    .toast-slide-leave-active {
+        transition: all 0.22s ease;
+    }
+    .toast-slide-enter,
+    .toast-slide-leave-to {
+        opacity: 0;
+        transform: translate(-50%, -10px);
+    }
+
+    .onboarding-card {
+        position: fixed;
+        bottom: 42px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 440px;
+        max-width: calc(100vw - 32px);
+        z-index: 350;
+        background: rgba(18, 21, 28, 0.92);
+        backdrop-filter: blur(16px);
+        border: 1px solid rgba(139, 92, 246, 0.45);
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+        .ob-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+
+            .ob-badge {
+                font-size: 11.5px;
+                font-weight: 700;
+                color: #c4b5fd;
+                background: rgba(139, 92, 246, 0.18);
+                padding: 2px 8px;
+                border-radius: 999px;
+            }
+
+            .ob-close {
+                border: none;
+                background: transparent;
+                color: #64748b;
+                font-size: 18px;
+                cursor: pointer;
+                &:hover {
+                    color: #fff;
+                }
+            }
+        }
+
+        .ob-body {
+            h4 {
+                margin: 0 0 5px;
+                font-size: 14px;
+                color: #f8fafc;
+            }
+            p {
+                margin: 0;
+                font-size: 12.5px;
+                line-height: 1.55;
+                color: #94a3b8;
+            }
+            code {
+                background: #181C25;
+                padding: 1px 5px;
+                border-radius: 4px;
+                color: #38bdf8;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 11.5px;
+            }
+        }
+
+        .ob-foot {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 12px;
+
+            .ob-btn-sec {
+                background: transparent;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                color: #cbd5e1;
+                font-size: 12px;
+                padding: 5px 11px;
+                border-radius: 6px;
+                cursor: pointer;
+            }
+            .ob-btn-pri {
+                background: rgba(139, 92, 246, 0.3);
+                border: 1px solid rgba(139, 92, 246, 0.6);
+                color: #f3e8ff;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 5px 13px;
+                border-radius: 6px;
+                cursor: pointer;
+                &:hover {
+                    background: rgba(139, 92, 246, 0.45);
+                }
+            }
+        }
+    }
+
+    .bottom-status-bar {
+        height: 28px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        background: #0B0D11;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        font-size: 11px;
+        color: #64748b;
+
+        b {
+            color: #94a3b8;
+            font-family: "JetBrains Mono", monospace;
+        }
+
+        .bsb-sep {
+            margin: 0 6px;
+        }
+
+        .bsb-center {
+            @media screen and (max-width: 760px) {
+                display: none;
+            }
+            code {
+                background: #12151C;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                padding: 0 4px;
+                border-radius: 3px;
+                color: #94a3b8;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 10px;
+            }
+        }
+
+        .bsb-right a {
+            color: #64748b;
+            text-decoration: none;
+            &:hover {
+                color: #cbd5e1;
+            }
+        }
+    }
+}
+
 .CascadeAssistant4 {
     display: flex;
-    height: calc(100vh - 52px);
+    flex: 1;
+    min-height: 0;
     background: #0B0D11;
     color: #e2e8f0;
     overflow: hidden;
@@ -3838,10 +4203,42 @@ export default Vue.extend({
             background: #12151C;
             border: 1px dashed rgba(255, 255, 255, 0.1);
             border-radius: 10px;
-            padding: 28px;
+            padding: 32px 20px;
             text-align: center;
             color: #64748b;
-            font-size: 13px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+
+            .empty-icon {
+                font-size: 26px;
+                color: #475569;
+                opacity: 0.7;
+            }
+            .empty-title {
+                font-size: 13.5px;
+                font-weight: 600;
+                color: #94a3b8;
+            }
+            .empty-sub {
+                font-size: 12px;
+                color: #64748b;
+            }
+            .empty-reset-btn {
+                margin-top: 4px;
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                color: #cbd5e1;
+                font-size: 12px;
+                padding: 5px 12px;
+                border-radius: 6px;
+                cursor: pointer;
+                &:hover {
+                    border-color: rgba(139, 92, 246, 0.5);
+                    color: #fff;
+                }
+            }
         }
     }
 
