@@ -1,8 +1,7 @@
-import axios from "axios"
+import { createClient } from "@supabase/supabase-js"
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || "").replace(/\/$/, "")
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ""
-const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || "admin123"
 
 const DEVICE_UUID_KEY = "prompt_assistant_device_uuid"
 const AUTHOR_NAME_KEY = "prompt_assistant_author_name"
@@ -17,6 +16,15 @@ export function isCloudEnabled() {
             !SUPABASE_ANON_KEY.includes("your-supabase-anon-key")
     )
 }
+
+export const supabase = isCloudEnabled()
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: {
+              persistSession: true,
+              autoRefreshToken: true,
+          },
+      })
+    : null
 
 export function getDeviceId() {
     let id = localStorage.getItem(DEVICE_UUID_KEY)
@@ -40,50 +48,75 @@ export function saveAuthorName(name) {
     return clean
 }
 
-export function verifyAdminPassword(inputPwd) {
-    return String(inputPwd || "") === String(ADMIN_PASSWORD)
+/**
+ * Supabase Auth: 管理员邮箱密码登录
+ */
+export async function signInAdmin(email, password) {
+    if (!supabase) {
+        return { ok: false, error: "当前为纯本地模式，请先配置 Supabase 环境变量" }
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+        email: (email || "").trim(),
+        password: password || "",
+    })
+    if (error) {
+        return { ok: false, error: error.message || "邮箱或密码错误" }
+    }
+    return { ok: true, user: data?.user || null }
 }
 
-function getHeaders(extra = {}) {
-    return {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        "Content-Type": "application/json",
-        ...extra,
+/**
+ * Supabase Auth: 退出管理员登录
+ */
+export async function signOutAdmin() {
+    if (!supabase) return
+    await supabase.auth.signOut().catch(() => {})
+}
+
+/**
+ * Supabase Auth: 监听登录态变化并同步初始 session
+ */
+export function onAdminAuthChange(callback) {
+    if (!supabase) {
+        callback(null)
+        return () => {}
+    }
+    supabase.auth.getSession().then(({ data }) => {
+        callback(data?.session?.user || null)
+    })
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        callback(session?.user || null)
+    })
+    return () => {
+        data?.subscription?.unsubscribe()
     }
 }
 
 /**
- * Fetch community tags (pending & official) for an anchor (and __OPS__ global dict),
- * along with the current device's voted tag IDs.
- * Gracefully degrades to empty arrays when offline or unconfigured.
+ * 拉取当前支点（及 __OPS__ 全局词典）的社区词条与本机投票状态
  */
 export async function fetchCommunityContext(anchorId) {
-    if (!isCloudEnabled()) {
+    if (!supabase) {
         return { tags: [], votedIds: new Set(), online: false }
     }
     try {
         const deviceId = getDeviceId()
-        const anchorFilter = anchorId ? `in.(${anchorId},__OPS__)` : `eq.__OPS__`
+        const anchorIds = anchorId ? [anchorId, "__OPS__"] : ["__OPS__"]
         const [tagsRes, votesRes] = await Promise.all([
-            axios.get(`${SUPABASE_URL}/rest/v1/community_tags`, {
-                headers: getHeaders(),
-                params: {
-                    anchor_id: anchorFilter,
-                    status: "in.(pending,official)",
-                    order: "votes.desc,created_at.desc",
-                },
-                timeout: 4000,
-            }),
-            axios.get(`${SUPABASE_URL}/rest/v1/tag_votes`, {
-                headers: getHeaders(),
-                params: {
-                    device_id: `eq.${deviceId}`,
-                    select: "tag_id",
-                },
-                timeout: 4000,
-            }),
+            supabase
+                .from("community_tags")
+                .select("*")
+                .in("anchor_id", anchorIds)
+                .in("status", ["pending", "official"])
+                .order("votes", { ascending: false })
+                .order("created_at", { ascending: false }),
+            supabase
+                .from("tag_votes")
+                .select("tag_id")
+                .eq("device_id", deviceId),
         ])
+
+        if (tagsRes.error) throw tagsRes.error
         const votedIds = new Set((votesRes.data || []).map((v) => v.tag_id))
         return {
             tags: Array.isArray(tagsRes.data) ? tagsRes.data : [],
@@ -97,8 +130,7 @@ export async function fetchCommunityContext(anchorId) {
 }
 
 /**
- * Weighted random selection of 2-3 pending community tags for a dimension.
- * Higher votes = higher selection probability.
+ * 按票数加权随机抽取 2~3 条待审社区词条
  */
 export function pickWeightedRandomPending(pendingList = [], limit = 3) {
     if (pendingList.length <= limit) return pendingList.slice()
@@ -125,18 +157,18 @@ export function pickWeightedRandomPending(pendingList = [], limit = 3) {
 }
 
 /**
- * Submit a new community tag (status: pending, votes: 1) and record creator's initial vote.
+ * 提交新词条至社区 pending 池 (votes = 1)
  */
 export async function submitCommunityTag({ domain_id, anchor_id, dim_id, label, en, negative = "", author_name }) {
-    if (!isCloudEnabled()) {
+    if (!supabase) {
         return { ok: false, offline: true }
     }
     try {
         const deviceId = getDeviceId()
         const cleanAuthor = saveAuthorName(author_name)
-        const res = await axios.post(
-            `${SUPABASE_URL}/rest/v1/community_tags`,
-            {
+        const { data, error } = await supabase
+            .from("community_tags")
+            .insert({
                 domain_id: domain_id || "custom",
                 anchor_id,
                 dim_id,
@@ -146,23 +178,19 @@ export async function submitCommunityTag({ domain_id, anchor_id, dim_id, label, 
                 author_name: cleanAuthor,
                 votes: 1,
                 status: "pending",
-            },
-            {
-                headers: getHeaders({ Prefer: "return=representation" }),
-                timeout: 4000,
-            }
-        )
-        const created = Array.isArray(res.data) ? res.data[0] : res.data
-        if (created?.id) {
-            await axios
-                .post(
-                    `${SUPABASE_URL}/rest/v1/tag_votes`,
-                    { tag_id: created.id, device_id: deviceId },
-                    { headers: getHeaders(), timeout: 3000 }
-                )
+            })
+            .select()
+            .single()
+
+        if (error) throw error
+        if (data?.id) {
+            await supabase
+                .from("tag_votes")
+                .insert({ tag_id: data.id, device_id: deviceId })
+                .then(() => {})
                 .catch(() => {})
         }
-        return { ok: true, tag: created }
+        return { ok: true, tag: data }
     } catch (err) {
         console.warn("[communityService] Submit failed, saved locally only:", err?.message)
         return { ok: false, offline: true }
@@ -170,18 +198,18 @@ export async function submitCommunityTag({ domain_id, anchor_id, dim_id, label, 
 }
 
 /**
- * Toggle vote for a community tag via atomic RPC (auto-promotes to official at 20 votes).
+ * 原子点赞/取消点赞（满 20 赞自动晋级 official）
  */
 export async function toggleCommunityVote(tagId) {
-    if (!isCloudEnabled()) return null
+    if (!supabase) return null
     try {
         const deviceId = getDeviceId()
-        const res = await axios.post(
-            `${SUPABASE_URL}/rest/v1/rpc/toggle_tag_vote`,
-            { p_tag_id: tagId, p_device_id: deviceId },
-            { headers: getHeaders(), timeout: 4000 }
-        )
-        return res.data
+        const { data, error } = await supabase.rpc("toggle_tag_vote", {
+            p_tag_id: tagId,
+            p_device_id: deviceId,
+        })
+        if (error) throw error
+        return data
     } catch (err) {
         console.warn("[communityService] Toggle vote failed:", err?.message)
         return null
@@ -189,63 +217,51 @@ export async function toggleCommunityVote(tagId) {
 }
 
 /**
- * Admin: fetch all pending community tags across all domains/anchors.
+ * 管理员：拉取全库待审核词条
  */
 export async function fetchAllPendingTags() {
-    if (!isCloudEnabled()) return []
+    if (!supabase) return []
     try {
-        const res = await axios.get(`${SUPABASE_URL}/rest/v1/community_tags`, {
-            headers: getHeaders(),
-            params: {
-                status: "eq.pending",
-                order: "votes.desc,created_at.desc",
-            },
-            timeout: 4000,
-        })
-        return Array.isArray(res.data) ? res.data : []
+        const { data, error } = await supabase
+            .from("community_tags")
+            .select("*")
+            .eq("status", "pending")
+            .order("votes", { ascending: false })
+            .order("created_at", { ascending: false })
+        if (error) throw error
+        return Array.isArray(data) ? data : []
     } catch {
         return []
     }
 }
 
 /**
- * Admin: approve (promote to official) with optional edited label/en/negative via RPC.
+ * 管理员：破格录用或编辑后录用（受 RLS auth.role() = 'authenticated' 保护）
  */
 export async function adminApproveTag(tagId, patch = {}) {
-    if (!isCloudEnabled()) return false
+    if (!supabase) return false
     try {
-        await axios.post(
-            `${SUPABASE_URL}/rest/v1/rpc/admin_review_tag`,
-            {
-                p_tag_id: tagId,
-                p_status: "official",
-                p_label: patch.label ?? null,
-                p_en: patch.en ?? null,
-                p_negative: patch.negative ?? null,
-            },
-            { headers: getHeaders(), timeout: 4000 }
-        )
-        return true
+        const { error } = await supabase
+            .from("community_tags")
+            .update({ ...patch, status: "official" })
+            .eq("id", tagId)
+        return !error
     } catch {
         return false
     }
 }
 
 /**
- * Admin: reject/hide a community tag via RPC.
+ * 管理员：拒绝屏蔽（受 RLS auth.role() = 'authenticated' 保护）
  */
 export async function adminRejectTag(tagId) {
-    if (!isCloudEnabled()) return false
+    if (!supabase) return false
     try {
-        await axios.post(
-            `${SUPABASE_URL}/rest/v1/rpc/admin_review_tag`,
-            {
-                p_tag_id: tagId,
-                p_status: "rejected",
-            },
-            { headers: getHeaders(), timeout: 4000 }
-        )
-        return true
+        const { error } = await supabase
+            .from("community_tags")
+            .update({ status: "rejected" })
+            .eq("id", tagId)
+        return !error
     } catch {
         return false
     }

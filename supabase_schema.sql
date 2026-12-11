@@ -74,42 +74,17 @@ begin
 end;
 $$;
 
--- 4. 管理员审核 RPC 函数 (SECURITY DEFINER，避免向 anon 开放直接 UPDATE 权限)
-create or replace function public.admin_review_tag(
-    p_tag_id uuid,
-    p_status text,
-    p_label text default null,
-    p_en text default null,
-    p_negative text default null
-)
-returns boolean
-language plpgsql
-security definer
-as $$
-begin
-    if p_status not in ('official', 'rejected') then
-        raise exception 'Invalid target status: %', p_status;
-    end if;
+-- 移除旧版弱校验 RPC（管理员审核现直接由 Supabase Auth + RLS 保护）
+drop function if exists public.admin_review_tag(uuid, text, text, text, text);
 
-    update public.community_tags
-    set status = p_status,
-        label = coalesce(nullif(trim(p_label), ''), label),
-        en = coalesce(nullif(trim(p_en), ''), en),
-        negative = coalesce(p_negative, negative)
-    where id = p_tag_id;
-
-    return found;
-end;
-$$;
-
--- 5. 行级安全策略 (RLS) - 严格限制匿名用户只能提交 status='pending' 且 votes=1
+-- 4. 行级安全策略 (RLS) - 严格隔离匿名投稿与认证管理员权限
 alter table public.community_tags enable row level security;
 alter table public.tag_votes enable row level security;
 
 drop policy if exists "Allow public read non-rejected tags" on public.community_tags;
 create policy "Allow public read non-rejected tags"
     on public.community_tags for select
-    using (status in ('pending', 'official'));
+    using (status in ('pending', 'official') or auth.role() = 'authenticated');
 
 drop policy if exists "Allow public insert pending tags" on public.community_tags;
 create policy "Allow public insert pending tags"
@@ -117,6 +92,16 @@ create policy "Allow public insert pending tags"
     with check (status = 'pending' and votes = 1);
 
 drop policy if exists "Allow public update tags" on public.community_tags;
+drop policy if exists "Allow authenticated admin update tags" on public.community_tags;
+create policy "Allow authenticated admin update tags"
+    on public.community_tags for update
+    using (auth.role() = 'authenticated')
+    with check (auth.role() = 'authenticated');
+
+drop policy if exists "Allow authenticated admin delete tags" on public.community_tags;
+create policy "Allow authenticated admin delete tags"
+    on public.community_tags for delete
+    using (auth.role() = 'authenticated');
 
 drop policy if exists "Allow public read votes" on public.tag_votes;
 create policy "Allow public read votes"
@@ -133,10 +118,10 @@ create policy "Allow public delete own votes"
     on public.tag_votes for delete
     using (true);
 
--- 6. 显式授予 anon / authenticated 角色最小必要权限 (禁止直接 UPDATE community_tags)
+-- 5. 最小必要权限分配 (anon 仅可读/插 pending，authenticated 管理员可审改删)
 grant usage on schema public to anon, authenticated;
-revoke update, delete on public.community_tags from anon, authenticated;
-grant select, insert on public.community_tags to anon, authenticated;
+revoke update, delete on public.community_tags from anon;
+grant select, insert on public.community_tags to anon;
+grant select, insert, update, delete on public.community_tags to authenticated;
 grant select, insert, delete on public.tag_votes to anon, authenticated;
 grant execute on function public.toggle_tag_vote(uuid, text) to anon, authenticated;
-grant execute on function public.admin_review_tag(uuid, text, text, text, text) to anon, authenticated;

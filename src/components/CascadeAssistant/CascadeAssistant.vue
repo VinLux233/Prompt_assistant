@@ -137,7 +137,7 @@
             <div v-if="isAdminMode" class="admin-status-bar">
                 <div class="admin-left">
                     <span class="admin-badge">🛡️ 管理员审核模式</span>
-                    <span class="admin-hint">可直接破格录用、编辑或屏蔽社区待审词条</span>
+                    <span class="admin-hint">{{ adminUserEmail || "已认证管理员" }}</span>
                 </div>
                 <div class="admin-right">
                     <button type="button" class="admin-pool-btn" @click="openAdminDrawer">
@@ -1024,20 +1024,29 @@
             </div>
         </div>
 
-        <!-- 弹窗 5：管理员密码验证 -->
+        <!-- 弹窗 5：管理员 Supabase Auth 邮箱密码验证 -->
         <div v-if="showAdminLoginModal" class="modal-backdrop" @click.self="showAdminLoginModal = false">
             <div class="modal-card modal-card-sm">
                 <div class="modal-header">
-                    <h3>🛡️ 管理员审核模式验证</h3>
+                    <h3>🛡️ 管理员账号登录</h3>
                     <button type="button" class="modal-close" @click="showAdminLoginModal = false">×</button>
                 </div>
                 <div class="modal-body">
                     <div class="form-field">
-                        <label>管理员密码 *</label>
+                        <label>管理员邮箱 (Email) *</label>
+                        <input
+                            v-model="adminEmailInput"
+                            type="email"
+                            placeholder="admin@example.com"
+                            @keydown.enter.prevent="submitAdminLogin"
+                        />
+                    </div>
+                    <div class="form-field">
+                        <label>登录密码 (Password) *</label>
                         <input
                             v-model="adminPasswordInput"
                             type="password"
-                            placeholder="请输入 VITE_ADMIN_PASSWORD (默认 admin123)"
+                            placeholder="请输入 Supabase 管理员密码"
                             @keydown.enter.prevent="submitAdminLogin"
                         />
                     </div>
@@ -1045,7 +1054,9 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn-secondary" @click="showAdminLoginModal = false">取消</button>
-                    <button type="button" class="btn-primary" @click="submitAdminLogin">进入管理模式</button>
+                    <button type="button" class="btn-primary" :disabled="isAdminLoggingIn" @click="submitAdminLogin">
+                        {{ isAdminLoggingIn ? "验证中..." : "登录管理模式" }}
+                    </button>
                 </div>
             </div>
         </div>
@@ -1131,7 +1142,9 @@ import { findDuplicateOption, detectSoftConflicts } from "../../utils/conflictDe
 import {
     isCloudEnabled,
     getSavedAuthorName,
-    verifyAdminPassword,
+    signInAdmin,
+    signOutAdmin,
+    onAdminAuthChange,
     fetchCommunityContext,
     pickWeightedRandomPending,
     submitCommunityTag,
@@ -1262,11 +1275,15 @@ export default Vue.extend({
             communityTags: [] as any[],
             votedTagIds: new Set<string>(),
             communityRollSeed: 0,
-            // 管理员审核模式
+            // 管理员审核模式 (Supabase Auth)
             isAdminMode: false,
+            adminUserEmail: "",
+            unsubAdminAuth: null as any,
             showAdminLoginModal: false,
+            adminEmailInput: "",
             adminPasswordInput: "",
             adminLoginError: "",
+            isAdminLoggingIn: false,
             showAdminDrawer: false,
             allPendingTags: [] as any[],
             showAdminEditModal: false,
@@ -1447,12 +1464,26 @@ export default Vue.extend({
     },
     mounted() {
         window.addEventListener("open-admin-login", this.openAdminLogin)
+        this.unsubAdminAuth = onAdminAuthChange(async (user: any) => {
+            if (user) {
+                this.isAdminMode = true
+                this.adminUserEmail = user.email || ""
+                this.allPendingTags = await fetchAllPendingTags()
+            } else {
+                this.isAdminMode = false
+                this.adminUserEmail = ""
+                this.showAdminDrawer = false
+            }
+        })
         if (window.location.search.includes("admin=1")) {
             this.openAdminLogin()
         }
     },
     beforeDestroy() {
         window.removeEventListener("open-admin-login", this.openAdminLogin)
+        if (typeof this.unsubAdminAuth === "function") {
+            this.unsubAdminAuth()
+        }
     },
     methods: {
         getColor(colorType: string): string {
@@ -1581,16 +1612,30 @@ export default Vue.extend({
             this.showAdminLoginModal = true
         },
         async submitAdminLogin() {
-            if (!verifyAdminPassword(this.adminPasswordInput)) {
-                this.adminLoginError = "密码错误，请检查 VITE_ADMIN_PASSWORD"
+            if (!this.adminEmailInput.trim() || !this.adminPasswordInput) {
+                this.adminLoginError = "请输入邮箱和密码"
                 return
             }
-            this.isAdminMode = true
-            this.showAdminLoginModal = false
-            this.allPendingTags = await fetchAllPendingTags()
+            this.isAdminLoggingIn = true
+            this.adminLoginError = ""
+            try {
+                const res = await signInAdmin(this.adminEmailInput, this.adminPasswordInput)
+                if (!res.ok) {
+                    this.adminLoginError = res.error || "登录失败"
+                    return
+                }
+                this.isAdminMode = true
+                this.adminUserEmail = res.user?.email || this.adminEmailInput.trim()
+                this.showAdminLoginModal = false
+                this.allPendingTags = await fetchAllPendingTags()
+            } finally {
+                this.isAdminLoggingIn = false
+            }
         },
-        exitAdminMode() {
+        async exitAdminMode() {
+            await signOutAdmin()
             this.isAdminMode = false
+            this.adminUserEmail = ""
             this.showAdminDrawer = false
         },
         async openAdminDrawer() {
