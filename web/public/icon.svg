@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="pa_grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0B0D11" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="url(#pa_grad)" stroke-width="2.5" stroke-opacity="0.85" />
+  <path d="M20 20H35C40.5 20 44 23.2 44 28C44 32.8 40.5 36 35 36H26V45H20V20ZM26 25V31H34.5C36.8 31 38.2 29.8 38.2 28C38.2 26.2 36.8 25 34.5 25H26Z" fill="url(#pa_grad)" />
+  <circle cx="44" cy="43" r="4.5" fill="#14B8A6" />
+</svg>

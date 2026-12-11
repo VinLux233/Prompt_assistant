@@ -1,0 +1,4529 @@
+<template>
+    <div class="CascadeAssistant4">
+        <!-- 1. 左侧栏 (~224px)：配方管理 + 精简树形导航 + 底部词库管理折叠菜单 -->
+        <aside class="nav-sidebar">
+            <div class="recipe-section" v-if="tree.quickRecipes">
+                <div class="sidebar-label">
+                    <Icon icon="radix-icons:lightning-bolt" />
+                    <span>管线一键配方</span>
+                    <span class="rec-count">{{ tree.quickRecipes.length }}</span>
+                </div>
+                <div class="recipe-dropdown-wrap">
+                    <button
+                        type="button"
+                        class="recipe-trigger"
+                        @click="showRecipeDropdown = !showRecipeDropdown"
+                    >
+                        <span class="rec-curr">{{ currentRecipeLabel || "选择预设配方..." }}</span>
+                        <Icon :icon="showRecipeDropdown ? 'radix-icons:chevron-up' : 'radix-icons:chevron-down'" />
+                    </button>
+                    <div v-show="showRecipeDropdown" class="recipe-menu">
+                        <div
+                            v-for="rec in tree.quickRecipes"
+                            :key="rec.id"
+                            class="recipe-item"
+                            :class="{ active: selectedRecipeId === rec.id }"
+                            @click="selectRecipeItem(rec)"
+                        >
+                            <span class="rec-item-label">{{ rec.label }}</span>
+                            <button
+                                type="button"
+                                class="rec-del-btn"
+                                title="删除此配方"
+                                @click.stop="deleteRecipe(rec)"
+                            >
+                                <Icon icon="radix-icons:trash" />
+                            </button>
+                        </div>
+                        <div v-if="tree.quickRecipes.length === 0" class="recipe-empty">
+                            暂无配方，可在右侧点击【存为模板】
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tree-scroll">
+                <div class="sidebar-label">
+                    <Icon icon="radix-icons:layers" />
+                    <span>资产管线</span>
+                    <span class="ver-tag">v{{ tree.version }}</span>
+                </div>
+                <div v-for="domain in tree.domains" :key="domain.domain_id" class="domain-block">
+                    <button
+                        type="button"
+                        class="domain-btn"
+                        :class="{ expanded: isDomainExpanded(domain.domain_id) }"
+                        @click="toggleDomain(domain.domain_id)"
+                    >
+                        <Icon
+                            class="chev"
+                            :icon="
+                                isDomainExpanded(domain.domain_id)
+                                    ? 'radix-icons:chevron-down'
+                                    : 'radix-icons:chevron-right'
+                            "
+                        />
+                        <span class="dom-name">{{ domain.domain_name }}</span>
+                    </button>
+                    <div v-show="isDomainExpanded(domain.domain_id)" class="anchor-children">
+                        <button
+                            v-for="anchor in domain.anchors"
+                            :key="anchor.id"
+                            type="button"
+                            class="anchor-btn"
+                            :class="{
+                                active: selectedAnchorId === anchor.id,
+                                'in-queue': isAnchorInQueue(anchor.id),
+                            }"
+                            @click="selectAnchor(anchor, domain)"
+                        >
+                            <Icon
+                                :icon="isAnchorInQueue(anchor.id) ? 'radix-icons:check-circled' : 'radix-icons:dot-filled'"
+                                class="anc-icon"
+                            />
+                            <span class="anc-label">{{ anchor.label }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 底部：⚙️ 词库管理折叠菜单 -->
+            <div class="lib-manager-footer">
+                <div v-show="showLibMenu" class="lib-menu-drawer">
+                    <button type="button" class="lib-menu-item primary" @click="openAnchorModal(); showLibMenu = false">
+                        <Icon icon="radix-icons:plus" /> 新增支点 / 分类
+                    </button>
+                    <button type="button" class="lib-menu-item" @click="exportTreeJson(); showLibMenu = false">
+                        <Icon icon="radix-icons:download" /> 导出词库 JSON
+                    </button>
+                    <button type="button" class="lib-menu-item" @click="triggerImportJson(); showLibMenu = false">
+                        <Icon icon="radix-icons:upload" /> 导入词库 JSON
+                    </button>
+                    <button
+                        v-if="hasLocalPatches"
+                        type="button"
+                        class="lib-menu-item danger"
+                        @click="doResetLocalPatches(); showLibMenu = false"
+                    >
+                        <Icon icon="radix-icons:trash" /> 重置本地修改
+                    </button>
+                </div>
+                <button
+                    type="button"
+                    class="lib-manager-trigger"
+                    :class="{ open: showLibMenu }"
+                    @click="showLibMenu = !showLibMenu"
+                >
+                    <Icon icon="radix-icons:gear" />
+                    <span>词库管理</span>
+                    <Icon
+                        class="trigger-chev"
+                        :icon="showLibMenu ? 'radix-icons:chevron-down' : 'radix-icons:chevron-up'"
+                    />
+                </button>
+                <input
+                    ref="importFileInput"
+                    type="file"
+                    accept=".json,application/json"
+                    style="display: none"
+                    @change="onImportFileChange"
+                />
+            </div>
+        </aside>
+
+        <!-- 2. 中间主画布：管理员状态条 + 搜索栏 + 规则一 + 规则二 -->
+        <section class="center-canvas">
+            <!-- 隐藏管理员审核模式状态条 -->
+            <div v-if="isAdminMode" class="admin-status-bar">
+                <div class="admin-left">
+                    <span class="admin-badge">🛡️ 管理员审核模式</span>
+                    <span class="admin-hint">可直接破格录用、编辑或屏蔽社区待审词条</span>
+                </div>
+                <div class="admin-right">
+                    <button type="button" class="admin-pool-btn" @click="openAdminDrawer">
+                        📋 社区待审池总览 ({{ allPendingTags.length }})
+                    </button>
+                    <button type="button" class="admin-exit-btn" @click="exitAdminMode">退出管理</button>
+                </div>
+            </div>
+
+            <header class="canvas-topbar">
+                <div class="search-action-row">
+                    <div class="search-wrap">
+                        <Icon icon="radix-icons:magnifying-glass" class="s-icon" />
+                        <input
+                            v-model="searchQuery"
+                            type="text"
+                            class="s-input"
+                            placeholder="搜索支点专属或全局通用词条 (中/英文)..."
+                        />
+                        <button v-if="searchQuery" type="button" class="s-clear" @click="searchQuery = ''">×</button>
+                    </div>
+                    <span
+                        class="cloud-status-pill"
+                        :class="{ online: cloudOnline }"
+                        :title="cloudOnline ? '已连接 Supabase 社区共创池' : '未配置云端密钥或离线，当前为纯本地模式'"
+                    >
+                        {{ cloudOnline ? "☁️ 云端共创" : "💾 本地模式" }}
+                    </span>
+                    <button type="button" class="quick-add-btn" @click="openAnchorModal()">
+                        <Icon icon="radix-icons:plus" /> 新增支点
+                    </button>
+                </div>
+            </header>
+
+            <div v-if="selectedAnchor" class="canvas-scroll">
+                <!-- 区块一：规则一（支点专属发散） -->
+                <div class="track-section">
+                    <div class="track-header">
+                        <span class="track-badge track1">规则一</span>
+                        <span class="track-title">支点专属发散</span>
+                        <span class="track-crumb">{{ selectedDomainName }} › <b>{{ selectedAnchor.label }}</b></span>
+                        <span class="track-meta">
+                            {{ searchQuery ? `匹配 ${track1MatchedCount} 项` : `${selectedAnchor.dimensions.length} 个专属维度` }}
+                        </span>
+                    </div>
+
+                    <div class="dimensions-stack">
+                        <div
+                            v-for="dim in visibleDimensions"
+                            :key="dim.dim_id"
+                            class="dim-card"
+                            :style="{ '--dim-color': getColor(dim.dim_id) }"
+                        >
+                            <div class="dim-card-head">
+                                <span class="dim-dot"></span>
+                                <h3 class="dim-title">{{ dim.dim_name }}</h3>
+                                <span class="dim-type">自由多选</span>
+                                <button
+                                    type="button"
+                                    class="dice-btn"
+                                    title="随机灵感：从当前维度随机抽取一个词条"
+                                    @click="pickRandomFromList(dim.dim_id, dim.dim_id, getFilteredSortedOptions(dim))"
+                                >
+                                    🎲
+                                </button>
+                            </div>
+                            <div class="tag-pills-flow">
+                                <div
+                                    v-for="opt in getTrack1DisplayOptions(dim)"
+                                    :key="opt.id"
+                                    class="tag-pill-wrap"
+                                    :class="{ 'is-custom': opt._isCustom }"
+                                >
+                                    <button
+                                        type="button"
+                                        class="tag-pill"
+                                        :class="{
+                                            selected: isOptionSelected(opt.id),
+                                            recommended: opt._recommended,
+                                        }"
+                                        v-tooltip="formatOptionTooltip(opt)"
+                                        @click="toggleOption(dim.dim_id, dim.dim_id, opt)"
+                                    >
+                                        <span class="pill-label">{{ opt.label }}</span>
+                                        <span v-if="opt._recommended" class="pill-rec">推</span>
+                                        <span v-if="opt._isCustom" class="pill-custom-dot" title="自定义词条"></span>
+                                    </button>
+                                    <div v-if="opt._isCustom" class="pill-crud">
+                                        <button
+                                            type="button"
+                                            class="crud-btn"
+                                            title="编辑词条"
+                                            @click.stop="openEditOptionModal(dim, opt)"
+                                        >
+                                            ✎
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="crud-btn del"
+                                            title="删除词条"
+                                            @click.stop="deleteCustomOption(opt)"
+                                        >
+                                            ×
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- 社区待审词条随机推荐 (Track 1) -->
+                                <div
+                                    v-for="ctag in getCommunityPendingForDim(selectedAnchorId, dim.dim_id)"
+                                    :key="ctag.id"
+                                    class="community-pill-wrap"
+                                >
+                                    <button
+                                        type="button"
+                                        class="tag-pill community-pending-pill"
+                                        :class="{ selected: isOptionSelected(ctag.id) }"
+                                        v-tooltip="formatOptionTooltip(ctag)"
+                                        @click="toggleOption(dim.dim_id, dim.dim_id, ctag)"
+                                    >
+                                        <span class="pill-label">{{ ctag.label }}</span>
+                                        <span
+                                            class="vote-chip"
+                                            :class="{ voted: votedTagIds.has(ctag.id) }"
+                                            title="点赞助力（满 20 赞自动晋级总库）"
+                                            @click.stop="onToggleCommunityVote(ctag)"
+                                        >
+                                            {{ votedTagIds.has(ctag.id) ? "★" : "☆" }} {{ ctag.votes }}/20
+                                        </span>
+                                    </button>
+                                    <span v-if="isAdminMode" class="admin-inline-ops">
+                                        <button type="button" class="adm-op ok" title="破格录用" @click.stop="doAdminApprove(ctag)">✓</button>
+                                        <button type="button" class="adm-op edit" title="编辑后录用" @click.stop="openAdminEditModal(ctag)">✎</button>
+                                        <button type="button" class="adm-op rej" title="拒绝屏蔽" @click.stop="doAdminReject(ctag)">✕</button>
+                                    </span>
+                                </div>
+                                <button
+                                    v-if="hasMorePendingForDim(selectedAnchorId, dim.dim_id)"
+                                    type="button"
+                                    class="reroll-pending-btn"
+                                    title="换一批社区推荐词条"
+                                    @click="communityRollSeed++"
+                                >
+                                    🔄 换一批
+                                </button>
+
+                                <!-- 维度卡片内随手造词虚线框 + 社区共创开关 -->
+                                <div class="dim-inline-add">
+                                    <div
+                                        v-if="inlineDimKey === `t1_${selectedAnchorId}_${dim.dim_id}`"
+                                        class="dim-inline-panel"
+                                    >
+                                        <input
+                                            ref="dimInlineInput"
+                                            v-model="dimInlineText"
+                                            type="text"
+                                            class="dim-inline-input"
+                                            :disabled="isDimTranslating"
+                                            placeholder="输入中/英文，回车入库..."
+                                            @keydown.enter.prevent="submitDimInlineAdd('track1', { dimId: dim.dim_id })"
+                                            @keydown.esc="cancelDimInlineAdd"
+                                        />
+                                        <label class="share-check" title="提交至云端社区待审池，满20赞自动进总库">
+                                            <input type="checkbox" v-model="shareToCommunity" />
+                                            <span>☁️ 共享</span>
+                                        </label>
+                                        <input
+                                            v-if="shareToCommunity"
+                                            v-model="authorName"
+                                            type="text"
+                                            class="author-mini-input"
+                                            placeholder="昵称"
+                                            title="贡献者昵称（本地记忆）"
+                                        />
+                                        <button
+                                            type="button"
+                                            class="inline-ok-btn"
+                                            @click="submitDimInlineAdd('track1', { dimId: dim.dim_id })"
+                                        >
+                                            ✓
+                                        </button>
+                                        <button type="button" class="inline-cancel-btn" @click="cancelDimInlineAdd">×</button>
+                                    </div>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="dim-inline-trigger"
+                                        @click="startDimInlineAdd(`t1_${selectedAnchorId}_${dim.dim_id}`)"
+                                    >
+                                        + 新增词条
+                                    </button>
+                                </div>
+                                <button
+                                    v-if="!searchQuery.trim() && getFilteredSortedOptions(dim).length > 12"
+                                    type="button"
+                                    class="fold-toggle-btn"
+                                    @click="toggleCardExpand(`t1_${selectedAnchorId}_${dim.dim_id}`)"
+                                >
+                                    {{
+                                        isCardExpanded(`t1_${selectedAnchorId}_${dim.dim_id}`)
+                                            ? "收起低频词条 ▴"
+                                            : `展开其余 ${getFilteredSortedOptions(dim).length - 12} 个词条 ▾`
+                                    }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 区块二：规则二（原版 OPS 全局通用词典 + 资产出图规范，常驻复用） -->
+                <div class="track-section track2-section">
+                    <div class="track-header">
+                        <span class="track-badge track2">规则二</span>
+                        <span class="track-title">全局通用词典 (常驻复用)</span>
+                        <span class="track-meta">
+                            {{ searchQuery ? `词典匹配 ${track2MatchedCount} 项` : `已选 ${selectedGlobalCount} 项跨支点复用` }}
+                        </span>
+                    </div>
+
+                    <!-- 6 大 OPS 一级分类 + 资产出图规范 Tab -->
+                    <div class="global-tabs" v-show="!searchQuery.trim()">
+                        <button
+                            v-for="cat in opsCategories"
+                            :key="cat.id"
+                            type="button"
+                            class="global-tab"
+                            :class="{ active: activeGlobalTabId === cat.id }"
+                            :style="{ '--tab-color': getColor(cat.colorType) }"
+                            @click="activeGlobalTabId = cat.id"
+                        >
+                            <span class="gt-dot"></span>
+                            <span>{{ cat.name }}</span>
+                            <span v-if="countSelectedInOpsCat(cat) > 0" class="gt-cnt">
+                                {{ countSelectedInOpsCat(cat) }}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            class="global-tab"
+                            :class="{ active: activeGlobalTabId === 'asset_spec_tab' }"
+                            :style="{ '--tab-color': getColor('asset_spec') }"
+                            @click="activeGlobalTabId = 'asset_spec_tab'"
+                        >
+                            <span class="gt-dot"></span>
+                            <span>资产出图规范</span>
+                            <span v-if="countSelectedInPresets() > 0" class="gt-cnt">
+                                {{ countSelectedInPresets() }}
+                            </span>
+                        </button>
+                    </div>
+
+                    <!-- OPS 原版二级折叠分组 -->
+                    <div class="dimensions-stack">
+                        <div
+                            v-for="cat in visibleOpsCategories"
+                            :key="cat.id"
+                            class="ops-cat-group"
+                            :style="{ '--dim-color': getColor(cat.colorType) }"
+                        >
+                            <div
+                                v-for="sub in getVisibleOpsSubGroups(cat)"
+                                :key="sub.id"
+                                class="dim-card ops-sub-card"
+                            >
+                                <div class="dim-card-head ops-sub-head" @click="toggleOpsSub(sub.id)">
+                                    <Icon
+                                        class="sub-chev"
+                                        :icon="
+                                            isOpsSubExpanded(sub.id)
+                                                ? 'radix-icons:chevron-down'
+                                                : 'radix-icons:chevron-right'
+                                        "
+                                    />
+                                    <span class="dim-dot"></span>
+                                    <h3 class="dim-title">{{ cat.name }} / {{ sub.name }}</h3>
+                                    <span class="dim-type">{{ getFilteredOpsOptions(sub).length }} 词条</span>
+                                    <button
+                                        type="button"
+                                        class="dice-btn"
+                                        title="随机灵感：从当前分组随机抽取一个词条"
+                                        @click.stop="pickRandomFromList(cat.colorType, cat.colorType, getFilteredOpsOptions(sub))"
+                                    >
+                                        🎲
+                                    </button>
+                                </div>
+                                <div v-show="isOpsSubExpanded(sub.id) || !!searchQuery.trim()" class="tag-pills-flow">
+                                    <div
+                                        v-for="opt in getOpsDisplayOptions(sub)"
+                                        :key="opt.id"
+                                        class="tag-pill-wrap"
+                                        :class="{ 'is-custom': opt._isCustom }"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="tag-pill"
+                                            :class="{ selected: isOptionSelected(opt.id) }"
+                                            v-tooltip="formatOptionTooltip(opt)"
+                                            @click="toggleOption(cat.colorType, cat.colorType, opt)"
+                                        >
+                                            <span class="pill-label">{{ opt.label }}</span>
+                                            <span v-if="opt._isCustom" class="pill-custom-dot" title="自定义词条"></span>
+                                        </button>
+                                        <div v-if="opt._isCustom" class="pill-crud">
+                                            <button
+                                                type="button"
+                                                class="crud-btn del"
+                                                title="删除词条"
+                                                @click.stop="deleteOpsCustomOption(opt)"
+                                            >
+                                                ×
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- 社区待审词条随机推荐 (Track 2 OPS) -->
+                                    <div
+                                        v-for="ctag in getCommunityPendingForDim('__OPS__', `${cat.name}/${sub.name}`)"
+                                        :key="ctag.id"
+                                        class="community-pill-wrap"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="tag-pill community-pending-pill"
+                                            :class="{ selected: isOptionSelected(ctag.id) }"
+                                            v-tooltip="formatOptionTooltip(ctag)"
+                                            @click="toggleOption(cat.colorType, cat.colorType, ctag)"
+                                        >
+                                            <span class="pill-label">{{ ctag.label }}</span>
+                                            <span
+                                                class="vote-chip"
+                                                :class="{ voted: votedTagIds.has(ctag.id) }"
+                                                title="点赞助力（满 20 赞自动晋级总库）"
+                                                @click.stop="onToggleCommunityVote(ctag)"
+                                            >
+                                                {{ votedTagIds.has(ctag.id) ? "★" : "☆" }} {{ ctag.votes }}/20
+                                            </span>
+                                        </button>
+                                        <span v-if="isAdminMode" class="admin-inline-ops">
+                                            <button type="button" class="adm-op ok" title="破格录用" @click.stop="doAdminApprove(ctag)">✓</button>
+                                            <button type="button" class="adm-op edit" title="编辑后录用" @click.stop="openAdminEditModal(ctag)">✎</button>
+                                            <button type="button" class="adm-op rej" title="拒绝屏蔽" @click.stop="doAdminReject(ctag)">✕</button>
+                                        </span>
+                                    </div>
+                                    <button
+                                        v-if="hasMorePendingForDim('__OPS__', `${cat.name}/${sub.name}`)"
+                                        type="button"
+                                        class="reroll-pending-btn"
+                                        title="换一批社区推荐词条"
+                                        @click="communityRollSeed++"
+                                    >
+                                        🔄 换一批
+                                    </button>
+
+                                    <!-- 分组内随手造词虚线框 + 社区共创开关 -->
+                                    <div class="dim-inline-add">
+                                        <div
+                                            v-if="inlineDimKey === `ops_${cat.name}_${sub.name}`"
+                                            class="dim-inline-panel"
+                                        >
+                                            <input
+                                                ref="dimInlineInput"
+                                                v-model="dimInlineText"
+                                                type="text"
+                                                class="dim-inline-input"
+                                                :disabled="isDimTranslating"
+                                                placeholder="输入中/英文，回车入库..."
+                                                @keydown.enter.prevent="submitDimInlineAdd('ops', { catName: cat.name, subName: sub.name, colorType: cat.colorType })"
+                                                @keydown.esc="cancelDimInlineAdd"
+                                            />
+                                            <label class="share-check">
+                                                <input type="checkbox" v-model="shareToCommunity" />
+                                                <span>☁️ 共享</span>
+                                            </label>
+                                            <input
+                                                v-if="shareToCommunity"
+                                                v-model="authorName"
+                                                type="text"
+                                                class="author-mini-input"
+                                                placeholder="昵称"
+                                            />
+                                            <button
+                                                type="button"
+                                                class="inline-ok-btn"
+                                                @click="submitDimInlineAdd('ops', { catName: cat.name, subName: sub.name, colorType: cat.colorType })"
+                                            >
+                                                ✓
+                                            </button>
+                                            <button type="button" class="inline-cancel-btn" @click="cancelDimInlineAdd">×</button>
+                                        </div>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            class="dim-inline-trigger"
+                                            @click="startDimInlineAdd(`ops_${cat.name}_${sub.name}`)"
+                                        >
+                                            + 新增词条
+                                        </button>
+                                    </div>
+                                    <button
+                                        v-if="!searchQuery.trim() && getFilteredOpsOptions(sub).length > 12"
+                                        type="button"
+                                        class="fold-toggle-btn"
+                                        @click="toggleCardExpand(`ops_${cat.name}_${sub.name}`)"
+                                    >
+                                        {{
+                                            isCardExpanded(`ops_${cat.name}_${sub.name}`)
+                                                ? "收起低频词条 ▴"
+                                                : `展开其余 ${getFilteredOpsOptions(sub).length - 12} 个词条 ▾`
+                                        }}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 资产出图规范卡片 -->
+                        <div
+                            v-if="showAssetSpecCard"
+                            class="dim-card"
+                            :style="{ '--dim-color': getColor('asset_spec') }"
+                        >
+                            <div class="dim-card-head">
+                                <span class="dim-dot"></span>
+                                <h3 class="dim-title">资产出图规范 (三视图 / 纯白底 / 黑底VFX / 白模)</h3>
+                                <span class="dim-type">自由多选</span>
+                                <button
+                                    type="button"
+                                    class="dice-btn"
+                                    title="随机灵感"
+                                    @click="pickRandomFromList('asset_spec', 'asset_spec', filteredAssetPresets)"
+                                >
+                                    🎲
+                                </button>
+                            </div>
+                            <div class="tag-pills-flow">
+                                <button
+                                    v-for="preset in filteredAssetPresets"
+                                    :key="preset.id"
+                                    type="button"
+                                    class="tag-pill"
+                                    :class="{ selected: isOptionSelected(preset.id) }"
+                                    v-tooltip="formatOptionTooltip(preset)"
+                                    @click="toggleGlobalPreset(preset)"
+                                >
+                                    <span class="pill-label">{{ preset.label }}</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="searchQuery && visibleDimensions.length === 0 && visibleOpsCategories.length === 0 && !showAssetSpecCard" class="empty-search">
+                    未找到匹配 “{{ searchQuery }}” 的词条，可点击右上角【+ 录入词库】直接添加。
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. 右侧独立输出检视台 (~340px) -->
+        <aside class="right-inspector">
+            <div class="inspector-head">
+                <span class="ins-title">输出检视台</span>
+                <div class="ins-head-actions">
+                    <button
+                        type="button"
+                        class="ins-btn-history"
+                        :class="{ active: showHistoryDrawer }"
+                        @click="showHistoryDrawer = !showHistoryDrawer"
+                        title="查看最近 50 条提示词历史快照"
+                    >
+                        🕒 历史 ({{ promptHistory.length }})
+                    </button>
+                    <button
+                        type="button"
+                        class="ins-btn-star"
+                        :disabled="capsules.length === 0"
+                        @click="openSaveTemplateModal"
+                        title="将当前胶囊组合存为常用管线配方"
+                    >
+                        <Icon icon="radix-icons:star" /> 存为模板
+                    </button>
+                    <button
+                        v-if="capsules.length > 0"
+                        type="button"
+                        class="ins-btn-clear"
+                        @click="clearCanvas"
+                        title="清空右侧全部已选胶囊"
+                    >
+                        <Icon icon="radix-icons:trash" /> 清空
+                    </button>
+                </div>
+            </div>
+
+            <!-- 历史记录快照抽屉 -->
+            <div v-if="showHistoryDrawer" class="history-drawer">
+                <div class="hd-head">
+                    <span>提示词历史快照 (最近 {{ promptHistory.length }}/50)</span>
+                    <div class="hd-actions">
+                        <button v-if="promptHistory.length > 0" type="button" class="hd-clear" @click="doClearHistory">
+                            清空
+                        </button>
+                        <button type="button" class="hd-close" @click="showHistoryDrawer = false">×</button>
+                    </div>
+                </div>
+                <div v-if="promptHistory.length > 0" class="hd-list">
+                    <div v-for="item in promptHistory" :key="item.id" class="hd-item">
+                        <div class="hd-meta">
+                            <span class="hd-anchor">{{ item.anchorLabel }}</span>
+                            <span class="hd-mode">{{ item.outputMode.toUpperCase() }}</span>
+                            <span class="hd-time">{{ formatHistoryTime(item.timestamp) }}</span>
+                        </div>
+                        <div class="hd-prompt">{{ item.positivePrompt }}</div>
+                        <div class="hd-btns">
+                            <button type="button" class="hd-btn" @click="copyHistoryText(item.positivePrompt)">
+                                复制文本
+                            </button>
+                            <button type="button" class="hd-btn restore" @click="restoreHistorySnapshot(item)">
+                                恢复此状态
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div v-else class="hd-empty">点击【一键复制】后将自动保存历史快照</div>
+            </div>
+
+            <!-- 翻译引擎选择器 -->
+            <div class="translate-bar">
+                <span class="tr-label">
+                    <Icon icon="ic:baseline-g-translate" /> 翻译引擎
+                </span>
+                <select v-model="translateServer" class="tr-select">
+                    <option value="mymemory">公网免费翻译 (MyMemory + 词典)</option>
+                    <option value="offline">纯离线词典直译</option>
+                    <option value="http://localhost:39011/prompt-studio">本地翻译接口 (39011)</option>
+                    <option value="https://indexfs.moonvy.com:19213/prompt-studio">腾讯翻译</option>
+                </select>
+            </div>
+
+            <!-- 已选语义胶囊区 + 原版 OPS 虚框行内输入 -->
+            <div class="inspector-capsules">
+                <div class="sub-hint">滚轮 / +/- 调权 · 拖拽排序 · 点击禁用 · 支持多主体叠加</div>
+                <div class="glass-capsule-list">
+                    <div
+                        v-for="(cap, idx) in capsules"
+                        :key="cap.id"
+                        class="glass-capsule"
+                        :class="{
+                            disabled: cap.disabled,
+                            dragging: dragIndex === idx,
+                            wildcard: cap.isWildcard,
+                            'has-conflict': !!softConflicts[cap.id],
+                        }"
+                        :style="glassCapsuleStyle(cap.colorType)"
+                        draggable="true"
+                        @dragstart="onDragStart(idx, $event)"
+                        @dragover.prevent="onDragOver(idx)"
+                        @dragend="onDragEnd"
+                        @wheel.prevent="onCapsuleWheel(cap, $event)"
+                        @click="toggleCapsuleDisabled(cap)"
+                        v-tooltip="cap.en"
+                    >
+                        <span
+                            v-if="softConflicts[cap.id]"
+                            class="gc-warn"
+                            v-tooltip="softConflicts[cap.id].join('；')"
+                            @click.stop
+                        >
+                            !
+                        </span>
+                        <span v-if="cap.dimId === 'custom' && cap.en !== cap.label" class="gc-bilingual">
+                            <span class="gc-en">{{ cap.en }}</span>
+                            <span class="gc-sep">|</span>
+                            <span class="gc-zh">{{ cap.label }}</span>
+                        </span>
+                        <span v-else class="gc-zh">{{ cap.label }}</span>
+                        <span v-if="cap.weight !== 1" class="gc-weight">{{ formatWeight(cap.weight) }}</span>
+                        <span class="gc-ctrl" @click.stop>
+                            <button
+                                type="button"
+                                class="gc-btn gc-dice"
+                                :class="{ active: cap.isWildcard }"
+                                title="设为随机变体池 (Dynamic Prompts)"
+                                @click.stop="toggleWildcard(cap)"
+                            >
+                                🎲
+                            </button>
+                            <button type="button" class="gc-btn" @click.stop="adjustWeight(cap, -0.1)">-</button>
+                            <button type="button" class="gc-btn" @click.stop="adjustWeight(cap, 0.1)">+</button>
+                            <button type="button" class="gc-btn rm" @click.stop="removeCapsule(cap)">×</button>
+                        </span>
+                    </div>
+
+                    <!-- 行内虚线边框输入框 -->
+                    <div class="inline-dashed-wrap">
+                        <input
+                            v-if="isInlineAdding"
+                            ref="inlineInput"
+                            v-model="inlineInputText"
+                            type="text"
+                            class="inline-dashed-input"
+                            :disabled="isTranslating"
+                            placeholder="输入中文(如: 骑在龙背上)或英文，回车..."
+                            @keydown.enter.prevent="submitInlineInput"
+                            @keydown.esc="cancelInlineInput"
+                            @blur="onInlineBlur"
+                        />
+                        <button
+                            v-else
+                            type="button"
+                            class="inline-dashed-trigger"
+                            @click="startInlineInput"
+                        >
+                            <Icon icon="radix-icons:plus" />
+                            <span>虚框输入中文/英文</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正向 Prompt 编译输出 -->
+            <div class="inspector-output">
+                <div class="out-bar">
+                    <div class="mode-pills">
+                        <button
+                            type="button"
+                            class="m-pill"
+                            :class="{ active: outputMode === 'sdxl' }"
+                            @click="outputMode = 'sdxl'"
+                        >
+                            SDXL
+                        </button>
+                        <button
+                            type="button"
+                            class="m-pill"
+                            :class="{ active: outputMode === 'flux' }"
+                            @click="outputMode = 'flux'"
+                        >
+                            Flux
+                        </button>
+                    </div>
+                    <span class="out-chars">{{ compiledOutput.length }}c</span>
+                    <button
+                        v-if="hasWildcardSyntax"
+                        type="button"
+                        class="roll-btn"
+                        title="预览本次通配符随机抽卡结果"
+                        @click="refreshWildcardRoll"
+                    >
+                        🎲 抽卡预览
+                    </button>
+                    <button
+                        type="button"
+                        class="copy-btn"
+                        :class="{ copied: justCopied, disabled: !compiledOutput }"
+                        :disabled="!compiledOutput"
+                        @click="doCopyOutput"
+                    >
+                        <Icon :icon="justCopied ? 'radix-icons:check' : 'radix-icons:clipboard-copy'" />
+                        <span>{{ justCopied ? "已复制" : "一键复制" }}</span>
+                    </button>
+                </div>
+                <div class="out-preview" :class="{ empty: !compiledOutput }">
+                    {{ compiledOutput || "等待选择支点与标签..." }}
+                </div>
+                <div v-if="hasWildcardSyntax && wildcardPreviewText" class="wildcard-roll-box">
+                    <span class="roll-tag">抽卡预览</span>
+                    <span class="roll-text">{{ wildcardPreviewText }}</span>
+                </div>
+            </div>
+
+            <!-- 折叠式 Negative Prompt 框 -->
+            <div class="inspector-negative">
+                <div class="neg-bar" @click="negativeExpanded = !negativeExpanded">
+                    <div class="neg-left">
+                        <Icon :icon="negativeExpanded ? 'radix-icons:chevron-down' : 'radix-icons:chevron-right'" />
+                        <span>Negative Prompt</span>
+                        <span class="neg-cnt">{{ negativeTokenCount }}</span>
+                    </div>
+                    <button
+                        type="button"
+                        class="copy-neg"
+                        :class="{ copied: justCopiedNeg, disabled: !compiledNegative }"
+                        :disabled="!compiledNegative"
+                        @click.stop="doCopyNegative"
+                    >
+                        {{ justCopiedNeg ? "已复制" : "复制负向" }}
+                    </button>
+                </div>
+                <div v-show="negativeExpanded" class="neg-preview" :class="{ empty: !compiledNegative }">
+                    {{ compiledNegative || "选择全局规范或渲染管线后自动聚合..." }}
+                </div>
+            </div>
+        </aside>
+
+        <!-- 弹窗 1：+ 录入词库 / 编辑词条 -->
+        <div v-if="showEntryModal" class="modal-backdrop" @click.self="showEntryModal = false">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h3>{{ editingOptionId ? "编辑自定义词条" : "录入新词条到词库" }}</h3>
+                    <button type="button" class="modal-close" @click="showEntryModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-row-3">
+                        <div class="form-field">
+                            <label>目标资产大类</label>
+                            <select v-model="modalDomainId" :disabled="!!editingOptionId" @change="onModalDomainChange">
+                                <option value="__GLOBAL__">🌐 全局通用规则 (Track 2)</option>
+                                <option v-for="d in tree.domains" :key="d.domain_id" :value="d.domain_id">
+                                    {{ d.domain_name }}
+                                </option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>目标支点</label>
+                            <select v-model="modalAnchorId" :disabled="!!editingOptionId || modalDomainId === '__GLOBAL__'" @change="onModalAnchorChange">
+                                <option v-if="modalDomainId === '__GLOBAL__'" value="__GLOBAL__">全局跨支点通用</option>
+                                <option v-for="a in modalAnchors" :key="a.id" :value="a.id">
+                                    {{ a.label }}
+                                </option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>目标维度</label>
+                            <select v-model="modalDimId" :disabled="!!editingOptionId">
+                                <option v-for="dim in modalDimensions" :key="dim.dim_id" :value="dim.dim_id">
+                                    {{ dim.dim_name }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div v-if="!editingOptionId" class="entry-mode-switch">
+                        <button type="button" :class="{ active: !batchMode }" @click="batchMode = false">
+                            单条录入
+                        </button>
+                        <button type="button" :class="{ active: batchMode }" @click="batchMode = true">
+                            批量录入 (每行一条)
+                        </button>
+                    </div>
+
+                    <template v-if="!batchMode">
+                        <div class="form-field">
+                            <label>中文名称 *</label>
+                            <input v-model="entryLabel" type="text" placeholder="例如：赛博全息面罩" />
+                        </div>
+                        <div class="form-field">
+                            <label>英文 Prompt *</label>
+                            <textarea
+                                v-model="entryEn"
+                                rows="2"
+                                placeholder="例如：glowing holographic cyber mask, translucent HUD visor"
+                            ></textarea>
+                        </div>
+                        <div class="form-field">
+                            <label>负向词 (可选，英文逗号分隔)</label>
+                            <input v-model="entryNegative" type="text" placeholder="例如：blurry, opaque plastic" />
+                        </div>
+                    </template>
+                    <template v-else>
+                        <div class="form-field">
+                            <label>批量词条列表（格式：<code>中文名 | 英文Prompt | 负向词(可选)</code>）</label>
+                            <textarea
+                                v-model="batchText"
+                                rows="6"
+                                placeholder="赛博全息面罩 | glowing holographic cyber mask | opaque plastic&#10;钛合金义肢臂 | brushed titanium prosthetic arm"
+                            ></textarea>
+                        </div>
+                    </template>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showEntryModal = false">取消</button>
+                    <button type="button" class="btn-primary" @click="saveEntryModal">
+                        {{ editingOptionId ? "保存修改" : batchMode ? "批量写入词库" : "保存到本地词库" }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗 2：★ 存为模板 -->
+        <div v-if="showTemplateModal" class="modal-backdrop" @click.self="showTemplateModal = false">
+            <div class="modal-card modal-card-sm">
+                <div class="modal-header">
+                    <h3>存为常用管线配方</h3>
+                    <button type="button" class="modal-close" @click="showTemplateModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-field">
+                        <label>模板名称 *</label>
+                        <input
+                            v-model="templateName"
+                            type="text"
+                            placeholder="例如：我的赛博角色三视图配方"
+                            @keydown.enter.prevent="saveTemplateModal"
+                        />
+                    </div>
+                    <p class="template-summary">
+                        将保存当前支点（{{ selectedAnchor ? selectedAnchor.label : "-" }}）及已选胶囊组合，加入左侧【管线一键配方】。
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showTemplateModal = false">取消</button>
+                    <button type="button" class="btn-primary" :disabled="!templateName.trim()" @click="saveTemplateModal">
+                        保存配方
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗 3：+ 新增支点 / 分类 -->
+        <div v-if="showAnchorModal" class="modal-backdrop" @click.self="showAnchorModal = false">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h3>新增支点 / 资产分类</h3>
+                    <button type="button" class="modal-close" @click="showAnchorModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-row-2">
+                        <div class="form-field">
+                            <label>归属资产大类 *</label>
+                            <select v-model="newAnchorDomainId">
+                                <option v-for="d in tree.domains" :key="d.domain_id" :value="d.domain_id">
+                                    {{ d.domain_name }}
+                                </option>
+                                <option value="__NEW_DOMAIN__">+ 新建资产大类...</option>
+                            </select>
+                        </div>
+                        <div v-if="newAnchorDomainId === '__NEW_DOMAIN__'" class="form-field">
+                            <label>新资产大类名称 *</label>
+                            <input v-model="newDomainName" type="text" placeholder="例如：09. 飞行器与空天载具" />
+                        </div>
+                    </div>
+
+                    <div class="form-row-2">
+                        <div class="form-field">
+                            <label>新支点名称 *</label>
+                            <input v-model="newAnchorLabel" type="text" placeholder="例如：蒸汽朋克飞艇" />
+                        </div>
+                        <div class="form-field">
+                            <label>支点基础英文词 *</label>
+                            <input v-model="newAnchorEn" type="text" placeholder="例如：steampunk airship, brass and wood" />
+                        </div>
+                    </div>
+
+                    <div class="form-field">
+                        <label>预设默认维度（可多选）</label>
+                        <div class="preset-dims-checks">
+                            <label v-for="pd in presetDimTemplates" :key="pd.dim_id" class="dim-check-pill">
+                                <input type="checkbox" v-model="newAnchorDimIds" :value="pd.dim_id" />
+                                <span>{{ pd.dim_name }}</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showAnchorModal = false">取消</button>
+                    <button
+                        type="button"
+                        class="btn-primary"
+                        :disabled="!newAnchorLabel.trim() || !newAnchorEn.trim() || (newAnchorDomainId === '__NEW_DOMAIN__' && !newDomainName.trim())"
+                        @click="saveAnchorModal"
+                    >
+                        创建支点并切换
+                    </button>
+                </div>
+            </div>
+        </div>
+        <!-- 弹窗 4：同词义/重复英文词条轻量确认 -->
+        <div v-if="showDuplicateModal" class="modal-backdrop" @click.self="cancelDuplicateAdd">
+            <div class="modal-card modal-card-sm">
+                <div class="modal-header">
+                    <h3>检测到重复英文词条</h3>
+                    <button type="button" class="modal-close" @click="cancelDuplicateAdd">×</button>
+                </div>
+                <div class="modal-body" v-if="pendingDuplicateEntry">
+                    <p class="dup-msg">
+                        词库中 <b>[{{ pendingDuplicateEntry.duplicateInfo.location }}]</b> 已存在相同英文词条：
+                    </p>
+                    <div class="dup-preview">
+                        <div>中文：{{ pendingDuplicateEntry.duplicateInfo.label }}</div>
+                        <div>英文：<code>{{ pendingDuplicateEntry.duplicateInfo.en }}</code></div>
+                    </div>
+                    <p class="template-summary">是否仍要添加新词条到当前维度？</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="cancelDuplicateAdd">取消</button>
+                    <button type="button" class="btn-primary" @click="confirmDuplicateAdd">仍然添加</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗 5：管理员密码验证 -->
+        <div v-if="showAdminLoginModal" class="modal-backdrop" @click.self="showAdminLoginModal = false">
+            <div class="modal-card modal-card-sm">
+                <div class="modal-header">
+                    <h3>🛡️ 管理员审核模式验证</h3>
+                    <button type="button" class="modal-close" @click="showAdminLoginModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-field">
+                        <label>管理员密码 *</label>
+                        <input
+                            v-model="adminPasswordInput"
+                            type="password"
+                            placeholder="请输入 VITE_ADMIN_PASSWORD (默认 admin123)"
+                            @keydown.enter.prevent="submitAdminLogin"
+                        />
+                    </div>
+                    <p v-if="adminLoginError" class="admin-err">{{ adminLoginError }}</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showAdminLoginModal = false">取消</button>
+                    <button type="button" class="btn-primary" @click="submitAdminLogin">进入管理模式</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗 6：社区待审池总览抽屉 (管理员) -->
+        <div v-if="showAdminDrawer" class="modal-backdrop" @click.self="showAdminDrawer = false">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h3>📋 社区待审池总览 ({{ allPendingTags.length }} 条待审)</h3>
+                    <button type="button" class="modal-close" @click="showAdminDrawer = false">×</button>
+                </div>
+                <div class="modal-body admin-drawer-body">
+                    <div v-if="!cloudOnline" class="hd-empty">当前为纯本地模式，配置 Supabase 环境变量后可查看云端待审池。</div>
+                    <div v-else-if="allPendingTags.length === 0" class="hd-empty">暂无待审核的社区词条 🎉</div>
+                    <div v-else class="admin-pending-list">
+                        <div v-for="pt in allPendingTags" :key="pt.id" class="admin-pending-row">
+                            <div class="apr-info">
+                                <div class="apr-top">
+                                    <b>{{ pt.label }}</b>
+                                    <span class="apr-meta">{{ pt.anchor_id }} / {{ pt.dim_id }}</span>
+                                    <span class="apr-votes">☆ {{ pt.votes }}/20</span>
+                                    <span class="apr-author">@{{ pt.author_name }}</span>
+                                </div>
+                                <div class="apr-en">{{ pt.en }}</div>
+                            </div>
+                            <div class="apr-actions">
+                                <button type="button" class="adm-btn ok" @click="doAdminApprove(pt)">✓ 破格录用</button>
+                                <button type="button" class="adm-btn edit" @click="openAdminEditModal(pt)">✎ 编辑录用</button>
+                                <button type="button" class="adm-btn rej" @click="doAdminReject(pt)">✕ 拒绝</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗 7：管理员编辑后录用 -->
+        <div v-if="showAdminEditModal" class="modal-backdrop" @click.self="showAdminEditModal = false">
+            <div class="modal-card modal-card-sm">
+                <div class="modal-header">
+                    <h3>✎ 编辑并录用为正式词条</h3>
+                    <button type="button" class="modal-close" @click="showAdminEditModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-field">
+                        <label>中文名称 *</label>
+                        <input v-model="adminEditLabel" type="text" />
+                    </div>
+                    <div class="form-field">
+                        <label>英文 Prompt *</label>
+                        <textarea v-model="adminEditEn" rows="2"></textarea>
+                    </div>
+                    <div class="form-field">
+                        <label>负向词 (可选)</label>
+                        <input v-model="adminEditNegative" type="text" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showAdminEditModal = false">取消</button>
+                    <button type="button" class="btn-primary" @click="submitAdminEditApprove">保存并录用</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
+
+<script lang="ts">
+import Vue from "vue"
+import { useClipboard } from "@vueuse/core"
+import cascadeTreeStatic from "../../data/cascade_tree.json"
+import { compilePrompt, compileNegative, rollWildcardPreview, TRACK2_GLOBAL_PRIORITY } from "../../utils/promptCompiler.js"
+import { loadAuthenticOpsDict } from "../../utils/opsDictLoader.js"
+import { translateCascadePhrase, getDefaultTranslateServer } from "../../services/translateService.js"
+import {
+    loadUsageStats,
+    recordTagUsage,
+    sortOptionsByUsage,
+    loadPromptHistory,
+    pushHistorySnapshot,
+    clearPromptHistory,
+} from "../../utils/usageAndHistory.js"
+import { findDuplicateOption, detectSoftConflicts } from "../../utils/conflictDetector.js"
+import {
+    isCloudEnabled,
+    getSavedAuthorName,
+    verifyAdminPassword,
+    fetchCommunityContext,
+    pickWeightedRandomPending,
+    submitCommunityTag,
+    toggleCommunityVote,
+    fetchAllPendingTags,
+    adminApproveTag,
+    adminRejectTag,
+} from "../../services/communityService.js"
+import {
+    loadPatches,
+    savePatches,
+    resetPatches,
+    buildMergedTree,
+    cleanTreeForExport,
+} from "../../utils/treeStorage.js"
+
+const { copy } = useClipboard({ legacy: true })
+
+function hexToRgb(hex: string): [number, number, number] {
+    const clean = (hex || "#6366F1").replace("#", "")
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean
+    const num = parseInt(full, 16)
+    if (Number.isNaN(num)) return [99, 102, 241]
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255]
+}
+
+export interface ICascadeCapsule {
+    id: string
+    anchorId?: string
+    dimId: string
+    colorType: string
+    label: string
+    en: string
+    weight: number
+    disabled: boolean
+    isWildcard?: boolean
+    negative?: string | string[]
+    tags?: string[]
+    recommends?: string[]
+    excludes?: string[]
+}
+
+export default Vue.extend({
+    name: "CascadeAssistant",
+    data() {
+        const patches = loadPatches()
+        const treeData = buildMergedTree(cascadeTreeStatic, patches) as any
+        const opsCategories = loadAuthenticOpsDict(patches)
+        const initialExpanded: Record<string, boolean> = {}
+        for (const d of treeData.domains || []) {
+            initialExpanded[d.domain_id] = true
+        }
+        const initialOpsSubs: Record<string, boolean> = {}
+        for (const cat of opsCategories) {
+            for (const sub of cat.subGroups || []) {
+                initialOpsSubs[sub.id] = true
+            }
+        }
+        return {
+            patches,
+            tree: treeData,
+            opsCategories,
+            expandedDomains: initialExpanded,
+            expandedOpsSubs: initialOpsSubs,
+            selectedDomainId: "" as string,
+            selectedAnchorId: "" as string,
+            selectedRecipeId: "" as string,
+            activeGlobalTabId: (opsCategories[0] && opsCategories[0].id) || "asset_spec_tab",
+            capsules: [] as ICascadeCapsule[],
+            outputMode: "sdxl" as "sdxl" | "flux",
+            translateServer: getDefaultTranslateServer() as string,
+            isInlineAdding: false,
+            inlineInputText: "" as string,
+            isTranslating: false,
+            searchQuery: "" as string,
+            dragIndex: null as number | null,
+            justCopied: false,
+            copyTimer: null as any,
+            negativeExpanded: true,
+            justCopiedNeg: false,
+            copyNegTimer: null as any,
+            showLibMenu: false,
+            // CRUD 弹窗
+            showEntryModal: false,
+            editingOptionId: null as string | null,
+            modalDomainId: "" as string,
+            modalAnchorId: "" as string,
+            modalDimId: "" as string,
+            batchMode: false,
+            entryLabel: "" as string,
+            entryEn: "" as string,
+            entryNegative: "" as string,
+            batchText: "" as string,
+            // 配方下拉管理
+            showRecipeDropdown: false,
+            // 维度内随手造词
+            inlineDimKey: "" as string,
+            dimInlineText: "" as string,
+            isDimTranslating: false,
+            // 新增支点/分类弹窗
+            showAnchorModal: false,
+            newAnchorDomainId: "" as string,
+            newDomainName: "" as string,
+            newAnchorLabel: "" as string,
+            newAnchorEn: "" as string,
+            newAnchorDimIds: ["sub_type", "outfit_material", "scene_env"] as string[],
+            presetDimTemplates: [
+                { dim_id: "sub_type", dim_name: "类型与特征" },
+                { dim_id: "mech_structure", dim_name: "结构与细节" },
+                { dim_id: "outfit_material", dim_name: "材质与工艺" },
+                { dim_id: "surface_wear", dim_name: "表面磨损度" },
+                { dim_id: "pose_action", dim_name: "姿态与动态" },
+                { dim_id: "scene_env", dim_name: "环境与场景" },
+            ],
+            // 词频、折叠与历史快照
+            usageStats: loadUsageStats(),
+            expandedCards: {} as Record<string, boolean>,
+            promptHistory: loadPromptHistory(),
+            showHistoryDrawer: false,
+            wildcardRollSeed: 0,
+            // 重复词条检测确认弹窗
+            showDuplicateModal: false,
+            pendingDuplicateEntry: null as any,
+            // 云端社区共创状态
+            cloudOnline: isCloudEnabled(),
+            shareToCommunity: true,
+            authorName: getSavedAuthorName(),
+            communityTags: [] as any[],
+            votedTagIds: new Set<string>(),
+            communityRollSeed: 0,
+            // 管理员审核模式
+            isAdminMode: false,
+            showAdminLoginModal: false,
+            adminPasswordInput: "",
+            adminLoginError: "",
+            showAdminDrawer: false,
+            allPendingTags: [] as any[],
+            showAdminEditModal: false,
+            adminEditingTag: null as any,
+            adminEditLabel: "",
+            adminEditEn: "",
+            adminEditNegative: "",
+            // 模板弹窗
+            showTemplateModal: false,
+            templateName: "" as string,
+        }
+    },
+    computed: {
+        selectedDomain(): any {
+            return (this.tree.domains || []).find((d: any) => d.domain_id === this.selectedDomainId) || null
+        },
+        selectedDomainName(): string {
+            return this.selectedDomain ? this.selectedDomain.domain_name : ""
+        },
+        selectedAnchor(): any {
+            for (const domain of this.tree.domains || []) {
+                const found = (domain.anchors || []).find((a: any) => a.id === this.selectedAnchorId)
+                if (found) return found
+            }
+            return null
+        },
+        activeCapsules(): ICascadeCapsule[] {
+            return this.capsules.filter((c) => !c.disabled)
+        },
+        activeOptionIds(): Set<string> {
+            return new Set(this.activeCapsules.map((c) => c.id))
+        },
+        activeTags(): Set<string> {
+            const tags = new Set<string>()
+            for (const cap of this.activeCapsules) {
+                if (Array.isArray(cap.tags)) {
+                    cap.tags.forEach((t) => tags.add(t))
+                }
+            }
+            return tags
+        },
+        excludedIds(): Set<string> {
+            const set = new Set<string>()
+            for (const cap of this.activeCapsules) {
+                if (Array.isArray(cap.excludes)) {
+                    cap.excludes.forEach((id) => set.add(id))
+                }
+            }
+            return set
+        },
+        recommendedIds(): Set<string> {
+            const set = new Set<string>()
+            for (const cap of this.activeCapsules) {
+                if (Array.isArray(cap.recommends)) {
+                    cap.recommends.forEach((id) => set.add(id))
+                }
+            }
+            return set
+        },
+        anchorsMap(): Record<string, any> {
+            const map: Record<string, any> = {}
+            for (const d of this.tree.domains || []) {
+                for (const a of d.anchors || []) {
+                    map[a.id] = a
+                }
+            }
+            return map
+        },
+        compiledOutput(): string {
+            return compilePrompt(this.outputMode, this.selectedAnchor, this.capsules, this.anchorsMap)
+        },
+        hasWildcardSyntax(): boolean {
+            return /\{[^{}]+\|[^{}]+\}/.test(this.compiledOutput)
+        },
+        wildcardPreviewText(): string {
+            // 依赖 wildcardRollSeed 触发抽卡刷新
+            void this.wildcardRollSeed
+            if (!this.hasWildcardSyntax) return ""
+            return rollWildcardPreview(this.compiledOutput)
+        },
+        softConflicts(): Record<string, string[]> {
+            return detectSoftConflicts(this.capsules)
+        },
+        compiledNegative(): string {
+            return compileNegative(this.capsules)
+        },
+        negativeTokenCount(): number {
+            if (!this.compiledNegative) return 0
+            return this.compiledNegative.split(",").filter((s) => s.trim()).length
+        },
+        currentRecipeLabel(): string {
+            if (!this.selectedRecipeId) return ""
+            const found = (this.tree.quickRecipes || []).find((r: any) => r.id === this.selectedRecipeId)
+            return found ? found.label : ""
+        },
+        hasLocalPatches(): boolean {
+            const p = this.patches
+            return !!(
+                p.importedTree ||
+                (p.addedDomains && p.addedDomains.length > 0) ||
+                (p.addedAnchors && p.addedAnchors.length > 0) ||
+                (p.addedOptions && p.addedOptions.length > 0) ||
+                (p.addedOpsOptions && p.addedOpsOptions.length > 0) ||
+                (p.editedOptions && Object.keys(p.editedOptions).length > 0) ||
+                (p.deletedOptionIds && p.deletedOptionIds.length > 0) ||
+                (p.customRecipes && p.customRecipes.length > 0) ||
+                (p.deletedRecipeIds && p.deletedRecipeIds.length > 0)
+            )
+        },
+        visibleDimensions(): any[] {
+            if (!this.selectedAnchor) return []
+            const dims = this.selectedAnchor.dimensions || []
+            if (!this.searchQuery.trim()) return dims
+            return dims.filter((dim: any) => this.getFilteredSortedOptions(dim).length > 0)
+        },
+        track1MatchedCount(): number {
+            return this.visibleDimensions.reduce(
+                (acc: number, dim: any) => acc + this.getFilteredSortedOptions(dim).length,
+                0
+            )
+        },
+        visibleOpsCategories(): any[] {
+            const q = this.searchQuery.trim()
+            if (q) {
+                return this.opsCategories.filter((cat: any) => this.getVisibleOpsSubGroups(cat).length > 0)
+            }
+            const active = this.opsCategories.find((c: any) => c.id === this.activeGlobalTabId)
+            return active ? [active] : []
+        },
+        filteredAssetPresets(): any[] {
+            const list = this.tree.globalAssetPresets || []
+            const q = this.searchQuery.trim().toLowerCase()
+            if (!q) return list
+            return list.filter(
+                (p: any) =>
+                    (p.label && p.label.toLowerCase().includes(q)) ||
+                    (p.en && p.en.toLowerCase().includes(q))
+            )
+        },
+        showAssetSpecCard(): boolean {
+            if (this.searchQuery.trim()) {
+                return this.filteredAssetPresets.length > 0
+            }
+            return this.activeGlobalTabId === "asset_spec_tab"
+        },
+        track2MatchedCount(): number {
+            const opsCount = this.opsCategories.reduce((acc: number, cat: any) => {
+                return (
+                    acc +
+                    cat.subGroups.reduce((sAcc: number, sub: any) => sAcc + this.getFilteredOpsOptions(sub).length, 0)
+                )
+            }, 0)
+            return opsCount + this.filteredAssetPresets.length
+        },
+        selectedGlobalCount(): number {
+            const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
+            return this.capsules.filter((c) => !c.disabled && track2Set.has(c.dimId)).length
+        },
+        modalAnchors(): any[] {
+            if (this.modalDomainId === "__GLOBAL__") return []
+            const dom = (this.tree.domains || []).find((d: any) => d.domain_id === this.modalDomainId)
+            return dom ? dom.anchors || [] : []
+        },
+        modalDimensions(): any[] {
+            if (this.modalDomainId === "__GLOBAL__") {
+                return this.tree.globalDimensions || []
+            }
+            const anc = this.modalAnchors.find((a: any) => a.id === this.modalAnchorId)
+            return anc ? anc.dimensions || [] : []
+        },
+    },
+    created() {
+        const firstDomain = this.tree.domains && this.tree.domains[0]
+        const firstAnchor = firstDomain && firstDomain.anchors && firstDomain.anchors[0]
+        if (firstDomain && firstAnchor) {
+            this.selectAnchor(firstAnchor, firstDomain)
+        }
+    },
+    mounted() {
+        window.addEventListener("open-admin-login", this.openAdminLogin)
+        if (window.location.search.includes("admin=1")) {
+            this.openAdminLogin()
+        }
+    },
+    beforeDestroy() {
+        window.removeEventListener("open-admin-login", this.openAdminLogin)
+    },
+    methods: {
+        getColor(colorType: string): string {
+            return (this.tree.categoryColors && this.tree.categoryColors[colorType]) || "#6366F1"
+        },
+        glassCapsuleStyle(colorType: string) {
+            const hex = this.getColor(colorType)
+            const [r, g, b] = hexToRgb(hex)
+            // 15% 透明度彩色背景 + 30% 透明度同色边框 + 柔和提亮文字
+            const lr = Math.min(255, Math.round(r + (255 - r) * 0.55))
+            const lg = Math.min(255, Math.round(g + (255 - g) * 0.55))
+            const lb = Math.min(255, Math.round(b + (255 - b) * 0.55))
+            return {
+                backgroundColor: `rgba(${r}, ${g}, ${b}, 0.15)`,
+                borderColor: `rgba(${r}, ${g}, ${b}, 0.32)`,
+                color: `rgb(${lr}, ${lg}, ${lb})`,
+            }
+        },
+        formatOptionTooltip(opt: any): string {
+            const lines = []
+            if (opt._disabledReason) lines.push(`[不可选] ${opt._disabledReason}`)
+            if (opt.en) lines.push(opt.en)
+            if (opt.negative) {
+                const neg = Array.isArray(opt.negative) ? opt.negative.join(", ") : opt.negative
+                lines.push(`Negative: ${neg}`)
+            }
+            if (opt.author_name) {
+                lines.push(`贡献者：@${opt.author_name}`)
+            }
+            return lines.join("\n")
+        },
+        isDomainExpanded(domainId: string): boolean {
+            return !!this.expandedDomains[domainId]
+        },
+        toggleDomain(domainId: string) {
+            this.$set(this.expandedDomains, domainId, !this.expandedDomains[domainId])
+        },
+        formatWeight(w: number): string {
+            return (Math.round(w * 10) / 10).toFixed(1)
+        },
+        isAnchorInQueue(anchorId: string): boolean {
+            return this.capsules.some((c) => c.dimId === "anchor" && c.id === anchorId && !c.disabled)
+        },
+        selectAnchor(anchor: any, domain?: any) {
+            if (domain) {
+                this.selectedDomainId = domain.domain_id
+                this.$set(this.expandedDomains, domain.domain_id, true)
+            }
+            this.selectedAnchorId = anchor.id
+
+            // 7.0 多主体并发叠加：严禁清空已有胶囊，若队列中尚未包含该支点则追加
+            const alreadyHas = this.capsules.some((c) => c.dimId === "anchor" && c.id === anchor.id)
+            if (!alreadyHas) {
+                const newAnchorCap: ICascadeCapsule = {
+                    id: anchor.id,
+                    anchorId: anchor.id,
+                    dimId: "anchor",
+                    colorType: "anchor",
+                    label: anchor.label,
+                    en: anchor.en,
+                    weight: 1,
+                    disabled: false,
+                }
+                const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
+                const insertIdx = this.capsules.findIndex((c) => track2Set.has(c.dimId) || c.dimId === "custom")
+                if (insertIdx !== -1) {
+                    this.capsules.splice(insertIdx, 0, newAnchorCap)
+                } else {
+                    this.capsules.push(newAnchorCap)
+                }
+            }
+            this.loadCommunityForAnchor(anchor.id)
+        },
+        async loadCommunityForAnchor(anchorId: string) {
+            if (!isCloudEnabled()) {
+                this.cloudOnline = false
+                return
+            }
+            const res = await fetchCommunityContext(anchorId)
+            this.cloudOnline = res.online
+            this.communityTags = res.tags
+            this.votedTagIds = res.votedIds
+        },
+        getCommunityOfficialForDim(anchorId: string, dimId: string) {
+            return this.communityTags
+                .filter((t) => t.status === "official" && t.anchor_id === anchorId && t.dim_id === dimId)
+                .map((t) => ({
+                    ...t,
+                    _isCommunityOfficial: true,
+                }))
+        },
+        getCommunityPendingForDim(anchorId: string, dimId: string) {
+            void this.communityRollSeed
+            const pending = this.communityTags.filter(
+                (t) => t.status === "pending" && t.anchor_id === anchorId && t.dim_id === dimId
+            )
+            return pickWeightedRandomPending(pending, 3)
+        },
+        hasMorePendingForDim(anchorId: string, dimId: string): boolean {
+            const pending = this.communityTags.filter(
+                (t) => t.status === "pending" && t.anchor_id === anchorId && t.dim_id === dimId
+            )
+            return pending.length > 3
+        },
+        async onToggleCommunityVote(ctag: any) {
+            const res = await toggleCommunityVote(ctag.id)
+            if (!res) return
+            if (res.voted) {
+                this.votedTagIds.add(ctag.id)
+            } else {
+                this.votedTagIds.delete(ctag.id)
+            }
+            this.votedTagIds = new Set(this.votedTagIds)
+            ctag.votes = res.votes
+            if (res.promoted || res.votes >= 20) {
+                ctag.status = "official"
+            }
+        },
+        openAdminLogin() {
+            if (this.isAdminMode) {
+                this.openAdminDrawer()
+                return
+            }
+            this.adminPasswordInput = ""
+            this.adminLoginError = ""
+            this.showAdminLoginModal = true
+        },
+        async submitAdminLogin() {
+            if (!verifyAdminPassword(this.adminPasswordInput)) {
+                this.adminLoginError = "密码错误，请检查 VITE_ADMIN_PASSWORD"
+                return
+            }
+            this.isAdminMode = true
+            this.showAdminLoginModal = false
+            this.allPendingTags = await fetchAllPendingTags()
+        },
+        exitAdminMode() {
+            this.isAdminMode = false
+            this.showAdminDrawer = false
+        },
+        async openAdminDrawer() {
+            this.showAdminDrawer = true
+            this.allPendingTags = await fetchAllPendingTags()
+        },
+        async doAdminApprove(tag: any) {
+            const ok = await adminApproveTag(tag.id)
+            if (ok) {
+                tag.status = "official"
+                this.allPendingTags = this.allPendingTags.filter((t) => t.id !== tag.id)
+            }
+        },
+        openAdminEditModal(tag: any) {
+            this.adminEditingTag = tag
+            this.adminEditLabel = tag.label || ""
+            this.adminEditEn = tag.en || ""
+            this.adminEditNegative = tag.negative || ""
+            this.showAdminEditModal = true
+        },
+        async submitAdminEditApprove() {
+            if (!this.adminEditingTag) return
+            const patch = {
+                label: this.adminEditLabel.trim() || this.adminEditingTag.label,
+                en: this.adminEditEn.trim() || this.adminEditingTag.en,
+                negative: this.adminEditNegative.trim(),
+            }
+            const ok = await adminApproveTag(this.adminEditingTag.id, patch)
+            if (ok) {
+                Object.assign(this.adminEditingTag, patch, { status: "official" })
+                this.allPendingTags = this.allPendingTags.filter((t) => t.id !== this.adminEditingTag.id)
+                this.showAdminEditModal = false
+                this.adminEditingTag = null
+            }
+        },
+        async doAdminReject(tag: any) {
+            const ok = await adminRejectTag(tag.id)
+            if (ok) {
+                this.communityTags = this.communityTags.filter((t) => t.id !== tag.id)
+                this.allPendingTags = this.allPendingTags.filter((t) => t.id !== tag.id)
+            }
+        },
+        toggleGlobalPreset(preset: any) {
+            const idx = this.capsules.findIndex((c) => c.id === preset.id)
+            if (idx !== -1) {
+                this.capsules.splice(idx, 1)
+            } else {
+                this.capsules.push({
+                    id: preset.id,
+                    dimId: "asset_spec",
+                    colorType: preset.colorType || "asset_spec",
+                    label: preset.label,
+                    en: preset.en,
+                    weight: 1,
+                    disabled: false,
+                    negative: preset.negative,
+                })
+            }
+        },
+        selectRecipeItem(rec: any) {
+            this.selectedRecipeId = rec.id
+            this.showRecipeDropdown = false
+            this.applyRecipe(rec)
+        },
+        deleteRecipe(rec: any) {
+            const cIdx = (this.patches.customRecipes || []).findIndex((r: any) => r.id === rec.id)
+            if (cIdx !== -1) {
+                this.patches.customRecipes.splice(cIdx, 1)
+            } else {
+                if (!Array.isArray(this.patches.deletedRecipeIds)) this.patches.deletedRecipeIds = []
+                if (!this.patches.deletedRecipeIds.includes(rec.id)) {
+                    this.patches.deletedRecipeIds.push(rec.id)
+                }
+            }
+            if (this.selectedRecipeId === rec.id) {
+                this.selectedRecipeId = ""
+            }
+            this.refreshTreeFromPatches()
+        },
+        applyRecipe(recipe: any) {
+            let targetDomain: any = null
+            let targetAnchor: any = null
+            for (const d of this.tree.domains || []) {
+                const found = (d.anchors || []).find((a: any) => a.id === recipe.anchorId)
+                if (found) {
+                    targetDomain = d
+                    targetAnchor = found
+                    break
+                }
+            }
+            if (!targetAnchor || !targetDomain) return
+
+            this.selectedDomainId = targetDomain.domain_id
+            this.$set(this.expandedDomains, targetDomain.domain_id, true)
+            this.selectedAnchorId = targetAnchor.id
+
+            const nextCapsules: ICascadeCapsule[] = [
+                {
+                    id: targetAnchor.id,
+                    anchorId: targetAnchor.id,
+                    dimId: "anchor",
+                    colorType: "anchor",
+                    label: targetAnchor.label,
+                    en: targetAnchor.en,
+                    weight: 1,
+                    disabled: false,
+                },
+            ]
+
+            const optIdSet = new Set([...(recipe.optionIds || []), ...(recipe.presetIds || [])])
+            for (const dim of targetAnchor.dimensions || []) {
+                for (const opt of dim.options || []) {
+                    if (optIdSet.has(opt.id)) {
+                        nextCapsules.push({
+                            id: opt.id,
+                            anchorId: targetAnchor.id,
+                            dimId: dim.dim_id,
+                            colorType: dim.dim_id,
+                            label: opt.label,
+                            en: opt.en,
+                            weight: 1,
+                            disabled: false,
+                            negative: opt.negative,
+                            tags: opt.tags,
+                            recommends: opt.recommends,
+                            excludes: opt.excludes,
+                        })
+                    }
+                }
+            }
+
+            // 匹配 Track 2 全局资产规范与 OPS 词典
+            for (const preset of this.tree.globalAssetPresets || []) {
+                if (optIdSet.has(preset.id)) {
+                    nextCapsules.push({
+                        id: preset.id,
+                        dimId: "asset_spec",
+                        colorType: preset.colorType || "asset_spec",
+                        label: preset.label,
+                        en: preset.en,
+                        weight: 1,
+                        disabled: false,
+                        negative: preset.negative,
+                    })
+                }
+            }
+
+            this.capsules = nextCapsules
+        },
+        startInlineInput() {
+            this.isInlineAdding = true
+            this.inlineInputText = ""
+            this.$nextTick(() => {
+                const el = this.$refs.inlineInput as HTMLInputElement
+                if (el) el.focus()
+            })
+        },
+        cancelInlineInput() {
+            this.isInlineAdding = false
+            this.inlineInputText = ""
+        },
+        onInlineBlur() {
+            if (this.inlineInputText.trim()) {
+                this.submitInlineInput()
+            } else {
+                this.isInlineAdding = false
+            }
+        },
+        async submitInlineInput() {
+            const raw = this.inlineInputText.trim()
+            if (!raw || this.isTranslating) {
+                this.isInlineAdding = false
+                return
+            }
+            this.isTranslating = true
+            try {
+                const { en, zh } = await translateCascadePhrase(raw, this.translateServer)
+                if (en) {
+                    const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+                    this.capsules.push({
+                        id,
+                        dimId: "custom",
+                        colorType: "custom",
+                        label: zh || en,
+                        en,
+                        weight: 1,
+                        disabled: false,
+                    })
+                }
+            } finally {
+                this.isTranslating = false
+                this.inlineInputText = ""
+                this.isInlineAdding = false
+            }
+        },
+        clearCanvas() {
+            this.capsules = []
+        },
+        isOptionSelected(optId: string): boolean {
+            return this.capsules.some((c) => c.id === optId)
+        },
+        evaluateOptionState(opt: any) {
+            // 6.0 彻底解除限制：所有词条永远可用，仅保留推荐排序高亮
+            const recommended = this.recommendedIds.has(opt.id)
+            return {
+                ...opt,
+                _disabled: false,
+                _disabledReason: "",
+                _recommended: recommended,
+            }
+        },
+        getSortedOptions(dim: any) {
+            const officialCommunity = this.getCommunityOfficialForDim(this.selectedAnchorId, dim.dim_id)
+            const merged = [...(dim.options || []), ...officialCommunity]
+            const evaluated = merged.map((opt: any) => this.evaluateOptionState(opt))
+            const byUsage = sortOptionsByUsage(evaluated, this.usageStats)
+            return byUsage.sort((a: any, b: any) => {
+                if (a._recommended !== b._recommended) return a._recommended ? -1 : 1
+                return 0
+            })
+        },
+        getFilteredSortedOptions(dim: any) {
+            const list = this.getSortedOptions(dim)
+            const q = this.searchQuery.trim().toLowerCase()
+            if (!q) return list
+            return list.filter(
+                (opt: any) =>
+                    (opt.label && opt.label.toLowerCase().includes(q)) ||
+                    (opt.en && opt.en.toLowerCase().includes(q))
+            )
+        },
+        isCardExpanded(key: string): boolean {
+            return !!this.expandedCards[key]
+        },
+        toggleCardExpand(key: string) {
+            this.$set(this.expandedCards, key, !this.expandedCards[key])
+        },
+        getTrack1DisplayOptions(dim: any) {
+            const list = this.getFilteredSortedOptions(dim)
+            if (this.searchQuery.trim()) return list
+            const key = `t1_${this.selectedAnchorId}_${dim.dim_id}`
+            if (list.length > 12 && !this.expandedCards[key]) {
+                return list.slice(0, 12)
+            }
+            return list
+        },
+        isOpsSubExpanded(subId: string): boolean {
+            return !!this.expandedOpsSubs[subId]
+        },
+        toggleOpsSub(subId: string) {
+            this.$set(this.expandedOpsSubs, subId, !this.expandedOpsSubs[subId])
+        },
+        getFilteredOpsOptions(sub: any) {
+            const subKey = sub.id.replace(/^ops_sub_/, "")
+            const officialCommunity = this.getCommunityOfficialForDim("__OPS__", subKey)
+            const sorted = sortOptionsByUsage([...(sub.options || []), ...officialCommunity], this.usageStats)
+            const q = this.searchQuery.trim().toLowerCase()
+            if (!q) return sorted
+            return sorted.filter(
+                (opt: any) =>
+                    (opt.label && opt.label.toLowerCase().includes(q)) ||
+                    (opt.en && opt.en.toLowerCase().includes(q))
+            )
+        },
+        getOpsDisplayOptions(sub: any) {
+            const list = this.getFilteredOpsOptions(sub)
+            if (this.searchQuery.trim()) return list
+            const key = sub.id.replace(/^ops_sub_/, "ops_")
+            if (list.length > 12 && !this.expandedCards[key]) {
+                return list.slice(0, 12)
+            }
+            return list
+        },
+        getVisibleOpsSubGroups(cat: any) {
+            const subs = cat.subGroups || []
+            if (!this.searchQuery.trim()) return subs
+            return subs.filter((sub: any) => this.getFilteredOpsOptions(sub).length > 0)
+        },
+        countSelectedInOpsCat(cat: any): number {
+            const ids = new Set(this.capsules.filter((c) => !c.disabled).map((c) => c.id))
+            let count = 0
+            for (const sub of cat.subGroups || []) {
+                for (const opt of sub.options || []) {
+                    if (ids.has(opt.id)) count++
+                }
+            }
+            return count
+        },
+        countSelectedInPresets(): number {
+            const ids = new Set(this.capsules.filter((c) => !c.disabled).map((c) => c.id))
+            return (this.tree.globalAssetPresets || []).filter((p: any) => ids.has(p.id)).length
+        },
+        pickRandomFromList(dimId: string, colorType: string, list: any[]) {
+            if (!list || list.length === 0) return
+            const listIds = new Set(list.map((o) => o.id))
+            // 若当前分组已有选中项，随机挑一个不同的（若只有1项则保持/选中）
+            const candidates = list.length > 1 ? list.filter((o) => !this.isOptionSelected(o.id)) : list
+            const pool = candidates.length > 0 ? candidates : list
+            const chosen = pool[Math.floor(Math.random() * pool.length)]
+            // 替换该列表中已选的旧项以实现“随机抽取/替换”灵感碰撞
+            this.capsules = this.capsules.filter((c) => !listIds.has(c.id))
+            this.toggleOption(dimId, colorType, chosen)
+        },
+        refreshTreeFromPatches() {
+            savePatches(this.patches)
+            this.tree = buildMergedTree(cascadeTreeStatic, this.patches)
+            this.opsCategories = loadAuthenticOpsDict(this.patches)
+        },
+        startDimInlineAdd(key: string) {
+            this.inlineDimKey = key
+            this.dimInlineText = ""
+            this.$nextTick(() => {
+                const refInput = this.$refs.dimInlineInput as any
+                const el = Array.isArray(refInput) ? refInput[0] : refInput
+                if (el) el.focus()
+            })
+        },
+        cancelDimInlineAdd() {
+            if (this.isDimTranslating) return
+            this.inlineDimKey = ""
+            this.dimInlineText = ""
+        },
+        async submitDimInlineAdd(track: "track1" | "ops", target: any) {
+            const raw = this.dimInlineText.trim()
+            if (!raw || this.isDimTranslating) {
+                this.cancelDimInlineAdd()
+                return
+            }
+            this.isDimTranslating = true
+            try {
+                const { en, zh } = await translateCascadePhrase(raw, this.translateServer)
+                if (!en) return
+                const label = zh || en
+                const newId = `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+                const newOpt = { id: newId, label, en }
+
+                // 重复词条检测（非强制阻断）
+                const dup = findDuplicateOption(en, this.tree, this.opsCategories)
+                if (dup) {
+                    this.pendingDuplicateEntry = { track, target, newOpt, duplicateInfo: dup }
+                    this.showDuplicateModal = true
+                    return
+                }
+
+                this.commitDimInlineAdd(track, target, newOpt)
+            } finally {
+                this.isDimTranslating = false
+                this.inlineDimKey = ""
+                this.dimInlineText = ""
+            }
+        },
+        async commitDimInlineAdd(track: "track1" | "ops", target: any, newOpt: any) {
+            if (track === "track1") {
+                this.patches.addedOptions.push({
+                    anchorId: this.selectedAnchorId,
+                    dimId: target.dimId,
+                    option: newOpt,
+                })
+                this.refreshTreeFromPatches()
+                this.toggleOption(target.dimId, target.dimId, { ...newOpt, _isCustom: true })
+                if (this.shareToCommunity && this.cloudOnline) {
+                    await submitCommunityTag({
+                        domain_id: this.selectedDomainId,
+                        anchor_id: this.selectedAnchorId,
+                        dim_id: target.dimId,
+                        label: newOpt.label,
+                        en: newOpt.en,
+                        author_name: this.authorName,
+                    })
+                    this.loadCommunityForAnchor(this.selectedAnchorId)
+                }
+            } else {
+                if (!Array.isArray(this.patches.addedOpsOptions)) this.patches.addedOpsOptions = []
+                this.patches.addedOpsOptions.push({
+                    catName: target.catName,
+                    subName: target.subName,
+                    option: newOpt,
+                })
+                this.refreshTreeFromPatches()
+                this.toggleOption(target.colorType, target.colorType, { ...newOpt, _isCustom: true })
+                if (this.shareToCommunity && this.cloudOnline) {
+                    await submitCommunityTag({
+                        domain_id: "__OPS__",
+                        anchor_id: "__OPS__",
+                        dim_id: `${target.catName}/${target.subName}`,
+                        label: newOpt.label,
+                        en: newOpt.en,
+                        author_name: this.authorName,
+                    })
+                    this.loadCommunityForAnchor(this.selectedAnchorId)
+                }
+            }
+        },
+        confirmDuplicateAdd() {
+            if (this.pendingDuplicateEntry) {
+                const { track, target, newOpt } = this.pendingDuplicateEntry
+                this.commitDimInlineAdd(track, target, newOpt)
+            }
+            this.pendingDuplicateEntry = null
+            this.showDuplicateModal = false
+        },
+        cancelDuplicateAdd() {
+            this.pendingDuplicateEntry = null
+            this.showDuplicateModal = false
+        },
+        toggleWildcard(cap: ICascadeCapsule) {
+            this.$set(cap, "isWildcard", !cap.isWildcard)
+            this.wildcardRollSeed++
+        },
+        refreshWildcardRoll() {
+            this.wildcardRollSeed++
+        },
+        formatHistoryTime(ts: number): string {
+            const d = new Date(ts)
+            const hh = String(d.getHours()).padStart(2, "0")
+            const mm = String(d.getMinutes()).padStart(2, "0")
+            const ss = String(d.getSeconds()).padStart(2, "0")
+            return `${hh}:${mm}:${ss}`
+        },
+        copyHistoryText(text: string) {
+            if (text) copy(text)
+        },
+        restoreHistorySnapshot(item: any) {
+            if (!item) return
+            this.capsules = JSON.parse(JSON.stringify(item.capsules || []))
+            if (item.outputMode === "sdxl" || item.outputMode === "flux") {
+                this.outputMode = item.outputMode
+            }
+            if (item.anchorId && this.anchorsMap[item.anchorId]) {
+                this.selectedAnchorId = item.anchorId
+            }
+            this.showHistoryDrawer = false
+        },
+        doClearHistory() {
+            this.promptHistory = clearPromptHistory()
+        },
+        deleteOpsCustomOption(opt: any) {
+            const idx = (this.patches.addedOpsOptions || []).findIndex((e: any) => e.option && e.option.id === opt.id)
+            if (idx !== -1) {
+                this.patches.addedOpsOptions.splice(idx, 1)
+            } else if (!this.patches.deletedOptionIds.includes(opt.id)) {
+                this.patches.deletedOptionIds.push(opt.id)
+            }
+            this.capsules = this.capsules.filter((c) => c.id !== opt.id)
+            this.refreshTreeFromPatches()
+        },
+        openAnchorModal() {
+            this.newAnchorDomainId = this.selectedDomainId || (this.tree.domains[0] && this.tree.domains[0].domain_id) || "__NEW_DOMAIN__"
+            this.newDomainName = ""
+            this.newAnchorLabel = ""
+            this.newAnchorEn = ""
+            this.newAnchorDimIds = ["sub_type", "outfit_material", "scene_env"]
+            this.showAnchorModal = true
+        },
+        saveAnchorModal() {
+            const label = this.newAnchorLabel.trim()
+            const en = this.newAnchorEn.trim()
+            if (!label || !en) return
+
+            let targetDomainId = this.newAnchorDomainId
+            if (targetDomainId === "__NEW_DOMAIN__") {
+                const domName = this.newDomainName.trim()
+                if (!domName) return
+                targetDomainId = `dom_usr_${Date.now()}`
+                if (!Array.isArray(this.patches.addedDomains)) this.patches.addedDomains = []
+                this.patches.addedDomains.push({
+                    domain_id: targetDomainId,
+                    domain_name: domName,
+                })
+            }
+
+            const dims = this.presetDimTemplates
+                .filter((t) => this.newAnchorDimIds.includes(t.dim_id))
+                .map((t) => ({
+                    dim_id: t.dim_id,
+                    dim_name: t.dim_name,
+                    multiSelect: true,
+                    options: [],
+                }))
+
+            if (dims.length === 0) {
+                dims.push({
+                    dim_id: "sub_type",
+                    dim_name: "类型与特征",
+                    multiSelect: true,
+                    options: [],
+                })
+            }
+
+            const newAnchor = {
+                id: `anc_usr_${Date.now()}`,
+                label,
+                en,
+                flux_template: `A detailed asset of ${en}, ${dims.map((d) => `{${d.dim_id}}`).join(", ")}.`,
+                dimensions: dims,
+            }
+
+            if (!Array.isArray(this.patches.addedAnchors)) this.patches.addedAnchors = []
+            this.patches.addedAnchors.push({
+                domainId: targetDomainId,
+                anchor: newAnchor,
+            })
+
+            this.refreshTreeFromPatches()
+            const domObj = (this.tree.domains || []).find((d: any) => d.domain_id === targetDomainId)
+            const ancObj = domObj && (domObj.anchors || []).find((a: any) => a.id === newAnchor.id)
+            if (domObj && ancObj) {
+                this.selectAnchor(ancObj, domObj)
+            }
+            this.showAnchorModal = false
+        },
+        openEntryModal() {
+            this.editingOptionId = null
+            this.batchMode = false
+            this.entryLabel = ""
+            this.entryEn = ""
+            this.entryNegative = ""
+            this.batchText = ""
+            this.modalDomainId = this.selectedDomainId || (this.tree.domains[0] && this.tree.domains[0].domain_id) || ""
+            this.modalAnchorId = this.selectedAnchorId || (this.modalAnchors[0] && this.modalAnchors[0].id) || ""
+            this.modalDimId = (this.modalDimensions[0] && this.modalDimensions[0].dim_id) || ""
+            this.showEntryModal = true
+        },
+        openEditOptionModal(dim: any, opt: any, isGlobal = false) {
+            this.editingOptionId = opt.id
+            this.batchMode = false
+            this.modalDomainId = isGlobal ? "__GLOBAL__" : this.selectedDomainId
+            this.modalAnchorId = isGlobal ? "__GLOBAL__" : this.selectedAnchorId
+            this.modalDimId = dim.dim_id
+            this.entryLabel = opt.label || ""
+            this.entryEn = opt.en || ""
+            this.entryNegative = Array.isArray(opt.negative) ? opt.negative.join(", ") : opt.negative || ""
+            this.showEntryModal = true
+        },
+        onModalDomainChange() {
+            if (this.modalDomainId === "__GLOBAL__") {
+                this.modalAnchorId = "__GLOBAL__"
+                this.modalDimId = (this.modalDimensions[0] && this.modalDimensions[0].dim_id) || ""
+                return
+            }
+            this.modalAnchorId = (this.modalAnchors[0] && this.modalAnchors[0].id) || ""
+            this.modalDimId = (this.modalDimensions[0] && this.modalDimensions[0].dim_id) || ""
+        },
+        onModalAnchorChange() {
+            this.modalDimId = (this.modalDimensions[0] && this.modalDimensions[0].dim_id) || ""
+        },
+        saveEntryModal() {
+            if (this.editingOptionId) {
+                const label = this.entryLabel.trim()
+                const en = this.entryEn.trim()
+                if (!label || !en) return
+                const neg = this.entryNegative.trim()
+                this.$set(this.patches.editedOptions, this.editingOptionId, {
+                    label,
+                    en,
+                    ...(neg ? { negative: neg } : {}),
+                })
+                const cap = this.capsules.find((c) => c.id === this.editingOptionId)
+                if (cap) {
+                    cap.label = label
+                    cap.en = en
+                    cap.negative = neg || undefined
+                }
+                this.refreshTreeFromPatches()
+                this.showEntryModal = false
+                return
+            }
+
+            if (!this.modalAnchorId || !this.modalDimId) return
+
+            if (this.batchMode) {
+                const lines = this.batchText
+                    .split(/\r?\n/)
+                    .map((l) => l.trim())
+                    .filter(Boolean)
+                if (lines.length === 0) return
+                for (const line of lines) {
+                    const parts = line.split("|").map((p) => p.trim())
+                    const label = parts[0]
+                    const en = parts[1]
+                    const neg = parts[2] || ""
+                    if (!label || !en) continue
+                    this.patches.addedOptions.push({
+                        anchorId: this.modalAnchorId,
+                        dimId: this.modalDimId,
+                        option: {
+                            id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            label,
+                            en,
+                            ...(neg ? { negative: neg } : {}),
+                        },
+                    })
+                }
+            } else {
+                const label = this.entryLabel.trim()
+                const en = this.entryEn.trim()
+                const neg = this.entryNegative.trim()
+                if (!label || !en) return
+                this.patches.addedOptions.push({
+                    anchorId: this.modalAnchorId,
+                    dimId: this.modalDimId,
+                    option: {
+                        id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        label,
+                        en,
+                        ...(neg ? { negative: neg } : {}),
+                    },
+                })
+            }
+
+            this.refreshTreeFromPatches()
+            this.showEntryModal = false
+        },
+        deleteCustomOption(opt: any) {
+            const idx = this.patches.addedOptions.findIndex((e: any) => e.option && e.option.id === opt.id)
+            if (idx !== -1) {
+                this.patches.addedOptions.splice(idx, 1)
+            } else if (!this.patches.deletedOptionIds.includes(opt.id)) {
+                this.patches.deletedOptionIds.push(opt.id)
+            }
+            this.capsules = this.capsules.filter((c) => c.id !== opt.id)
+            this.refreshTreeFromPatches()
+        },
+        exportTreeJson() {
+            const clean = cleanTreeForExport(this.tree)
+            const blob = new Blob([JSON.stringify(clean, null, 2)], { type: "application/json;charset=utf-8" })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement("a")
+            a.href = url
+            a.download = `cascade_tree_v${clean.version || "3.1.0"}.json`
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+            URL.revokeObjectURL(url)
+        },
+        triggerImportJson() {
+            const input = this.$refs.importFileInput as HTMLInputElement
+            if (input) input.click()
+        },
+        onImportFileChange(e: Event) {
+            const input = e.target as HTMLInputElement
+            const file = input.files && input.files[0]
+            if (!file) return
+            const reader = new FileReader()
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(String(reader.result || ""))
+                    if (!parsed || !Array.isArray(parsed.domains)) {
+                        alert("无效的词库 JSON：缺少 domains 字段")
+                        return
+                    }
+                    this.patches = {
+                        importedTree: parsed,
+                        addedOptions: [],
+                        editedOptions: {},
+                        deletedOptionIds: [],
+                        customRecipes: this.patches.customRecipes || [],
+                    }
+                    this.refreshTreeFromPatches()
+                    const firstDom = this.tree.domains[0]
+                    const firstAnc = firstDom && firstDom.anchors && firstDom.anchors[0]
+                    if (firstDom && firstAnc) {
+                        this.selectAnchor(firstAnc, firstDom)
+                    }
+                } catch (err) {
+                    console.error(err)
+                    alert("解析 JSON 失败，请检查文件格式")
+                } finally {
+                    input.value = ""
+                }
+            }
+            reader.readAsText(file)
+        },
+        doResetLocalPatches() {
+            if (!confirm("确定要清除所有本地新增/修改的词条与模板，恢复初始词库吗？")) return
+            this.patches = resetPatches()
+            this.tree = buildMergedTree(cascadeTreeStatic, this.patches)
+            this.opsCategories = loadAuthenticOpsDict(this.patches)
+            const firstDom = this.tree.domains[0]
+            const firstAnc = firstDom && firstDom.anchors && firstDom.anchors[0]
+            if (firstDom && firstAnc) {
+                this.selectAnchor(firstAnc, firstDom)
+            }
+        },
+        openSaveTemplateModal() {
+            this.templateName = ""
+            this.showTemplateModal = true
+        },
+        saveTemplateModal() {
+            const name = this.templateName.trim()
+            if (!name || !this.selectedAnchorId) return
+            const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
+            const optionIds = this.capsules
+                .filter((c) => !c.disabled && c.dimId !== "anchor" && c.dimId !== "custom" && !track2Set.has(c.dimId))
+                .map((c) => c.id)
+            const presetIds = this.capsules
+                .filter((c) => !c.disabled && track2Set.has(c.dimId))
+                .map((c) => c.id)
+
+            const recipe = {
+                id: `usr_rec_${Date.now()}`,
+                label: `★ ${name}`,
+                anchorId: this.selectedAnchorId,
+                optionIds,
+                presetIds,
+            }
+            this.patches.customRecipes.push(recipe)
+            this.refreshTreeFromPatches()
+            this.selectedRecipeId = recipe.id
+            this.showTemplateModal = false
+        },
+        toggleOption(dimId: string, colorType: string, opt: any) {
+            const existingIdx = this.capsules.findIndex((c) => c.id === opt.id)
+            if (existingIdx !== -1) {
+                this.capsules.splice(existingIdx, 1)
+                return
+            }
+            const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
+            const isTrack2 = track2Set.has(dimId)
+            const newCap: ICascadeCapsule = {
+                id: opt.id,
+                anchorId: isTrack2 ? undefined : this.selectedAnchorId,
+                dimId,
+                colorType: opt.colorType || colorType,
+                label: opt.label,
+                en: opt.en,
+                weight: 1,
+                disabled: false,
+                negative: opt.negative,
+                tags: opt.tags,
+                recommends: opt.recommends,
+                excludes: opt.excludes,
+            }
+            const firstTrack2Idx = this.capsules.findIndex((c) => track2Set.has(c.dimId))
+            if (!isTrack2 && firstTrack2Idx !== -1) {
+                this.capsules.splice(firstTrack2Idx, 0, newCap)
+            } else {
+                this.capsules.push(newCap)
+            }
+        },
+        toggleCapsuleDisabled(cap: ICascadeCapsule) {
+            cap.disabled = !cap.disabled
+        },
+        adjustWeight(cap: ICascadeCapsule, delta: number) {
+            const next = Math.min(2.0, Math.max(0.1, Math.round((cap.weight + delta) * 10) / 10))
+            cap.weight = next
+        },
+        onCapsuleWheel(cap: ICascadeCapsule, e: WheelEvent) {
+            const delta = e.deltaY < 0 ? 0.1 : -0.1
+            this.adjustWeight(cap, delta)
+        },
+        removeCapsule(cap: ICascadeCapsule) {
+            this.capsules = this.capsules.filter((c) => c.id !== cap.id)
+            if (cap.dimId === "anchor") {
+                this.selectedAnchorId = ""
+            }
+        },
+        onDragStart(idx: number, e: DragEvent) {
+            this.dragIndex = idx
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = "move"
+                e.dataTransfer.setData("text/plain", String(idx))
+            }
+        },
+        onDragOver(targetIdx: number) {
+            if (this.dragIndex === null || this.dragIndex === targetIdx) return
+            const moved = this.capsules.splice(this.dragIndex, 1)[0]
+            this.capsules.splice(targetIdx, 0, moved)
+            this.dragIndex = targetIdx
+        },
+        onDragEnd() {
+            this.dragIndex = null
+        },
+        resetAll() {
+            if (this.selectedAnchor) {
+                this.capsules = [
+                    {
+                        id: this.selectedAnchor.id,
+                        dimId: "anchor",
+                        colorType: "anchor",
+                        label: this.selectedAnchor.label,
+                        en: this.selectedAnchor.en,
+                        weight: 1,
+                        disabled: false,
+                    },
+                ]
+            } else {
+                this.capsules = []
+            }
+        },
+        doCopyOutput() {
+            if (!this.compiledOutput) return
+            copy(this.compiledOutput)
+            // 1. 静默词频统计 +1
+            this.usageStats = recordTagUsage(this.capsules)
+            // 2. 自动记录历史快照 (最多 50 条)
+            const anchorCaps = this.capsules.filter((c) => !c.disabled && c.dimId === "anchor")
+            const anchorLabel =
+                anchorCaps.length > 0
+                    ? anchorCaps.map((c) => c.label).join(" + ")
+                    : (this.selectedAnchor && this.selectedAnchor.label) || "自定义组合"
+            this.promptHistory = pushHistorySnapshot({
+                anchorLabel,
+                anchorId: this.selectedAnchorId,
+                positivePrompt: this.compiledOutput,
+                negativePrompt: this.compiledNegative,
+                outputMode: this.outputMode,
+                capsules: this.capsules,
+            })
+            this.justCopied = true
+            clearTimeout(this.copyTimer)
+            this.copyTimer = setTimeout(() => {
+                this.justCopied = false
+            }, 1800)
+        },
+        doCopyNegative() {
+            if (!this.compiledNegative) return
+            copy(this.compiledNegative)
+            this.justCopiedNeg = true
+            clearTimeout(this.copyNegTimer)
+            this.copyNegTimer = setTimeout(() => {
+                this.justCopiedNeg = false
+            }, 1800)
+        },
+    },
+})
+</script>
+
+<style lang="scss">
+.CascadeAssistant4 {
+    display: flex;
+    height: calc(100vh - 52px);
+    background: #0B0D11;
+    color: #e2e8f0;
+    overflow: hidden;
+    box-sizing: border-box;
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+
+    @media screen and (max-width: 1080px) {
+        flex-direction: column;
+        height: auto;
+        overflow: visible;
+    }
+
+    /* 1. 左侧栏 (~220px) */
+    .nav-sidebar {
+        width: 224px;
+        flex: none;
+        background: #12151C;
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+
+        @media screen and (max-width: 1080px) {
+            width: 100%;
+            height: auto;
+            border-right: none;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .sidebar-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #64748b;
+            margin-bottom: 6px;
+
+            .ver-tag {
+                margin-left: auto;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 10px;
+                color: #8b5cf6;
+            }
+        }
+
+        .recipe-section {
+            padding: 12px 12px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            position: relative;
+
+            .rec-count {
+                margin-left: auto;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 10px;
+                color: #94a3b8;
+            }
+
+            .recipe-dropdown-wrap {
+                position: relative;
+            }
+
+            .recipe-trigger {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 6px;
+                padding: 6px 8px;
+                font-size: 12px;
+                color: #e2e8f0;
+                cursor: pointer;
+                text-align: left;
+
+                .rec-curr {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+            }
+
+            .recipe-menu {
+                position: absolute;
+                left: 0;
+                right: 0;
+                top: calc(100% + 4px);
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 8px;
+                padding: 4px;
+                z-index: 40;
+                box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+                max-height: 240px;
+                overflow-y: auto;
+
+                .recipe-item {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 6px;
+                    padding: 6px 8px;
+                    border-radius: 5px;
+                    font-size: 12px;
+                    color: #cbd5e1;
+                    cursor: pointer;
+
+                    &:hover {
+                        background: rgba(255, 255, 255, 0.06);
+                        color: #fff;
+                    }
+
+                    &.active {
+                        background: rgba(139, 92, 246, 0.18);
+                        color: #e9d5ff;
+                    }
+
+                    .rec-item-label {
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                        flex: 1;
+                    }
+
+                    .rec-del-btn {
+                        border: none;
+                        background: transparent;
+                        color: #64748b;
+                        padding: 2px 4px;
+                        border-radius: 4px;
+                        cursor: pointer;
+                        display: inline-flex;
+                        flex: none;
+
+                        &:hover {
+                            background: rgba(244, 63, 94, 0.2);
+                            color: #fda4af;
+                        }
+                    }
+                }
+
+                .recipe-empty {
+                    padding: 10px 8px;
+                    font-size: 11.5px;
+                    color: #64748b;
+                    text-align: center;
+                }
+            }
+        }
+
+        .tree-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 10px;
+
+            &::-webkit-scrollbar {
+                width: 4px;
+            }
+            &::-webkit-scrollbar-thumb {
+                background: rgba(255, 255, 255, 0.1);
+                border-radius: 4px;
+            }
+        }
+
+        .domain-block {
+            margin-bottom: 6px;
+        }
+
+        .domain-btn {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            padding: 6px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.14s ease;
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.04);
+                color: #f1f5f9;
+            }
+
+            .chev {
+                font-size: 12px;
+                color: #475569;
+                flex: none;
+            }
+
+            .dom-name {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+        }
+
+        .anchor-children {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            padding: 2px 0 4px 14px;
+        }
+
+        .anchor-btn {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            width: 100%;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 6px 8px;
+            color: #94a3b8;
+            font-size: 12.5px;
+            font-weight: 500;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.14s ease;
+
+            .anc-icon {
+                font-size: 10px;
+                color: #475569;
+                flex: none;
+            }
+
+            .anc-label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.04);
+                color: #f1f5f9;
+            }
+
+            &.in-queue:not(.active) {
+                color: #c4b5fd;
+
+                .anc-icon {
+                    color: #10b981;
+                }
+            }
+
+            &.active {
+                background: rgba(139, 92, 246, 0.14);
+                border-color: rgba(139, 92, 246, 0.32);
+                color: #e9d5ff;
+
+                .anc-icon {
+                    color: #a78bfa;
+                }
+            }
+        }
+
+        .lib-manager-footer {
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 8px 10px;
+            position: relative;
+
+            .lib-menu-drawer {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                margin-bottom: 8px;
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 8px;
+                padding: 6px;
+
+                .lib-menu-item {
+                    display: flex;
+                    align-items: center;
+                    gap: 7px;
+                    width: 100%;
+                    background: transparent;
+                    border: none;
+                    border-radius: 5px;
+                    padding: 6px 8px;
+                    font-size: 12px;
+                    color: #cbd5e1;
+                    cursor: pointer;
+                    text-align: left;
+
+                    &:hover {
+                        background: rgba(255, 255, 255, 0.06);
+                        color: #fff;
+                    }
+
+                    &.primary {
+                        color: #a5b4fc;
+                    }
+
+                    &.danger {
+                        color: #fda4af;
+                    }
+                }
+            }
+
+            .lib-manager-trigger {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+                border-radius: 7px;
+                padding: 7px 10px;
+                color: #94a3b8;
+                font-size: 12.5px;
+                font-weight: 600;
+                cursor: pointer;
+
+                &:hover,
+                &.open {
+                    color: #f1f5f9;
+                    border-color: rgba(255, 255, 255, 0.14);
+                }
+
+                .trigger-chev {
+                    margin-left: auto;
+                }
+            }
+        }
+    }
+
+    /* 2. 中间主画布 */
+    .center-canvas {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        background: #0B0D11;
+
+        .admin-status-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 8px 20px;
+            background: rgba(139, 92, 246, 0.14);
+            border-bottom: 1px solid rgba(139, 92, 246, 0.35);
+
+            .admin-left {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                .admin-badge {
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: #e9d5ff;
+                }
+                .admin-hint {
+                    font-size: 11.5px;
+                    color: #c4b5fd;
+                }
+            }
+
+            .admin-right {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                .admin-pool-btn {
+                    border: 1px solid rgba(56, 189, 248, 0.4);
+                    background: rgba(56, 189, 248, 0.16);
+                    color: #7dd3fc;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 4px 10px;
+                    border-radius: 6px;
+                    cursor: pointer;
+                }
+                .admin-exit-btn {
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    background: #181C25;
+                    color: #cbd5e1;
+                    font-size: 11.5px;
+                    padding: 4px 10px;
+                    border-radius: 6px;
+                    cursor: pointer;
+                }
+            }
+        }
+
+        .canvas-topbar {
+            padding: 12px 20px;
+            background: #12151C;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+
+            .global-presets-row {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 8px;
+
+                .row-tag {
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: #64748b;
+                    letter-spacing: 0.4px;
+                }
+
+                .presets-list {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                }
+
+                .preset-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    background: #181C25;
+                    border: 1px solid rgba(255, 255, 255, 0.07);
+                    color: #94a3b8;
+                    font-size: 12px;
+                    padding: 4px 10px;
+                    border-radius: 999px;
+                    cursor: pointer;
+                    transition: all 0.14s ease;
+
+                    .p-dot {
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 50%;
+                        background: #475569;
+                    }
+
+                    &:hover {
+                        border-color: rgba(20, 184, 166, 0.4);
+                        color: #f1f5f9;
+                    }
+
+                    &.in-queue:not(.active) {
+                color: #c4b5fd;
+
+                .anc-icon {
+                    color: #10b981;
+                }
+            }
+
+            &.active {
+                        background: rgba(20, 184, 166, 0.15);
+                        border-color: rgba(20, 184, 166, 0.35);
+                        color: #5eead4;
+
+                        .p-dot {
+                            background: #14b8a6;
+                        }
+                    }
+                }
+            }
+
+            .search-action-row {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                width: 100%;
+
+                .search-wrap {
+                    position: relative;
+                    flex: 1;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+
+                    .s-icon {
+                        position: absolute;
+                        left: 10px;
+                        color: #64748b;
+                        font-size: 13px;
+                        pointer-events: none;
+                    }
+
+                    .s-input {
+                        width: 100%;
+                        box-sizing: border-box;
+                        background: #181C25;
+                        border: 1px solid rgba(255, 255, 255, 0.08);
+                        border-radius: 7px;
+                        padding: 6px 28px 6px 30px;
+                        font-size: 12.5px;
+                        color: #f1f5f9;
+                        outline: none;
+
+                        &::placeholder {
+                            color: #475569;
+                        }
+
+                        &:focus {
+                            border-color: rgba(139, 92, 246, 0.5);
+                        }
+                    }
+
+                    .s-clear {
+                        position: absolute;
+                        right: 8px;
+                        border: none;
+                        background: transparent;
+                        color: #94a3b8;
+                        font-size: 14px;
+                        cursor: pointer;
+                    }
+                }
+
+                .cloud-status-pill {
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 5px 10px;
+                    border-radius: 7px;
+                    background: #181C25;
+                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    color: #94a3b8;
+                    flex-shrink: 0;
+                    white-space: nowrap;
+
+                    &.online {
+                        background: rgba(16, 185, 129, 0.14);
+                        border-color: rgba(16, 185, 129, 0.35);
+                        color: #6ee7b7;
+                    }
+                }
+
+                .quick-add-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    background: rgba(99, 102, 241, 0.16);
+                    border: 1px solid rgba(99, 102, 241, 0.35);
+                    color: #a5b4fc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    padding: 6px 12px;
+                    border-radius: 7px;
+                    cursor: pointer;
+                    flex-shrink: 0;
+                    white-space: nowrap;
+
+                    &:hover {
+                        background: rgba(99, 102, 241, 0.28);
+                        color: #fff;
+                    }
+                }
+            }
+        }
+
+        .canvas-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 20px 32px;
+
+            &::-webkit-scrollbar {
+                width: 6px;
+            }
+            &::-webkit-scrollbar-thumb {
+                background: rgba(255, 255, 255, 0.08);
+                border-radius: 4px;
+            }
+        }
+
+        .canvas-breadcrumb {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 12.5px;
+            color: #64748b;
+            margin-bottom: 14px;
+
+            .bc-anc {
+                color: #f1f5f9;
+                font-weight: 600;
+            }
+
+            .bc-meta {
+                margin-left: auto;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 11px;
+            }
+        }
+
+        .track-section {
+            margin-bottom: 22px;
+        }
+
+        .track2-section {
+            padding-top: 18px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .track-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+
+            .track-badge {
+                font-size: 10.5px;
+                font-weight: 700;
+                padding: 2px 7px;
+                border-radius: 5px;
+                letter-spacing: 0.4px;
+
+                &.track1 {
+                    background: rgba(139, 92, 246, 0.18);
+                    color: #c4b5fd;
+                    border: 1px solid rgba(139, 92, 246, 0.32);
+                }
+
+                &.track2 {
+                    background: rgba(20, 184, 166, 0.16);
+                    color: #5eead4;
+                    border: 1px solid rgba(20, 184, 166, 0.32);
+                }
+            }
+
+            .track-title {
+                font-size: 13px;
+                font-weight: 700;
+                color: #f1f5f9;
+            }
+
+            .track-crumb {
+                font-size: 12px;
+                color: #64748b;
+
+                b {
+                    color: #cbd5e1;
+                    font-weight: 600;
+                }
+            }
+
+            .track-meta {
+                margin-left: auto;
+                font-family: "JetBrains Mono", monospace;
+                font-size: 11px;
+                color: #64748b;
+            }
+        }
+
+        .global-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 12px;
+
+            .global-tab {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                background: #12151C;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+                border-radius: 8px;
+                padding: 6px 11px;
+                font-size: 12px;
+                font-weight: 600;
+                color: #94a3b8;
+                cursor: pointer;
+                transition: all 0.14s ease;
+
+                .gt-dot {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 50%;
+                    background: var(--tab-color, #14b8a6);
+                    opacity: 0.7;
+                }
+
+                .gt-cnt {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 10.5px;
+                    background: rgba(255, 255, 255, 0.12);
+                    color: #f8fafc;
+                    padding: 0 5px;
+                    border-radius: 999px;
+                }
+
+                &:hover {
+                    color: #f1f5f9;
+                    border-color: rgba(255, 255, 255, 0.16);
+                }
+
+                &.in-queue:not(.active) {
+                color: #c4b5fd;
+
+                .anc-icon {
+                    color: #10b981;
+                }
+            }
+
+            &.active {
+                    background: #181C25;
+                    border-color: var(--tab-color, #14b8a6);
+                    color: #ffffff;
+
+                    .gt-dot {
+                        opacity: 1;
+                    }
+                }
+            }
+        }
+
+        .pill-ops {
+            font-family: "JetBrains Mono", monospace;
+            font-size: 9.5px;
+            padding: 1px 4px;
+            border-radius: 3px;
+            background: rgba(56, 189, 248, 0.15);
+            color: #7dd3fc;
+        }
+
+        .dimensions-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .dim-card {
+            background: #12151C;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 10px;
+            padding: 14px 16px;
+
+            .dim-card-head {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin-bottom: 12px;
+
+                .dim-dot {
+                    width: 7px;
+                    height: 7px;
+                    border-radius: 2px;
+                    background: var(--dim-color, #6366f1);
+                }
+
+                .dim-title {
+                    margin: 0;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #f1f5f9;
+                }
+
+                .dim-type {
+                    margin-left: auto;
+                    font-size: 11px;
+                    color: #64748b;
+                }
+
+                .dice-btn {
+                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    background: #181C25;
+                    border-radius: 5px;
+                    padding: 2px 6px;
+                    font-size: 12px;
+                    line-height: 1.2;
+                    cursor: pointer;
+                    transition: all 0.14s ease;
+
+                    &:hover {
+                        border-color: rgba(139, 92, 246, 0.5);
+                        background: rgba(139, 92, 246, 0.16);
+                        transform: rotate(15deg);
+                    }
+                }
+            }
+
+            &.ops-sub-card {
+                margin-bottom: 10px;
+            }
+
+            .ops-sub-head {
+                cursor: pointer;
+                user-select: none;
+                margin-bottom: 0;
+
+                .sub-chev {
+                    color: #64748b;
+                    font-size: 13px;
+                }
+            }
+
+            .tag-pills-flow {
+                margin-top: 12px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                align-items: center;
+            }
+
+            .dim-inline-add {
+                display: inline-flex;
+                align-items: center;
+
+                .dim-inline-panel {
+                    display: inline-flex;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    background: #181C25;
+                    border: 1px dashed rgba(139, 92, 246, 0.6);
+                    border-radius: 10px;
+                    padding: 4px 8px;
+
+                    .share-check {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 4px;
+                        font-size: 11.5px;
+                        color: #a5b4fc;
+                        cursor: pointer;
+                    }
+
+                    .author-mini-input {
+                        width: 78px;
+                        background: #12151C;
+                        border: 1px solid rgba(255, 255, 255, 0.12);
+                        border-radius: 5px;
+                        padding: 3px 6px;
+                        font-size: 11.5px;
+                        color: #f1f5f9;
+                        outline: none;
+                    }
+
+                    .inline-ok-btn {
+                        border: none;
+                        background: rgba(16, 185, 129, 0.22);
+                        color: #6ee7b7;
+                        border-radius: 5px;
+                        padding: 3px 7px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        cursor: pointer;
+                    }
+
+                    .inline-cancel-btn {
+                        border: none;
+                        background: transparent;
+                        color: #64748b;
+                        font-size: 14px;
+                        cursor: pointer;
+                    }
+                }
+
+                .dim-inline-trigger {
+                    background: transparent;
+                    border: 1px dashed rgba(255, 255, 255, 0.2);
+                    border-radius: 999px;
+                    padding: 5px 12px;
+                    font-size: 12px;
+                    color: #64748b;
+                    cursor: pointer;
+                    transition: all 0.14s ease;
+
+                    &:hover {
+                        border-color: rgba(139, 92, 246, 0.6);
+                        color: #e9d5ff;
+                        background: rgba(139, 92, 246, 0.08);
+                    }
+                }
+
+                .dim-inline-input {
+                    min-width: 190px;
+                    background: #181C25;
+                    border: 1px dashed rgba(139, 92, 246, 0.75);
+                    border-radius: 999px;
+                    padding: 5px 12px;
+                    font-size: 12px;
+                    color: #f8fafc;
+                    outline: none;
+
+                    &::placeholder {
+                        color: #64748b;
+                    }
+                }
+            }
+
+            .community-pill-wrap {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+
+                .community-pending-pill {
+                    border-style: dashed;
+                    border-color: rgba(56, 189, 248, 0.45);
+                    background: rgba(56, 189, 248, 0.08);
+                    padding-right: 8px;
+
+                    .vote-chip {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10.5px;
+                        padding: 1px 6px;
+                        border-radius: 999px;
+                        background: rgba(255, 255, 255, 0.08);
+                        color: #94a3b8;
+                        cursor: pointer;
+
+                        &.voted {
+                            background: rgba(245, 158, 11, 0.22);
+                            color: #fbbf24;
+                        }
+                    }
+                }
+
+                .admin-inline-ops {
+                    display: inline-flex;
+                    gap: 2px;
+
+                    .adm-op {
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #181C25;
+                        color: #cbd5e1;
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 4px;
+                        font-size: 11px;
+                        padding: 0;
+                        cursor: pointer;
+
+                        &.ok:hover {
+                            background: #10b981;
+                            color: #fff;
+                        }
+                        &.edit:hover {
+                            background: #3b82f6;
+                            color: #fff;
+                        }
+                        &.rej:hover {
+                            background: #ef4444;
+                            color: #fff;
+                        }
+                    }
+                }
+            }
+
+            .reroll-pending-btn {
+                border: 1px dashed rgba(56, 189, 248, 0.35);
+                background: transparent;
+                color: #7dd3fc;
+                font-size: 11px;
+                padding: 4px 9px;
+                border-radius: 999px;
+                cursor: pointer;
+
+                &:hover {
+                    background: rgba(56, 189, 248, 0.12);
+                }
+            }
+
+            .fold-toggle-btn {
+                background: rgba(255, 255, 255, 0.04);
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 999px;
+                padding: 5px 12px;
+                font-size: 11.5px;
+                color: #94a3b8;
+                cursor: pointer;
+                transition: all 0.14s ease;
+
+                &:hover {
+                    background: rgba(255, 255, 255, 0.08);
+                    color: #f1f5f9;
+                }
+            }
+
+            .tag-pill-wrap {
+                position: relative;
+                display: inline-flex;
+
+                .pill-crud {
+                    position: absolute;
+                    top: -7px;
+                    right: -5px;
+                    display: none;
+                    gap: 3px;
+                    z-index: 5;
+
+                    .crud-btn {
+                        width: 17px;
+                        height: 17px;
+                        border-radius: 50%;
+                        border: 1px solid rgba(255, 255, 255, 0.18);
+                        background: #181C25;
+                        color: #cbd5e1;
+                        font-size: 10px;
+                        line-height: 15px;
+                        text-align: center;
+                        padding: 0;
+                        cursor: pointer;
+
+                        &:hover {
+                            background: #334155;
+                            color: #fff;
+                        }
+                        &.del:hover {
+                            background: #ef4444;
+                            border-color: #ef4444;
+                        }
+                    }
+                }
+
+                &:hover .pill-crud {
+                    display: inline-flex;
+                }
+            }
+
+            .tag-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 999px;
+                padding: 6px 13px;
+                color: #cbd5e1;
+                font-size: 12.5px;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.14s ease;
+
+                &:hover:not(:disabled) {
+                    border-color: rgba(255, 255, 255, 0.2);
+                    color: #ffffff;
+                    transform: translateY(-1px);
+                }
+
+                &.selected {
+                    background: rgba(139, 92, 246, 0.16);
+                    border-color: var(--dim-color, #8b5cf6);
+                    color: #ffffff;
+                    box-shadow: 0 0 0 1px var(--dim-color, #8b5cf6);
+                }
+
+                &.recommended {
+                    border-color: rgba(245, 158, 11, 0.45);
+                    background: rgba(245, 158, 11, 0.08);
+                }
+
+                &.disabled {
+                    opacity: 0.38;
+                    cursor: not-allowed;
+                }
+
+                .pill-rec {
+                    font-size: 10px;
+                    padding: 1px 5px;
+                    border-radius: 4px;
+                    background: rgba(245, 158, 11, 0.22);
+                    color: #fbbf24;
+                    font-weight: 700;
+                }
+
+                .pill-custom-dot {
+                    width: 5px;
+                    height: 5px;
+                    border-radius: 50%;
+                    background: #a855f7;
+                }
+
+                .pill-lock {
+                    font-size: 11px;
+                    color: #64748b;
+                    display: inline-flex;
+                }
+            }
+        }
+
+        .empty-search {
+            background: #12151C;
+            border: 1px dashed rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 28px;
+            text-align: center;
+            color: #64748b;
+            font-size: 13px;
+        }
+    }
+
+    /* 3. 右侧独立输出检视台 (~340px) */
+    .right-inspector {
+        width: 344px;
+        flex: none;
+        background: #12151C;
+        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        overflow-y: auto;
+        padding: 14px;
+        gap: 14px;
+
+        @media screen and (max-width: 1080px) {
+            width: 100%;
+            height: auto;
+            border-left: none;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        &::-webkit-scrollbar {
+            width: 4px;
+        }
+        &::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+
+        .inspector-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+
+            .ins-title {
+                font-size: 13px;
+                font-weight: 700;
+                color: #f1f5f9;
+            }
+
+            .ins-head-actions {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+
+                .ins-btn-history {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 3px;
+                    background: #181C25;
+                    border: 1px solid rgba(255, 255, 255, 0.1);
+                    color: #cbd5e1;
+                    font-size: 11px;
+                    font-weight: 600;
+                    padding: 4px 8px;
+                    border-radius: 6px;
+                    cursor: pointer;
+
+                    &:hover,
+                    &.active {
+                        border-color: rgba(56, 189, 248, 0.5);
+                        color: #7dd3fc;
+                    }
+                }
+
+                .ins-btn-star {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    background: rgba(245, 158, 11, 0.14);
+                    border: 1px solid rgba(245, 158, 11, 0.32);
+                    color: #fbbf24;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 4px 9px;
+                    border-radius: 6px;
+                    cursor: pointer;
+
+                    &:disabled {
+                        opacity: 0.4;
+                        cursor: not-allowed;
+                    }
+                }
+
+                .ins-btn-clear {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    background: rgba(244, 63, 94, 0.12);
+                    border: 1px solid rgba(244, 63, 94, 0.28);
+                    color: #fda4af;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 4px 8px;
+                    border-radius: 6px;
+                    cursor: pointer;
+
+                    &:hover {
+                        background: rgba(244, 63, 94, 0.24);
+                        color: #fff;
+                    }
+                }
+            }
+        }
+
+        .history-drawer {
+            background: #181C25;
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            border-radius: 10px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 260px;
+            overflow-y: auto;
+
+            .hd-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 11.5px;
+                font-weight: 700;
+                color: #7dd3fc;
+
+                .hd-actions {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                }
+
+                .hd-clear {
+                    border: none;
+                    background: rgba(244, 63, 94, 0.14);
+                    color: #fda4af;
+                    font-size: 11px;
+                    padding: 2px 7px;
+                    border-radius: 4px;
+                    cursor: pointer;
+                }
+
+                .hd-close {
+                    border: none;
+                    background: transparent;
+                    color: #94a3b8;
+                    font-size: 16px;
+                    cursor: pointer;
+                }
+            }
+
+            .hd-list {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .hd-item {
+                background: #12151C;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+                border-radius: 7px;
+                padding: 8px;
+                display: flex;
+                flex-direction: column;
+                gap: 5px;
+
+                .hd-meta {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    font-size: 11px;
+
+                    .hd-anchor {
+                        color: #e2e8f0;
+                        font-weight: 600;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                        flex: 1;
+                    }
+
+                    .hd-mode {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10px;
+                        padding: 1px 4px;
+                        border-radius: 3px;
+                        background: rgba(139, 92, 246, 0.2);
+                        color: #c4b5fd;
+                    }
+
+                    .hd-time {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10px;
+                        color: #64748b;
+                    }
+                }
+
+                .hd-prompt {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 11px;
+                    color: #94a3b8;
+                    display: -webkit-box;
+                    -webkit-line-clamp: 2;
+                    -webkit-box-orient: vertical;
+                    overflow: hidden;
+                }
+
+                .hd-btns {
+                    display: flex;
+                    gap: 6px;
+                    justify-content: flex-end;
+
+                    .hd-btn {
+                        border: 1px solid rgba(255, 255, 255, 0.1);
+                        background: #181C25;
+                        color: #cbd5e1;
+                        font-size: 11px;
+                        padding: 3px 8px;
+                        border-radius: 5px;
+                        cursor: pointer;
+
+                        &.restore {
+                            border-color: rgba(16, 185, 129, 0.35);
+                            background: rgba(16, 185, 129, 0.14);
+                            color: #6ee7b7;
+                        }
+                    }
+                }
+            }
+
+            .hd-empty {
+                font-size: 11.5px;
+                color: #64748b;
+                text-align: center;
+                padding: 10px 0;
+            }
+        }
+
+        .translate-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: #181C25;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 8px;
+            padding: 6px 10px;
+
+            .tr-label {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                font-size: 11.5px;
+                color: #94a3b8;
+                font-weight: 600;
+            }
+
+            .tr-select {
+                background: #12151C;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 5px;
+                padding: 3px 7px;
+                font-size: 11.5px;
+                color: #e2e8f0;
+                outline: none;
+                cursor: pointer;
+            }
+        }
+
+        .inspector-capsules {
+            background: #181C25;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 10px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+
+            .sub-hint {
+                font-size: 11px;
+                color: #64748b;
+            }
+
+            .glass-capsule-list {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                max-height: 220px;
+                overflow-y: auto;
+            }
+
+            .glass-capsule {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                border: 1px solid;
+                border-radius: 6px;
+                padding: 4px 7px;
+                font-size: 12px;
+                font-weight: 500;
+                cursor: grab;
+                user-select: none;
+                backdrop-filter: blur(8px);
+                transition: opacity 0.14s ease, transform 0.14s ease;
+
+                &:hover {
+                    transform: translateY(-1px);
+                }
+
+                &.disabled {
+                    opacity: 0.38;
+                    text-decoration: line-through;
+                }
+
+                &.dragging {
+                    opacity: 0.5;
+                }
+
+                &.wildcard {
+                    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55);
+                }
+
+                &.has-conflict {
+                    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.65);
+                }
+
+                .gc-warn {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 15px;
+                    height: 15px;
+                    border-radius: 50%;
+                    background: #f59e0b;
+                    color: #0b0d11;
+                    font-size: 10.5px;
+                    font-weight: 800;
+                    flex: none;
+                    cursor: help;
+                }
+
+                .gc-dice {
+                    font-size: 10px;
+                    opacity: 0.55;
+
+                    &.active {
+                        opacity: 1;
+                        background: rgba(56, 189, 248, 0.35) !important;
+                    }
+                }
+
+                .gc-bilingual {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+
+                    .gc-en {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 11.5px;
+                        max-width: 145px;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                    }
+
+                    .gc-sep {
+                        opacity: 0.45;
+                    }
+                }
+
+                .gc-zh {
+                    max-width: 140px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .gc-weight {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    background: rgba(255, 255, 255, 0.14);
+                    padding: 0 4px;
+                    border-radius: 3px;
+                }
+
+                .gc-ctrl {
+                    display: inline-flex;
+                    gap: 2px;
+
+                    .gc-btn {
+                        border: none;
+                        background: rgba(255, 255, 255, 0.1);
+                        color: inherit;
+                        width: 16px;
+                        height: 16px;
+                        line-height: 15px;
+                        text-align: center;
+                        border-radius: 3px;
+                        font-size: 11px;
+                        padding: 0;
+                        cursor: pointer;
+
+                        &:hover {
+                            background: rgba(255, 255, 255, 0.25);
+                        }
+                        &.rm:hover {
+                            background: #ef4444;
+                            color: #fff;
+                        }
+                    }
+                }
+            }
+
+            .capsules-placeholder {
+                font-size: 12px;
+                color: #475569;
+                padding: 8px 0;
+            }
+
+            .inline-dashed-wrap {
+                display: inline-flex;
+                align-items: center;
+
+                .inline-dashed-trigger {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    background: transparent;
+                    border: 1px dashed rgba(255, 255, 255, 0.22);
+                    border-radius: 6px;
+                    padding: 4px 10px;
+                    font-size: 11.5px;
+                    color: #94a3b8;
+                    cursor: pointer;
+                    transition: all 0.14s ease;
+
+                    &:hover {
+                        border-color: rgba(168, 85, 247, 0.6);
+                        color: #e9d5ff;
+                        background: rgba(168, 85, 247, 0.08);
+                    }
+                }
+
+                .inline-dashed-input {
+                    min-width: 210px;
+                    background: #12151C;
+                    border: 1px dashed rgba(168, 85, 247, 0.7);
+                    border-radius: 6px;
+                    padding: 4px 9px;
+                    font-size: 12px;
+                    color: #f8fafc;
+                    outline: none;
+
+                    &::placeholder {
+                        color: #64748b;
+                    }
+                }
+            }
+        }
+
+        .inspector-output {
+            background: #0B0D11;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 10px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+
+            .out-bar {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+
+                .mode-pills {
+                    display: inline-flex;
+                    background: #181C25;
+                    padding: 2px;
+                    border-radius: 6px;
+
+                    .m-pill {
+                        border: none;
+                        background: transparent;
+                        color: #64748b;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        padding: 4px 9px;
+                        border-radius: 4px;
+                        cursor: pointer;
+
+                        &.in-queue:not(.active) {
+                color: #c4b5fd;
+
+                .anc-icon {
+                    color: #10b981;
+                }
+            }
+
+            &.active {
+                            background: #272d3b;
+                            color: #f8fafc;
+                        }
+                    }
+                }
+
+                .out-chars {
+                    margin-left: auto;
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 11px;
+                    color: #475569;
+                }
+
+                .roll-btn {
+                    border: 1px solid rgba(56, 189, 248, 0.35);
+                    background: rgba(56, 189, 248, 0.14);
+                    color: #7dd3fc;
+                    font-size: 11px;
+                    font-weight: 600;
+                    padding: 4px 8px;
+                    border-radius: 6px;
+                    cursor: pointer;
+
+                    &:hover {
+                        background: rgba(56, 189, 248, 0.25);
+                    }
+                }
+
+                .copy-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    border: 1px solid rgba(16, 185, 129, 0.35);
+                    background: rgba(16, 185, 129, 0.16);
+                    color: #6ee7b7;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 5px 10px;
+                    border-radius: 6px;
+                    cursor: pointer;
+
+                    &.copied {
+                        background: rgba(59, 130, 246, 0.2);
+                        border-color: rgba(59, 130, 246, 0.4);
+                        color: #93c5fd;
+                    }
+                    &.disabled {
+                        opacity: 0.4;
+                        cursor: not-allowed;
+                    }
+                }
+            }
+
+            .out-preview {
+                font-family: "JetBrains Mono", monospace;
+                font-size: 12px;
+                line-height: 1.55;
+                color: #86efac;
+                word-break: break-word;
+                max-height: 180px;
+                overflow-y: auto;
+
+                &.empty {
+                    color: #475569;
+                    font-style: italic;
+                }
+            }
+
+            .wildcard-roll-box {
+                border-top: 1px dashed rgba(56, 189, 248, 0.25);
+                padding-top: 8px;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+
+                .roll-tag {
+                    align-self: flex-start;
+                    font-size: 10px;
+                    font-weight: 700;
+                    padding: 1px 6px;
+                    border-radius: 4px;
+                    background: rgba(56, 189, 248, 0.18);
+                    color: #7dd3fc;
+                }
+
+                .roll-text {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 11.5px;
+                    line-height: 1.5;
+                    color: #bae6fd;
+                    word-break: break-word;
+                }
+            }
+        }
+
+        .inspector-negative {
+            background: #0B0D11;
+            border: 1px solid rgba(244, 63, 94, 0.2);
+            border-radius: 10px;
+            overflow: hidden;
+
+            .neg-bar {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 8px 12px;
+                background: rgba(244, 63, 94, 0.05);
+                cursor: pointer;
+                user-select: none;
+
+                .neg-left {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: #fda4af;
+
+                    .neg-cnt {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10.5px;
+                        color: #94a3b8;
+                    }
+                }
+
+                .copy-neg {
+                    border: 1px solid rgba(244, 63, 94, 0.3);
+                    background: rgba(244, 63, 94, 0.12);
+                    color: #fecdd3;
+                    font-size: 11px;
+                    font-weight: 600;
+                    padding: 3px 8px;
+                    border-radius: 5px;
+                    cursor: pointer;
+
+                    &.copied {
+                        border-color: rgba(59, 130, 246, 0.4);
+                        background: rgba(59, 130, 246, 0.2);
+                        color: #93c5fd;
+                    }
+                    &.disabled {
+                        opacity: 0.4;
+                        cursor: not-allowed;
+                    }
+                }
+            }
+
+            .neg-preview {
+                padding: 9px 12px;
+                border-top: 1px solid rgba(244, 63, 94, 0.1);
+                font-family: "JetBrains Mono", monospace;
+                font-size: 11.5px;
+                line-height: 1.5;
+                color: #fda4af;
+                word-break: break-word;
+                max-height: 120px;
+                overflow-y: auto;
+
+                &.empty {
+                    color: #475569;
+                    font-style: italic;
+                }
+            }
+        }
+    }
+
+    /* Linear Dark 弹窗 */
+    .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(6px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 200;
+        padding: 16px;
+    }
+
+    .modal-card {
+        width: 100%;
+        max-width: 600px;
+        background: #12151C;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+        overflow: hidden;
+        color: #f1f5f9;
+
+        &.modal-card-sm {
+            max-width: 420px;
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+
+            h3 {
+                margin: 0;
+                font-size: 14.5px;
+                font-weight: 700;
+            }
+
+            .modal-close {
+                border: none;
+                background: transparent;
+                color: #64748b;
+                font-size: 20px;
+                cursor: pointer;
+
+                &:hover {
+                    color: #fff;
+                }
+            }
+        }
+
+        .modal-body {
+            padding: 16px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+
+            .form-row-2 {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 10px;
+
+                @media screen and (max-width: 600px) {
+                    grid-template-columns: 1fr;
+                }
+            }
+
+            .preset-dims-checks {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+
+                .dim-check-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    background: #181C25;
+                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    border-radius: 6px;
+                    padding: 5px 9px;
+                    font-size: 12px;
+                    color: #cbd5e1;
+                    cursor: pointer;
+                }
+            }
+
+            .form-row-3 {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 10px;
+
+                @media screen and (max-width: 600px) {
+                    grid-template-columns: 1fr;
+                }
+            }
+
+            .form-field {
+                display: flex;
+                flex-direction: column;
+                gap: 5px;
+
+                label {
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    color: #94a3b8;
+
+                    code {
+                        background: #181C25;
+                        padding: 1px 5px;
+                        border-radius: 4px;
+                        color: #38bdf8;
+                    }
+                }
+
+                input,
+                select,
+                textarea {
+                    background: #181C25;
+                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    border-radius: 6px;
+                    padding: 7px 10px;
+                    font-size: 12.5px;
+                    color: #f8fafc;
+                    outline: none;
+                    font-family: inherit;
+
+                    &:focus {
+                        border-color: rgba(139, 92, 246, 0.6);
+                    }
+                    &:disabled {
+                        opacity: 0.55;
+                    }
+                }
+
+                textarea {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 12px;
+                    resize: vertical;
+                }
+            }
+
+            .entry-mode-switch {
+                display: inline-flex;
+                background: #181C25;
+                padding: 3px;
+                border-radius: 7px;
+                align-self: flex-start;
+                gap: 4px;
+
+                button {
+                    border: none;
+                    background: transparent;
+                    color: #94a3b8;
+                    font-size: 12px;
+                    font-weight: 600;
+                    padding: 5px 12px;
+                    border-radius: 5px;
+                    cursor: pointer;
+
+                    &.in-queue:not(.active) {
+                color: #c4b5fd;
+
+                .anc-icon {
+                    color: #10b981;
+                }
+            }
+
+            &.active {
+                        background: #272d3b;
+                        color: #f8fafc;
+                    }
+                }
+            }
+
+            .template-summary {
+                margin: 0;
+                font-size: 12px;
+                color: #64748b;
+                line-height: 1.5;
+            }
+
+            .dup-msg {
+                margin: 0;
+                font-size: 13px;
+                color: #e2e8f0;
+            }
+
+            .dup-preview {
+                background: #181C25;
+                border: 1px solid rgba(245, 158, 11, 0.3);
+                border-radius: 8px;
+                padding: 10px 12px;
+                font-size: 12px;
+                color: #cbd5e1;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+
+                code {
+                    font-family: "JetBrains Mono", monospace;
+                    color: #fbbf24;
+                }
+            }
+
+            .admin-err {
+                margin: 0;
+                font-size: 12px;
+                color: #fda4af;
+            }
+
+            &.admin-drawer-body {
+                max-height: 60vh;
+                overflow-y: auto;
+            }
+
+            .admin-pending-list {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .admin-pending-row {
+                background: #181C25;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 8px;
+                padding: 10px 12px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                flex-wrap: wrap;
+
+                .apr-info {
+                    flex: 1;
+                    min-width: 220px;
+
+                    .apr-top {
+                        display: flex;
+                        align-items: center;
+                        gap: 8px;
+                        flex-wrap: wrap;
+                        font-size: 12.5px;
+                        margin-bottom: 3px;
+
+                        .apr-meta {
+                            font-family: "JetBrains Mono", monospace;
+                            font-size: 10.5px;
+                            color: #64748b;
+                        }
+                        .apr-votes {
+                            font-size: 11px;
+                            color: #fbbf24;
+                        }
+                        .apr-author {
+                            font-size: 11px;
+                            color: #a5b4fc;
+                        }
+                    }
+
+                    .apr-en {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 11px;
+                        color: #94a3b8;
+                    }
+                }
+
+                .apr-actions {
+                    display: flex;
+                    gap: 6px;
+
+                    .adm-btn {
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #12151C;
+                        color: #e2e8f0;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        padding: 5px 9px;
+                        border-radius: 6px;
+                        cursor: pointer;
+
+                        &.ok:hover {
+                            background: #10b981;
+                            border-color: #10b981;
+                            color: #fff;
+                        }
+                        &.edit:hover {
+                            background: #3b82f6;
+                            border-color: #3b82f6;
+                            color: #fff;
+                        }
+                        &.rej:hover {
+                            background: #ef4444;
+                            border-color: #ef4444;
+                            color: #fff;
+                        }
+                    }
+                }
+            }
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 12px 18px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+
+            .btn-secondary {
+                background: transparent;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                color: #cbd5e1;
+                padding: 6px 14px;
+                border-radius: 6px;
+                font-size: 12.5px;
+                cursor: pointer;
+            }
+
+            .btn-primary {
+                background: rgba(139, 92, 246, 0.25);
+                border: 1px solid rgba(139, 92, 246, 0.5);
+                color: #e9d5ff;
+                padding: 6px 16px;
+                border-radius: 6px;
+                font-size: 12.5px;
+                font-weight: 600;
+                cursor: pointer;
+
+                &:hover:not(:disabled) {
+                    background: rgba(139, 92, 246, 0.4);
+                    color: #fff;
+                }
+
+                &:disabled {
+                    opacity: 0.45;
+                    cursor: not-allowed;
+                }
+            }
+        }
+    }
+}
+</style>

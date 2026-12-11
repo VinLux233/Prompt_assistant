@@ -1,0 +1,35 @@
+{
+    "name": "prompt_assistant",
+    "version": "1.0.0",
+    "description": "Prompt_assistant - ComfyUI 本地级联提示词资产库引擎",
+    "license": "MIT",
+    "type": "module",
+    "scripts": {
+        "dev": "vite --host 0.0.0.0",
+        "build": "vite build",
+        "preview": "vite preview"
+    },
+    "devDependencies": {
+        "@iconify/vue2": "^2.1.0",
+        "@types/lodash": "^4.17.26",
+        "@types/node": "^20.19.0",
+        "@vitejs/plugin-legacy": "^5.4.3",
+        "@vitejs/plugin-vue2": "^2.3.4",
+        "autoprefixer": "^10.4.20",
+        "sass": "^1.77.8",
+        "typescript": "^5.7.3",
+        "vite": "^5.4.14",
+        "vite-plugin-progress": "^0.0.7"
+    },
+    "dependencies": {
+        "@fontsource/fira-code": "^5.1.0",
+        "@fontsource/jetbrains-mono": "^5.1.0",
+        "@vueuse/core": "^10.11.1",
+        "axios": "^1.7.9",
+        "floating-vue": "1.0.0-beta.19",
+        "lodash": "^4.17.21",
+        "postcss": "^8.4.49",
+        "vue": "2.7.16",
+        "vue-router": "3.6.5"
+    }
+}
