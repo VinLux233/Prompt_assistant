@@ -3072,17 +3072,17 @@ export default Vue.extend({
         align-items: center;
         justify-content: space-between;
         padding: 0 18px;
-        background: rgba(17, 21, 31, 0.56);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: var(--pa-glass-status);
+        backdrop-filter: blur(24px) saturate(180%);
+        -webkit-backdrop-filter: blur(24px) saturate(180%);
+        border: 1px solid var(--pa-border);
         border-radius: 999px;
-        box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+        box-shadow: inset 0 1px 0 0 var(--pa-inset-highlight);
         font-size: 11px;
-        color: #64748b;
+        color: var(--pa-text-dim);
 
         b {
-            color: #94a3b8;
+            color: var(--pa-text-muted);
             font-family: "JetBrains Mono", monospace;
         }
 
@@ -3095,21 +3095,21 @@ export default Vue.extend({
                 display: none;
             }
             code {
-                background: #12151C;
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background: var(--pa-glass-pill);
+                border: 1px solid var(--pa-border-subtle);
                 padding: 0 4px;
                 border-radius: 3px;
-                color: #94a3b8;
+                color: var(--pa-text-muted);
                 font-family: "JetBrains Mono", monospace;
                 font-size: 10px;
             }
         }
 
         .bsb-right a {
-            color: #64748b;
+            color: var(--pa-text-dim);
             text-decoration: none;
             &:hover {
-                color: #cbd5e1;
+                color: var(--pa-text-2);
             }
         }
     }
@@ -3121,7 +3121,7 @@ export default Vue.extend({
     min-height: 0;
     gap: 18px;
     background: transparent;
-    color: #e2e8f0;
+    color: var(--pa-text-2);
     overflow: hidden;
     box-sizing: border-box;
 
@@ -3142,14 +3142,15 @@ export default Vue.extend({
     .nav-sidebar {
         width: 228px;
         flex: none;
-        background: rgba(17, 21, 31, 0.62);
-        backdrop-filter: blur(24px) saturate(140%);
-        -webkit-backdrop-filter: blur(24px) saturate(140%);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        position: relative;
+        background: var(--pa-glass-island);
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+        border: 1px solid var(--pa-border);
         border-radius: 22px;
         box-shadow:
-            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-            0 8px 32px rgba(0, 0, 0, 0.45);
+            inset 0 1px 0 0 var(--pa-inset-highlight),
+            var(--pa-shadow-island);
         display: flex;
         flex-direction: column;
         height: 100%;
@@ -3471,17 +3472,18 @@ export default Vue.extend({
     .center-canvas {
         flex: 1;
         min-width: 0;
+        position: relative;
         display: flex;
         flex-direction: column;
         height: 100%;
-        background: rgba(17, 21, 31, 0.62);
-        backdrop-filter: blur(24px) saturate(140%);
-        -webkit-backdrop-filter: blur(24px) saturate(140%);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: var(--pa-glass-island);
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+        border: 1px solid var(--pa-border);
         border-radius: 22px;
         box-shadow:
-            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-            0 8px 32px rgba(0, 0, 0, 0.45);
+            inset 0 1px 0 0 var(--pa-inset-highlight),
+            var(--pa-shadow-island);
         overflow: hidden;
 
         .admin-status-bar {
@@ -4185,21 +4187,22 @@ export default Vue.extend({
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                background: rgba(255, 255, 255, 0.04);
-                backdrop-filter: blur(8px);
-                border: 1px solid rgba(255, 255, 255, 0.09);
+                background: var(--pa-glass-pill);
+                backdrop-filter: blur(12px) saturate(160%);
+                -webkit-backdrop-filter: blur(12px) saturate(160%);
+                border: 1px solid var(--pa-border-subtle);
                 border-radius: 999px;
                 padding: 6px 14px;
-                color: #cbd5e1;
+                color: var(--pa-text-3);
                 font-size: 12.5px;
                 font-weight: 500;
                 cursor: pointer;
                 transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 
                 &:hover:not(:disabled) {
-                    background: rgba(255, 255, 255, 0.08);
-                    border-color: rgba(255, 255, 255, 0.24);
-                    color: #ffffff;
+                    background: var(--pa-glass-pill-hover);
+                    border-color: var(--pa-border-strong);
+                    color: var(--pa-text-1);
                     transform: translateY(-1px);
                 }
 
@@ -4297,14 +4300,15 @@ export default Vue.extend({
     .right-inspector {
         width: 350px;
         flex: none;
-        background: rgba(17, 21, 31, 0.62);
-        backdrop-filter: blur(24px) saturate(140%);
-        -webkit-backdrop-filter: blur(24px) saturate(140%);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        position: relative;
+        background: var(--pa-glass-island);
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+        border: 1px solid var(--pa-border);
         border-radius: 22px;
         box-shadow:
-            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-            0 8px 32px rgba(0, 0, 0, 0.45);
+            inset 0 1px 0 0 var(--pa-inset-highlight),
+            var(--pa-shadow-island);
         display: flex;
         flex-direction: column;
         height: 100%;
@@ -5480,6 +5484,376 @@ export default Vue.extend({
                 }
             }
         }
+    }
+}
+
+/* 磨砂玻璃微噪点质感层 (Frosted Glass Grain) */
+.glass-nav::before,
+.nav-sidebar::before,
+.center-canvas::before,
+.right-inspector::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 0;
+    opacity: var(--pa-frost-noise-opacity, 0.035);
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.glass-nav > *,
+.nav-sidebar > *,
+.center-canvas > *,
+.right-inspector > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* ===== 清晨磨砂玻璃主题 (Morning Frosted Glass) 全局细节适配 ===== */
+.IndexPage.theme-light {
+    .CascadeAssistant4 {
+        .dim-card {
+            background: var(--pa-glass-card);
+            backdrop-filter: blur(18px) saturate(160%);
+            -webkit-backdrop-filter: blur(18px) saturate(160%);
+            border-color: var(--pa-border);
+            box-shadow: inset 0 1px 0 0 var(--pa-inset-highlight), var(--pa-shadow-card);
+        }
+
+        .dim-card-head .dim-title,
+        .right-inspector .inspector-head .ins-title,
+        .modal-card .modal-header .mh-title,
+        .anchor-node.active .an-label,
+        .domain-head:hover {
+            color: #0f172a;
+        }
+
+        .domain-head,
+        .anchor-node,
+        .sidebar-label,
+        .dim-card-head .dim-type,
+        .track-header .track-sub,
+        .track-header .track-title,
+        .ops-sub-head .sub-chev {
+            color: #334155;
+        }
+
+        .anchor-node {
+            color: #334155;
+            &:hover {
+                background: rgba(15, 23, 42, 0.05);
+                color: #0f172a;
+            }
+            &.active {
+                background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(139, 92, 246, 0.14));
+                border-color: rgba(14, 165, 233, 0.35);
+                color: #0369a1;
+            }
+        }
+
+        .recipe-trigger,
+        .sidebar-gear-trigger,
+        .gear-menu,
+        .s-input,
+        .global-tab,
+        .inline-add-btn,
+        .inline-add-input,
+        .preset-chip,
+        .mode-pills,
+        .translate-bar,
+        .tr-select,
+        .inspector-capsules,
+        .inspector-output,
+        .out-preview,
+        .history-drawer,
+        .hd-item,
+        .rec-dropdown,
+        .gear-popover,
+        .ins-btn-history,
+        .dice-btn {
+            background: rgba(255, 255, 255, 0.68);
+            border-color: rgba(15, 23, 42, 0.11);
+            color: #1e293b;
+        }
+
+        .nav-sidebar .lib-manager-footer {
+            background: rgba(255, 255, 255, 0.35);
+            border-top-color: rgba(15, 23, 42, 0.08);
+            .lib-manager-trigger {
+                background: rgba(255, 255, 255, 0.72);
+                border-color: rgba(15, 23, 42, 0.12);
+                color: #334155;
+                &:hover {
+                    background: rgba(255, 255, 255, 0.94);
+                    color: #0f172a;
+                }
+            }
+        }
+
+        .center-canvas .dim-card .dim-card-head .dice-btn {
+            background: rgba(255, 255, 255, 0.72);
+            border-color: rgba(15, 23, 42, 0.12);
+            color: #334155;
+            &:hover {
+                background: rgba(14, 165, 233, 0.14);
+                border-color: rgba(14, 165, 233, 0.45);
+                color: #0369a1;
+            }
+        }
+
+        .center-canvas .canvas-topbar .quick-add-btn {
+            background: rgba(139, 92, 246, 0.14);
+            border-color: rgba(139, 92, 246, 0.42);
+            color: #5b21b6;
+            &:hover {
+                background: rgba(139, 92, 246, 0.24);
+                color: #4c1d95;
+            }
+        }
+
+        .center-canvas .canvas-topbar .cloud-status-pill {
+            background: rgba(16, 185, 129, 0.16);
+            border-color: rgba(16, 185, 129, 0.42);
+            color: #065f46;
+            &.online {
+                background: rgba(16, 185, 129, 0.18);
+                border-color: rgba(5, 150, 105, 0.45);
+                color: #065f46;
+            }
+        }
+
+        .right-inspector .inspector-head .ins-btn-history {
+            background: rgba(255, 255, 255, 0.78);
+            border-color: rgba(15, 23, 42, 0.12);
+            color: #334155;
+            &:hover {
+                background: rgba(14, 165, 233, 0.14);
+                color: #0f172a;
+            }
+        }
+
+        .right-inspector .inspector-head .ins-btn-clear {
+            background: rgba(244, 63, 94, 0.12);
+            border-color: rgba(244, 63, 94, 0.32);
+            color: #be123c;
+            &:hover {
+                background: rgba(244, 63, 94, 0.22);
+                color: #881337;
+            }
+        }
+
+        .translate-bar {
+            .tr-label {
+                color: #475569;
+            }
+            .tr-select {
+                background: rgba(255, 255, 255, 0.85);
+                color: #0f172a;
+            }
+        }
+
+        .inspector-capsules {
+            .sub-hint {
+                color: #475569;
+            }
+            .glass-capsule {
+                background: rgba(255, 255, 255, 0.82) !important;
+                border-color: rgba(15, 23, 42, 0.14) !important;
+                color: #0f172a !important;
+                .gc-label,
+                .cap-zh {
+                    color: #0f172a;
+                }
+                .gc-en,
+                .cap-en {
+                    color: #475569;
+                }
+                .gc-w,
+                .cap-w {
+                    color: #0284c7;
+                }
+            }
+            .dashed-add-box {
+                background: rgba(255, 255, 255, 0.55);
+                border-color: rgba(15, 23, 42, 0.22);
+                color: #475569;
+                &:hover {
+                    border-color: rgba(14, 165, 233, 0.55);
+                    color: #0369a1;
+                }
+            }
+        }
+
+        .inspector-output {
+            .out-chars {
+                color: #475569;
+            }
+            .out-preview {
+                background: rgba(255, 255, 255, 0.78);
+                color: #0f172a;
+                &.empty {
+                    color: #64748b;
+                }
+            }
+            .roll-btn {
+                background: rgba(139, 92, 246, 0.14);
+                border-color: rgba(139, 92, 246, 0.35);
+                color: #5b21b6;
+            }
+            .wildcard-roll-box {
+                background: rgba(245, 243, 255, 0.85);
+                border-color: rgba(139, 92, 246, 0.25);
+                color: #4c1d95;
+            }
+        }
+
+        .right-inspector .inspector-negative {
+            background: rgba(254, 242, 242, 0.72);
+            border: 1px solid rgba(239, 68, 68, 0.26);
+            border-radius: 16px;
+            .neg-bar {
+                border-bottom-color: rgba(239, 68, 68, 0.14);
+            }
+            .neg-left,
+            .neg-left span {
+                color: #b91c1c;
+            }
+            .neg-cnt {
+                background: rgba(239, 68, 68, 0.14);
+                color: #991b1b;
+            }
+            .auto-neg-toggle {
+                color: #7f1d1d;
+            }
+            .copy-neg {
+                background: rgba(239, 68, 68, 0.14);
+                border-color: rgba(239, 68, 68, 0.35);
+                color: #991b1b;
+                &:hover:not(:disabled) {
+                    background: rgba(239, 68, 68, 0.24);
+                    color: #7f1d1d;
+                }
+            }
+            .neg-presets-row .neg-preset-btn {
+                background: rgba(255, 255, 255, 0.85);
+                border-color: rgba(239, 68, 68, 0.26);
+                color: #7f1d1d;
+                &:hover {
+                    background: rgba(254, 226, 226, 0.9);
+                    border-color: rgba(239, 68, 68, 0.45);
+                }
+                &.active {
+                    background: rgba(239, 68, 68, 0.18);
+                    border-color: rgba(239, 68, 68, 0.55);
+                    color: #7f1d1d;
+                }
+            }
+            .neg-capsule {
+                background: rgba(254, 226, 226, 0.88);
+                border-color: rgba(239, 68, 68, 0.34);
+                color: #7f1d1d;
+            }
+            .neg-dashed-box,
+            .neg-dashed-input {
+                background: rgba(255, 255, 255, 0.72);
+                border-color: rgba(239, 68, 68, 0.3);
+                color: #7f1d1d;
+            }
+            .neg-preview {
+                background: rgba(255, 255, 255, 0.78);
+                border-color: rgba(239, 68, 68, 0.2);
+                color: #7f1d1d;
+                &.empty {
+                    color: #991b1b;
+                    opacity: 0.75;
+                }
+            }
+        }
+
+        .s-input::placeholder,
+        .inline-add-input::placeholder,
+        .neg-inline-input::placeholder {
+            color: #64748b;
+        }
+
+        .global-tab {
+            color: #334155;
+            &.active {
+                background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(139, 92, 246, 0.14));
+                border-color: rgba(56, 189, 248, 0.45);
+                color: #0f172a;
+            }
+        }
+
+        .tag-pill.selected {
+            background: var(--pa-pill-sel-bg);
+            border-color: var(--pa-pill-sel-border);
+            color: var(--pa-pill-sel-text);
+            box-shadow: var(--pa-pill-sel-glow);
+        }
+
+        .preset-chip.active {
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(139, 92, 246, 0.18));
+            border-color: rgba(99, 102, 241, 0.5);
+            color: #1e1b4b;
+        }
+
+        .mode-pills .m-pill {
+            color: #475569;
+            &.active {
+                background: linear-gradient(135deg, #0ea5e9, #6366f1);
+                color: #ffffff;
+            }
+        }
+
+        .cloud-status-pill {
+            background: rgba(16, 185, 129, 0.16);
+            border-color: rgba(16, 185, 129, 0.42);
+            color: #065f46;
+        }
+
+        .canvas-topbar {
+            background: rgba(255, 255, 255, 0.25);
+            border-bottom-color: var(--pa-border-subtle);
+        }
+
+        .rec-item:hover,
+        .gear-item:hover {
+            background: rgba(14, 165, 233, 0.12);
+            color: #0f172a;
+        }
+    }
+
+    .modal-card,
+    .onboarding-card {
+        background: var(--pa-glass-modal);
+        backdrop-filter: blur(28px) saturate(180%);
+        border-color: var(--pa-border-strong);
+        color: #0f172a;
+
+        h4,
+        .mh-title {
+            color: #0f172a;
+        }
+        p,
+        label {
+            color: #475569;
+        }
+        input,
+        textarea,
+        select {
+            background: rgba(241, 245, 249, 0.9);
+            border-color: rgba(15, 23, 42, 0.15);
+            color: #0f172a;
+        }
+    }
+
+    .pa-toast {
+        background: rgba(255, 255, 255, 0.88);
+        border-color: rgba(14, 165, 233, 0.45);
+        color: #0f172a;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
     }
 }
 </style>
