@@ -78,6 +78,8 @@ export function pushHistorySnapshot(snapshot) {
         negativePrompt: snapshot.negativePrompt || "",
         outputMode: snapshot.outputMode || "sdxl",
         capsules: JSON.parse(JSON.stringify(snapshot.capsules || [])),
+        negativeCapsules: JSON.parse(JSON.stringify(snapshot.negativeCapsules || [])),
+        autoNegativeEnabled: snapshot.autoNegativeEnabled !== false,
     }
 
     // Avoid duplicating identical consecutive snapshot

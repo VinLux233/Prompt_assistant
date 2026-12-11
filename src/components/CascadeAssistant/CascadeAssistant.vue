@@ -229,6 +229,14 @@
                                         <button
                                             type="button"
                                             class="crud-btn"
+                                            title="加入负向排除"
+                                            @click.stop="addToNegativeBlacklist(opt)"
+                                        >
+                                            🚫
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="crud-btn"
                                             title="编辑词条"
                                             @click.stop="openEditOptionModal(dim, opt)"
                                         >
@@ -241,6 +249,16 @@
                                             @click.stop="deleteCustomOption(opt)"
                                         >
                                             ×
+                                        </button>
+                                    </div>
+                                    <div v-else class="pill-crud">
+                                        <button
+                                            type="button"
+                                            class="crud-btn"
+                                            title="加入负向排除"
+                                            @click.stop="addToNegativeBlacklist(opt)"
+                                        >
+                                            🚫
                                         </button>
                                     </div>
                                 </div>
@@ -442,11 +460,29 @@
                                         <div v-if="opt._isCustom" class="pill-crud">
                                             <button
                                                 type="button"
+                                                class="crud-btn"
+                                                title="加入负向排除"
+                                                @click.stop="addToNegativeBlacklist(opt)"
+                                            >
+                                                🚫
+                                            </button>
+                                            <button
+                                                type="button"
                                                 class="crud-btn del"
                                                 title="删除词条"
                                                 @click.stop="deleteOpsCustomOption(opt)"
                                             >
                                                 ×
+                                            </button>
+                                        </div>
+                                        <div v-else class="pill-crud">
+                                            <button
+                                                type="button"
+                                                class="crud-btn"
+                                                title="加入负向排除"
+                                                @click.stop="addToNegativeBlacklist(opt)"
+                                            >
+                                                🚫
                                             </button>
                                         </div>
                                     </div>
@@ -720,6 +756,14 @@
                             >
                                 🎲
                             </button>
+                            <button
+                                type="button"
+                                class="gc-btn gc-ban"
+                                title="拉黑：加入负向提示词"
+                                @click.stop="addToNegativeBlacklist(cap, true)"
+                            >
+                                🚫
+                            </button>
                             <button type="button" class="gc-btn" @click.stop="adjustWeight(cap, -0.1)">-</button>
                             <button type="button" class="gc-btn" @click.stop="adjustWeight(cap, 0.1)">+</button>
                             <button type="button" class="gc-btn rm" @click.stop="removeCapsule(cap)">×</button>
@@ -804,7 +848,7 @@
                 </div>
             </div>
 
-            <!-- 折叠式 Negative Prompt 框 -->
+            <!-- 交互式 Negative Prompt 红色胶囊工作区（默认展开） -->
             <div class="inspector-negative">
                 <div class="neg-bar" @click="negativeExpanded = !negativeExpanded">
                     <div class="neg-left">
@@ -812,18 +856,102 @@
                         <span>Negative Prompt</span>
                         <span class="neg-cnt">{{ negativeTokenCount }}</span>
                     </div>
-                    <button
-                        type="button"
-                        class="copy-neg"
-                        :class="{ copied: justCopiedNeg, disabled: !compiledNegative }"
-                        :disabled="!compiledNegative"
-                        @click.stop="doCopyNegative"
-                    >
-                        {{ justCopiedNeg ? "已复制" : "复制负向" }}
-                    </button>
+                    <div class="neg-right-actions" @click.stop>
+                        <label class="auto-neg-toggle" title="根据所选支点、画风与出图规范自动推导负向词">
+                            <input type="checkbox" v-model="autoNegativeEnabled" />
+                            <span>自动推导</span>
+                        </label>
+                        <button
+                            type="button"
+                            class="copy-neg"
+                            :class="{ copied: justCopiedNeg, disabled: !compiledNegative }"
+                            :disabled="!compiledNegative"
+                            @click="doCopyNegative"
+                        >
+                            {{ justCopiedNeg ? "已复制" : "复制负向" }}
+                        </button>
+                    </div>
                 </div>
-                <div v-show="negativeExpanded" class="neg-preview" :class="{ empty: !compiledNegative }">
-                    {{ compiledNegative || "选择全局规范或渲染管线后自动聚合..." }}
+
+                <div v-show="negativeExpanded" class="neg-workspace">
+                    <div v-if="outputMode === 'flux'" class="flux-neg-hint">
+                        Flux 模式通常无需负向词（已默认关闭自动推导，仍可手动添加）
+                    </div>
+
+                    <!-- 4 个快捷负向预设按钮 -->
+                    <div class="neg-presets-row">
+                        <button
+                            v-for="np in negativePresets"
+                            :key="np.id"
+                            type="button"
+                            class="neg-preset-btn"
+                            :class="{ active: isNegPresetActive(np.id) }"
+                            :title="np.en"
+                            @click="toggleNegativePreset(np)"
+                        >
+                            {{ np.label }}
+                        </button>
+                    </div>
+
+                    <!-- 暗红色玻璃态负向胶囊 + 虚框输入 -->
+                    <div class="neg-capsule-list">
+                        <div
+                            v-for="nc in negativeCapsules"
+                            :key="nc.id"
+                            class="neg-glass-capsule"
+                            :class="{ disabled: nc.disabled }"
+                            @wheel.prevent="onNegCapsuleWheel(nc, $event)"
+                            @click="nc.disabled = !nc.disabled"
+                            v-tooltip="nc.en"
+                        >
+                            <span v-if="nc.en !== nc.label" class="ng-label">{{ nc.label }}</span>
+                            <span v-else class="ng-label">{{ nc.en }}</span>
+                            <span v-if="nc.weight !== 1" class="ng-weight">{{ formatWeight(nc.weight) }}</span>
+                            <span class="ng-ctrl" @click.stop>
+                                <button type="button" class="ng-btn" @click.stop="adjustNegWeight(nc, -0.1)">-</button>
+                                <button type="button" class="ng-btn" @click.stop="adjustNegWeight(nc, 0.1)">+</button>
+                                <button type="button" class="ng-btn rm" @click.stop="removeNegativeCapsule(nc)">×</button>
+                            </span>
+                        </div>
+
+                        <!-- 自动推导负向标签（只读提示） -->
+                        <span
+                            v-for="ad in autoDerivedSummaryChips"
+                            :key="ad.reason"
+                            class="neg-auto-chip"
+                            :title="ad.tokens.join(', ')"
+                        >
+                            ⚡ {{ ad.reason }}
+                        </span>
+
+                        <!-- 负向专属虚框输入 -->
+                        <div class="neg-inline-wrap">
+                            <input
+                                v-if="isNegInlineAdding"
+                                ref="negInlineInput"
+                                v-model="negInlineText"
+                                type="text"
+                                class="neg-inline-input"
+                                :disabled="isNegTranslating"
+                                placeholder="输入要排除的中文/英文，回车..."
+                                @keydown.enter.prevent="submitNegInlineInput"
+                                @keydown.esc="cancelNegInlineInput"
+                                @blur="onNegInlineBlur"
+                            />
+                            <button
+                                v-else
+                                type="button"
+                                class="neg-inline-trigger"
+                                @click="startNegInlineInput"
+                            >
+                                + 输入要排除的中文/英文...
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="neg-preview" :class="{ empty: !compiledNegative }">
+                        {{ compiledNegative || "点击上方预设、虚框输入或 🚫 拉黑词条以生成 Negative Prompt..." }}
+                    </div>
                 </div>
             </div>
         </aside>
@@ -1127,7 +1255,14 @@
 import Vue from "vue"
 import { useClipboard } from "@vueuse/core"
 import cascadeTreeStatic from "../../data/cascade_tree.json"
-import { compilePrompt, compileNegative, rollWildcardPreview, TRACK2_GLOBAL_PRIORITY } from "../../utils/promptCompiler.js"
+import {
+    compilePrompt,
+    compileNegative,
+    deriveSmartNegatives,
+    NEGATIVE_PRESETS,
+    rollWildcardPreview,
+    TRACK2_GLOBAL_PRIORITY,
+} from "../../utils/promptCompiler.js"
 import { loadAuthenticOpsDict } from "../../utils/opsDictLoader.js"
 import { translateCascadePhrase, getDefaultTranslateServer } from "../../services/translateService.js"
 import {
@@ -1169,6 +1304,15 @@ function hexToRgb(hex: string): [number, number, number] {
     const num = parseInt(full, 16)
     if (Number.isNaN(num)) return [99, 102, 241]
     return [(num >> 16) & 255, (num >> 8) & 255, num & 255]
+}
+
+export interface INegativeCapsule {
+    id: string
+    label: string
+    en: string
+    weight: number
+    disabled: boolean
+    source?: "preset" | "custom" | "blacklist"
 }
 
 export interface ICascadeCapsule {
@@ -1224,6 +1368,12 @@ export default Vue.extend({
             justCopied: false,
             copyTimer: null as any,
             negativeExpanded: true,
+            autoNegativeEnabled: true,
+            negativePresets: NEGATIVE_PRESETS,
+            negativeCapsules: [] as INegativeCapsule[],
+            isNegInlineAdding: false,
+            negInlineText: "" as string,
+            isNegTranslating: false,
             justCopiedNeg: false,
             copyNegTimer: null as any,
             showLibMenu: false,
@@ -1368,7 +1518,19 @@ export default Vue.extend({
             return detectSoftConflicts(this.capsules)
         },
         compiledNegative(): string {
-            return compileNegative(this.capsules)
+            return compileNegative(this.capsules, this.negativeCapsules, {
+                autoDerive: this.autoNegativeEnabled,
+            })
+        },
+        autoDerivedSummaryChips(): Array<{ reason: string; tokens: string[] }> {
+            if (!this.autoNegativeEnabled) return []
+            const derived = deriveSmartNegatives(this.capsules)
+            const byReason: Record<string, string[]> = {}
+            for (const item of derived) {
+                if (!byReason[item.reason]) byReason[item.reason] = []
+                byReason[item.reason].push(item.token)
+            }
+            return Object.entries(byReason).map(([reason, tokens]) => ({ reason, tokens }))
         },
         negativeTokenCount(): number {
             if (!this.compiledNegative) return 0
@@ -1453,6 +1615,11 @@ export default Vue.extend({
             }
             const anc = this.modalAnchors.find((a: any) => a.id === this.modalAnchorId)
             return anc ? anc.dimensions || [] : []
+        },
+    },
+    watch: {
+        outputMode(val: "sdxl" | "flux") {
+            this.autoNegativeEnabled = val === "sdxl"
         },
     },
     created() {
@@ -1784,6 +1951,12 @@ export default Vue.extend({
             }
 
             this.capsules = nextCapsules
+            if (Array.isArray(recipe.negativeCapsules)) {
+                this.negativeCapsules = JSON.parse(JSON.stringify(recipe.negativeCapsules))
+            }
+            if (typeof recipe.autoNegativeEnabled === "boolean") {
+                this.autoNegativeEnabled = recipe.autoNegativeEnabled
+            }
         },
         startInlineInput() {
             this.isInlineAdding = true
@@ -1833,6 +2006,7 @@ export default Vue.extend({
         },
         clearCanvas() {
             this.capsules = []
+            this.negativeCapsules = []
         },
         isOptionSelected(optId: string): boolean {
             return this.capsules.some((c) => c.id === optId)
@@ -2061,6 +2235,14 @@ export default Vue.extend({
         restoreHistorySnapshot(item: any) {
             if (!item) return
             this.capsules = JSON.parse(JSON.stringify(item.capsules || []))
+            if (Array.isArray(item.negativeCapsules)) {
+                this.negativeCapsules = JSON.parse(JSON.stringify(item.negativeCapsules))
+            } else {
+                this.negativeCapsules = []
+            }
+            if (typeof item.autoNegativeEnabled === "boolean") {
+                this.autoNegativeEnabled = item.autoNegativeEnabled
+            }
             if (item.outputMode === "sdxl" || item.outputMode === "flux") {
                 this.outputMode = item.outputMode
             }
@@ -2068,6 +2250,99 @@ export default Vue.extend({
                 this.selectedAnchorId = item.anchorId
             }
             this.showHistoryDrawer = false
+        },
+        isNegPresetActive(presetId: string): boolean {
+            return this.negativeCapsules.some((nc) => nc.id === presetId && !nc.disabled)
+        },
+        toggleNegativePreset(np: any) {
+            const idx = this.negativeCapsules.findIndex((nc) => nc.id === np.id)
+            if (idx !== -1) {
+                this.negativeCapsules.splice(idx, 1)
+            } else {
+                this.negativeCapsules.push({
+                    id: np.id,
+                    label: np.label,
+                    en: np.en,
+                    weight: 1,
+                    disabled: false,
+                    source: "preset",
+                })
+            }
+        },
+        adjustNegWeight(nc: INegativeCapsule, delta: number) {
+            nc.weight = Math.min(2.0, Math.max(0.1, Math.round((nc.weight + delta) * 10) / 10))
+        },
+        onNegCapsuleWheel(nc: INegativeCapsule, e: WheelEvent) {
+            this.adjustNegWeight(nc, e.deltaY < 0 ? 0.1 : -0.1)
+        },
+        removeNegativeCapsule(nc: INegativeCapsule) {
+            this.negativeCapsules = this.negativeCapsules.filter((c) => c.id !== nc.id)
+        },
+        addToNegativeBlacklist(opt: any, removeFromPositive = false) {
+            const en = (opt.en || "").trim()
+            if (!en) return
+            const exists = this.negativeCapsules.some((nc) => nc.en.toLowerCase() === en.toLowerCase())
+            if (!exists) {
+                this.negativeCapsules.push({
+                    id: `neg_ban_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    label: opt.label || en,
+                    en,
+                    weight: 1,
+                    disabled: false,
+                    source: "blacklist",
+                })
+            }
+            if (removeFromPositive && opt.id) {
+                this.capsules = this.capsules.filter((c) => c.id !== opt.id)
+            }
+            this.negativeExpanded = true
+        },
+        startNegInlineInput() {
+            this.isNegInlineAdding = true
+            this.negInlineText = ""
+            this.$nextTick(() => {
+                const el = this.$refs.negInlineInput as HTMLInputElement
+                if (el) el.focus()
+            })
+        },
+        cancelNegInlineInput() {
+            this.isNegInlineAdding = false
+            this.negInlineText = ""
+        },
+        onNegInlineBlur() {
+            if (this.negInlineText.trim()) {
+                this.submitNegInlineInput()
+            } else {
+                this.isNegInlineAdding = false
+            }
+        },
+        async submitNegInlineInput() {
+            const raw = this.negInlineText.trim()
+            if (!raw || this.isNegTranslating) {
+                this.isNegInlineAdding = false
+                return
+            }
+            this.isNegTranslating = true
+            try {
+                const { en, zh } = await translateCascadePhrase(raw, this.translateServer)
+                if (en) {
+                    const exists = this.negativeCapsules.some((nc) => nc.en.toLowerCase() === en.toLowerCase())
+                    if (!exists) {
+                        this.negativeCapsules.push({
+                            id: `neg_usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            label: zh || en,
+                            en,
+                            weight: 1,
+                            disabled: false,
+                            source: "custom",
+                        })
+                    }
+                }
+            } finally {
+                this.isNegTranslating = false
+                this.negInlineText = ""
+                this.isNegInlineAdding = false
+            }
         },
         doClearHistory() {
             this.promptHistory = clearPromptHistory()
@@ -2341,6 +2616,8 @@ export default Vue.extend({
                 anchorId: this.selectedAnchorId,
                 optionIds,
                 presetIds,
+                negativeCapsules: JSON.parse(JSON.stringify(this.negativeCapsules)),
+                autoNegativeEnabled: this.autoNegativeEnabled,
             }
             this.patches.customRecipes.push(recipe)
             this.refreshTreeFromPatches()
@@ -2444,6 +2721,8 @@ export default Vue.extend({
                 negativePrompt: this.compiledNegative,
                 outputMode: this.outputMode,
                 capsules: this.capsules,
+                negativeCapsules: this.negativeCapsules,
+                autoNegativeEnabled: this.autoNegativeEnabled,
             })
             this.justCopied = true
             clearTimeout(this.copyTimer)
@@ -4160,7 +4439,7 @@ export default Vue.extend({
 
         .inspector-negative {
             background: #0B0D11;
-            border: 1px solid rgba(244, 63, 94, 0.2);
+            border: 1px solid rgba(244, 63, 94, 0.24);
             border-radius: 10px;
             overflow: hidden;
 
@@ -4168,8 +4447,9 @@ export default Vue.extend({
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
+                gap: 6px;
                 padding: 8px 12px;
-                background: rgba(244, 63, 94, 0.05);
+                background: rgba(244, 63, 94, 0.06);
                 cursor: pointer;
                 user-select: none;
 
@@ -4188,9 +4468,24 @@ export default Vue.extend({
                     }
                 }
 
+                .neg-right-actions {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+
+                    .auto-neg-toggle {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 4px;
+                        font-size: 11px;
+                        color: #cbd5e1;
+                        cursor: pointer;
+                    }
+                }
+
                 .copy-neg {
-                    border: 1px solid rgba(244, 63, 94, 0.3);
-                    background: rgba(244, 63, 94, 0.12);
+                    border: 1px solid rgba(244, 63, 94, 0.35);
+                    background: rgba(244, 63, 94, 0.14);
                     color: #fecdd3;
                     font-size: 11px;
                     font-weight: 600;
@@ -4210,15 +4505,165 @@ export default Vue.extend({
                 }
             }
 
+            .neg-workspace {
+                padding: 10px 12px;
+                border-top: 1px solid rgba(244, 63, 94, 0.12);
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+
+                .flux-neg-hint {
+                    font-size: 11px;
+                    color: #94a3b8;
+                    background: rgba(255, 255, 255, 0.04);
+                    padding: 4px 8px;
+                    border-radius: 5px;
+                }
+
+                .neg-presets-row {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 5px;
+
+                    .neg-preset-btn {
+                        border: 1px solid rgba(244, 63, 94, 0.22);
+                        background: #181C25;
+                        color: #fda4af;
+                        font-size: 11px;
+                        padding: 3px 8px;
+                        border-radius: 6px;
+                        cursor: pointer;
+                        transition: all 0.14s ease;
+
+                        &:hover {
+                            border-color: rgba(244, 63, 94, 0.5);
+                        }
+
+                        &.active {
+                            background: rgba(244, 63, 94, 0.22);
+                            border-color: rgba(244, 63, 94, 0.65);
+                            color: #fff;
+                        }
+                    }
+                }
+
+                .neg-capsule-list {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    align-items: center;
+                }
+
+                .neg-glass-capsule {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    background: rgba(244, 63, 94, 0.14);
+                    border: 1px solid rgba(244, 63, 94, 0.34);
+                    color: #fecdd3;
+                    border-radius: 6px;
+                    padding: 3px 7px;
+                    font-size: 11.5px;
+                    cursor: pointer;
+                    user-select: none;
+
+                    &.disabled {
+                        opacity: 0.38;
+                        text-decoration: line-through;
+                    }
+
+                    .ng-label {
+                        max-width: 140px;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                    }
+
+                    .ng-weight {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10px;
+                        font-weight: 700;
+                        background: rgba(255, 255, 255, 0.14);
+                        padding: 0 4px;
+                        border-radius: 3px;
+                    }
+
+                    .ng-ctrl {
+                        display: inline-flex;
+                        gap: 2px;
+
+                        .ng-btn {
+                            border: none;
+                            background: rgba(255, 255, 255, 0.12);
+                            color: inherit;
+                            width: 15px;
+                            height: 15px;
+                            line-height: 14px;
+                            text-align: center;
+                            border-radius: 3px;
+                            font-size: 10.5px;
+                            padding: 0;
+                            cursor: pointer;
+
+                            &.rm:hover {
+                                background: #ef4444;
+                                color: #fff;
+                            }
+                        }
+                    }
+                }
+
+                .neg-auto-chip {
+                    font-size: 10.5px;
+                    padding: 2px 7px;
+                    border-radius: 999px;
+                    background: rgba(244, 63, 94, 0.08);
+                    border: 1px dashed rgba(244, 63, 94, 0.25);
+                    color: #fda4af;
+                    cursor: help;
+                }
+
+                .neg-inline-wrap {
+                    display: inline-flex;
+
+                    .neg-inline-trigger {
+                        background: transparent;
+                        border: 1px dashed rgba(244, 63, 94, 0.35);
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        font-size: 11px;
+                        color: #fda4af;
+                        cursor: pointer;
+
+                        &:hover {
+                            background: rgba(244, 63, 94, 0.1);
+                        }
+                    }
+
+                    .neg-inline-input {
+                        min-width: 190px;
+                        background: #12151C;
+                        border: 1px dashed rgba(244, 63, 94, 0.65);
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        font-size: 11.5px;
+                        color: #f8fafc;
+                        outline: none;
+                    }
+                }
+            }
+
             .neg-preview {
-                padding: 9px 12px;
-                border-top: 1px solid rgba(244, 63, 94, 0.1);
+                padding: 8px 10px;
+                background: #12151C;
+                border-radius: 6px;
+                border: 1px solid rgba(244, 63, 94, 0.14);
                 font-family: "JetBrains Mono", monospace;
-                font-size: 11.5px;
+                font-size: 11px;
                 line-height: 1.5;
                 color: #fda4af;
                 word-break: break-word;
-                max-height: 120px;
+                max-height: 110px;
                 overflow-y: auto;
 
                 &.empty {

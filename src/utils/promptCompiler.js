@@ -276,28 +276,148 @@ export function rollWildcardPreview(text = "") {
     })
 }
 
-export function compileNegative(capsules = []) {
+export const NEGATIVE_PRESETS = [
+    {
+        id: "neg_preset_quality",
+        label: "🛡️ 通用防崩坏",
+        en: "worst quality, low quality, normal quality, blurry, bad anatomy, bad hands, extra fingers, deformed",
+    },
+    {
+        id: "neg_preset_watermark",
+        label: "🚫 去文字水印",
+        en: "text, watermark, logo, signature, username, artist name, frame, border",
+    },
+    {
+        id: "neg_preset_clean_bg",
+        label: "🧹 背景纯净无杂物",
+        en: "clutter, messy background, distracting objects, crowd",
+    },
+    {
+        id: "neg_preset_no_cgi",
+        label: "🎭 拒绝塑料/CGI感",
+        en: "plastic skin, overly smooth, airbrushed, uncanny valley, CGI",
+    },
+]
+
+const HUMAN_ANCHOR_IDS = new Set([
+    "anc_male_adult",
+    "anc_female_adult",
+    "anc_child",
+    "anc_elderly",
+    "anc_archetype",
+])
+
+/**
+ * Derive smart negative tokens based on active positive capsules.
+ * @param {Array} capsules
+ * @returns {Array<{token: string, reason: string}>}
+ */
+export function deriveSmartNegatives(capsules = []) {
+    const active = capsules.filter((c) => !c.disabled)
+    if (active.length === 0) return []
+
+    const derived = []
     const seen = new Set()
-    const tokens = []
-
-    for (const c of capsules) {
-        if (c.disabled || !c.negative) continue
-        const parts = Array.isArray(c.negative)
-            ? c.negative
-            : String(c.negative).split(",")
-
-        for (const raw of parts) {
-            const token = raw.trim()
+    const pushTokens = (rawStr, reason) => {
+        const parts = Array.isArray(rawStr) ? rawStr : String(rawStr).split(",")
+        for (const p of parts) {
+            const token = p.trim()
             if (!token) continue
             const key = token.toLowerCase()
             if (!seen.has(key)) {
                 seen.add(key)
-                tokens.push(token)
+                derived.push({ token, reason })
             }
         }
     }
 
-    return tokens.join(", ")
+    // 1. Explicit negative fields from active positive capsules (e.g., globalAssetPresets)
+    for (const c of active) {
+        if (c.negative) {
+            pushTokens(c.negative, c.label || "预设规范")
+        }
+    }
+
+    // 2. Human vs Non-human anchor derivation
+    const anchorCaps = active.filter((c) => c.dimId === "anchor")
+    const hasHuman = anchorCaps.some(
+        (c) => HUMAN_ANCHOR_IDS.has(c.id) || /\b(1boy|1girl|1child|elderly|man|woman)\b/i.test(c.en || "")
+    )
+    const hasNonHuman = anchorCaps.some(
+        (c) => !HUMAN_ANCHOR_IDS.has(c.id) && /\bno humans\b/i.test(c.en || "")
+    )
+
+    if (hasHuman) {
+        pushTokens("bad anatomy, bad hands, extra fingers, missing fingers, extra limbs, malformed face", "人物解剖防崩坏")
+    } else if (hasNonHuman && !hasHuman) {
+        pushTokens("human, person, people", "无人类主体规范")
+    }
+
+    // 3. Photorealistic vs 2D/Anime style mutual derivation
+    const allText = active.map((c) => `${c.en || ""} ${c.label || ""}`).join(" ")
+    const isPhotoreal = /\b(photorealistic|85mm|100mm|Portra|CineStill|Unreal Engine|Octane|Redshift|Megascans|photography)\b/i.test(
+        allText
+    )
+    const is2DAnime = /\b(anime|cel-?shaded|watercolor|impasto|ink wash|sumi-e|2d|illustration)\b/i.test(allText) ||
+        /赛璐璐|水彩|厚涂|水墨|二次元/.test(allText)
+
+    if (isPhotoreal && !is2DAnime) {
+        pushTokens("anime, cartoon, 2d illustration, sketch", "写实摄影排除二次元")
+    } else if (is2DAnime && !isPhotoreal) {
+        pushTokens("photorealistic, photo, 3d render", "二次元/绘画排除写实")
+    }
+
+    return derived
+}
+
+/**
+ * Compile final Negative Prompt string from manual/preset negative capsules + optional smart derivation.
+ * Manual weighted capsules take precedence over plain derived tokens when deduplicating.
+ */
+export function compileNegative(capsules = [], negativeCapsules = [], options = { autoDerive: true }) {
+    const seen = new Set()
+    const result = []
+
+    // 1. Manual / Preset / Blacklist negative capsules (with weight support)
+    for (const nc of negativeCapsules) {
+        if (nc.disabled || !nc.en || !nc.en.trim()) continue
+        const weight = nc.weight ?? 1
+        const parts = String(nc.en)
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+
+        if (parts.length === 1) {
+            const key = parts[0].toLowerCase()
+            if (!seen.has(key)) {
+                seen.add(key)
+                result.push(formatWeightedTag(parts[0], weight))
+            }
+        } else {
+            // Multi-token preset: if weighted != 1, wrap whole or each; keeping clean weighted group or tokens
+            for (const p of parts) {
+                const key = p.toLowerCase()
+                if (!seen.has(key)) {
+                    seen.add(key)
+                    result.push(formatWeightedTag(p, weight))
+                }
+            }
+        }
+    }
+
+    // 2. Smart auto-derived negative tokens
+    if (options?.autoDerive) {
+        const derived = deriveSmartNegatives(capsules)
+        for (const item of derived) {
+            const key = item.token.toLowerCase()
+            if (!seen.has(key)) {
+                seen.add(key)
+                result.push(item.token)
+            }
+        }
+    }
+
+    return result.join(", ")
 }
 
 export function compilePrompt(mode, anchor, capsules, anchorsMap = {}) {
