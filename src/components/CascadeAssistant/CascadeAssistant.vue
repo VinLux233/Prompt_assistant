@@ -227,7 +227,7 @@
                         </span>
                     </div>
 
-                    <div class="dimensions-stack">
+                    <div class="dimensions-stack bento-grid">
                         <div
                             v-for="dim in visibleDimensions"
                             :key="dim.dim_id"
@@ -2925,8 +2925,11 @@ export default Vue.extend({
 .CascadeAssistantShell {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 46px);
-    background: #0B0D11;
+    flex: 1;
+    min-height: 0;
+    height: calc(100vh - 98px);
+    gap: 14px;
+    background: transparent;
     color: #e2e8f0;
     position: relative;
 
@@ -3068,9 +3071,13 @@ export default Vue.extend({
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0 16px;
-        background: #0B0D11;
-        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        padding: 0 18px;
+        background: rgba(17, 21, 31, 0.56);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
         font-size: 11px;
         color: #64748b;
 
@@ -3112,7 +3119,8 @@ export default Vue.extend({
     display: flex;
     flex: 1;
     min-height: 0;
-    background: #0B0D11;
+    gap: 18px;
+    background: transparent;
     color: #e2e8f0;
     overflow: hidden;
     box-sizing: border-box;
@@ -3127,23 +3135,29 @@ export default Vue.extend({
         flex-direction: column;
         height: auto;
         overflow: visible;
+        gap: 14px;
     }
 
-    /* 1. 左侧栏 (~220px) */
+    /* 1. 左侧悬浮玻璃岛 (~228px) */
     .nav-sidebar {
-        width: 224px;
+        width: 228px;
         flex: none;
-        background: #12151C;
-        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(17, 21, 31, 0.62);
+        backdrop-filter: blur(24px) saturate(140%);
+        -webkit-backdrop-filter: blur(24px) saturate(140%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 22px;
+        box-shadow:
+            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+            0 8px 32px rgba(0, 0, 0, 0.45);
         display: flex;
         flex-direction: column;
         height: 100%;
+        overflow: hidden;
 
         @media screen and (max-width: 1080px) {
             width: 100%;
             height: auto;
-            border-right: none;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
         }
 
         .sidebar-label {
@@ -3453,14 +3467,22 @@ export default Vue.extend({
         }
     }
 
-    /* 2. 中间主画布 */
+    /* 2. 中间悬浮玻璃岛主画布 */
     .center-canvas {
         flex: 1;
         min-width: 0;
         display: flex;
         flex-direction: column;
         height: 100%;
-        background: #0B0D11;
+        background: rgba(17, 21, 31, 0.62);
+        backdrop-filter: blur(24px) saturate(140%);
+        -webkit-backdrop-filter: blur(24px) saturate(140%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 22px;
+        box-shadow:
+            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+            0 8px 32px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
 
         .admin-status-bar {
             display: flex;
@@ -3514,8 +3536,8 @@ export default Vue.extend({
         }
 
         .canvas-topbar {
-            padding: 12px 20px;
-            background: #12151C;
+            padding: 14px 20px;
+            background: rgba(255, 255, 255, 0.02);
             border-bottom: 1px solid rgba(255, 255, 255, 0.06);
             display: flex;
             flex-direction: column;
@@ -3609,20 +3631,24 @@ export default Vue.extend({
                     .s-input {
                         width: 100%;
                         box-sizing: border-box;
-                        background: #181C25;
-                        border: 1px solid rgba(255, 255, 255, 0.08);
-                        border-radius: 7px;
-                        padding: 6px 28px 6px 30px;
+                        background: rgba(255, 255, 255, 0.05);
+                        backdrop-filter: blur(12px);
+                        border: 1px solid rgba(255, 255, 255, 0.1);
+                        border-radius: 999px;
+                        padding: 8px 32px 8px 34px;
                         font-size: 12.5px;
                         color: #f1f5f9;
                         outline: none;
+                        transition: all 0.2s ease;
 
                         &::placeholder {
-                            color: #475569;
+                            color: #64748b;
                         }
 
                         &:focus {
-                            border-color: rgba(139, 92, 246, 0.5);
+                            border-color: rgba(56, 189, 248, 0.55);
+                            background: rgba(255, 255, 255, 0.08);
+                            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
                         }
                     }
 
@@ -3640,16 +3666,16 @@ export default Vue.extend({
                 .cloud-status-pill {
                     font-size: 11.5px;
                     font-weight: 600;
-                    padding: 5px 10px;
-                    border-radius: 7px;
-                    background: #181C25;
-                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    padding: 6px 12px;
+                    border-radius: 999px;
+                    background: rgba(255, 255, 255, 0.05);
+                    border: 1px solid rgba(255, 255, 255, 0.09);
                     color: #94a3b8;
                     flex-shrink: 0;
                     white-space: nowrap;
 
                     &.online {
-                        background: rgba(16, 185, 129, 0.14);
+                        background: rgba(16, 185, 129, 0.16);
                         border-color: rgba(16, 185, 129, 0.35);
                         color: #6ee7b7;
                     }
@@ -3659,20 +3685,25 @@ export default Vue.extend({
                     display: inline-flex;
                     align-items: center;
                     gap: 5px;
-                    background: rgba(99, 102, 241, 0.16);
-                    border: 1px solid rgba(99, 102, 241, 0.35);
-                    color: #a5b4fc;
+                    background: linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(168, 85, 247, 0.22));
+                    border: 1px solid rgba(139, 92, 246, 0.4);
+                    color: #e9d5ff;
                     font-size: 12px;
                     font-weight: 600;
-                    padding: 6px 12px;
-                    border-radius: 7px;
+                    padding: 6px 14px;
+                    border-radius: 999px;
                     cursor: pointer;
                     flex-shrink: 0;
                     white-space: nowrap;
+                    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 
                     &:hover {
-                        background: rgba(99, 102, 241, 0.28);
+                        border-color: rgba(168, 85, 247, 0.7);
+                        box-shadow: 0 0 14px rgba(139, 92, 246, 0.3);
                         color: #fff;
+                    }
+                    &:active {
+                        transform: scale(0.95);
                     }
                 }
             }
@@ -3846,14 +3877,26 @@ export default Vue.extend({
         .dimensions-stack {
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: 14px;
+
+            &.bento-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 16px;
+
+                @media screen and (max-width: 1279px) {
+                    grid-template-columns: 1fr;
+                }
+            }
         }
 
         .dim-card {
-            background: #12151C;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 10px;
-            padding: 14px 16px;
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 16px;
+            box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
+            padding: 20px;
 
             .dim-card-head {
                 display: flex;
@@ -3918,7 +3961,7 @@ export default Vue.extend({
                 margin-top: 12px;
                 display: flex;
                 flex-wrap: wrap;
-                gap: 8px;
+                gap: 10px;
                 align-items: center;
             }
 
@@ -4142,27 +4185,35 @@ export default Vue.extend({
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                background: #181C25;
-                border: 1px solid rgba(255, 255, 255, 0.07);
+                background: rgba(255, 255, 255, 0.04);
+                backdrop-filter: blur(8px);
+                border: 1px solid rgba(255, 255, 255, 0.09);
                 border-radius: 999px;
-                padding: 6px 13px;
+                padding: 6px 14px;
                 color: #cbd5e1;
                 font-size: 12.5px;
                 font-weight: 500;
                 cursor: pointer;
-                transition: all 0.14s ease;
+                transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 
                 &:hover:not(:disabled) {
-                    border-color: rgba(255, 255, 255, 0.2);
+                    background: rgba(255, 255, 255, 0.08);
+                    border-color: rgba(255, 255, 255, 0.24);
                     color: #ffffff;
                     transform: translateY(-1px);
                 }
 
+                &:active:not(:disabled) {
+                    transform: scale(0.95);
+                }
+
                 &.selected {
-                    background: rgba(139, 92, 246, 0.16);
-                    border-color: var(--dim-color, #8b5cf6);
+                    background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(168, 85, 247, 0.22));
+                    border-color: var(--dim-color, #38bdf8);
                     color: #ffffff;
-                    box-shadow: 0 0 0 1px var(--dim-color, #8b5cf6);
+                    box-shadow:
+                        inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+                        0 0 16px rgba(139, 92, 246, 0.28);
                 }
 
                 &.recommended {
@@ -4242,24 +4293,28 @@ export default Vue.extend({
         }
     }
 
-    /* 3. 右侧独立输出检视台 (~340px) */
+    /* 3. 右侧独立悬浮玻璃岛输出检视台 (~350px) */
     .right-inspector {
-        width: 344px;
+        width: 350px;
         flex: none;
-        background: #12151C;
-        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(17, 21, 31, 0.62);
+        backdrop-filter: blur(24px) saturate(140%);
+        -webkit-backdrop-filter: blur(24px) saturate(140%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 22px;
+        box-shadow:
+            inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+            0 8px 32px rgba(0, 0, 0, 0.45);
         display: flex;
         flex-direction: column;
         height: 100%;
         overflow-y: auto;
-        padding: 14px;
+        padding: 16px;
         gap: 14px;
 
         @media screen and (max-width: 1080px) {
             width: 100%;
             height: auto;
-            border-left: none;
-            border-top: 1px solid rgba(255, 255, 255, 0.06);
         }
 
         &::-webkit-scrollbar {
@@ -4716,31 +4771,30 @@ export default Vue.extend({
 
                 .mode-pills {
                     display: inline-flex;
-                    background: #181C25;
+                    background: rgba(255, 255, 255, 0.05);
+                    border: 1px solid rgba(255, 255, 255, 0.08);
                     padding: 2px;
-                    border-radius: 6px;
+                    border-radius: 999px;
 
                     .m-pill {
                         border: none;
                         background: transparent;
-                        color: #64748b;
+                        color: #94a3b8;
                         font-size: 11.5px;
                         font-weight: 600;
-                        padding: 4px 9px;
-                        border-radius: 4px;
+                        padding: 4px 11px;
+                        border-radius: 999px;
                         cursor: pointer;
+                        transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 
-                        &.in-queue:not(.active) {
-                color: #c4b5fd;
+                        &:active {
+                            transform: scale(0.95);
+                        }
 
-                .anc-icon {
-                    color: #10b981;
-                }
-            }
-
-            &.active {
-                            background: #272d3b;
-                            color: #f8fafc;
+                        &.active {
+                            background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(139, 92, 246, 0.25));
+                            color: #ffffff;
+                            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
                         }
                     }
                 }
@@ -4770,20 +4824,35 @@ export default Vue.extend({
                 .copy-btn {
                     display: inline-flex;
                     align-items: center;
-                    gap: 4px;
-                    border: 1px solid rgba(16, 185, 129, 0.35);
-                    background: rgba(16, 185, 129, 0.16);
-                    color: #6ee7b7;
+                    gap: 5px;
+                    border: 1px solid rgba(56, 189, 248, 0.5);
+                    background: linear-gradient(135deg, #06b6d4, #3b82f6);
+                    color: #ffffff;
                     font-size: 11.5px;
                     font-weight: 600;
-                    padding: 5px 10px;
-                    border-radius: 6px;
+                    padding: 6px 13px;
+                    border-radius: 999px;
                     cursor: pointer;
+                    box-shadow:
+                        inset 0 1px 0 rgba(255, 255, 255, 0.3),
+                        0 4px 16px rgba(56, 189, 248, 0.32);
+                    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+                    &:hover:not(:disabled) {
+                        filter: brightness(1.1);
+                        box-shadow:
+                            inset 0 1px 0 rgba(255, 255, 255, 0.35),
+                            0 6px 20px rgba(56, 189, 248, 0.45);
+                    }
+
+                    &:active:not(:disabled) {
+                        transform: scale(0.95);
+                    }
 
                     &.copied {
-                        background: rgba(59, 130, 246, 0.2);
-                        border-color: rgba(59, 130, 246, 0.4);
-                        color: #93c5fd;
+                        background: linear-gradient(135deg, #10b981, #059669);
+                        border-color: rgba(16, 185, 129, 0.5);
+                        color: #fff;
                     }
                     &.disabled {
                         opacity: 0.4;
