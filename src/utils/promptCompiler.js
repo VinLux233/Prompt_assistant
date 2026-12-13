@@ -4,6 +4,7 @@
 
 export const TRACK2_GLOBAL_PRIORITY = [
     "ops_appearance",
+    "pbr_material",
     "global_composition",
     "ops_composition",
     "global_optics",

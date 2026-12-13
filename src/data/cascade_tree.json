@@ -426,73 +426,6 @@
                 }
               ],
               "dim_name": "环境场景"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_male_adult_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_male_adult_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_male_adult_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_male_adult_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_male_adult_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_male_adult_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_male_adult_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_male_adult_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_male_adult_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_male_adult_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_male_adult_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_male_adult_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -724,73 +657,6 @@
                 }
               ],
               "dim_name": "姿态与动态"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_female_adult_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_female_adult_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_female_adult_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_female_adult_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_female_adult_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_female_adult_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_female_adult_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_female_adult_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_female_adult_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_female_adult_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_female_adult_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_female_adult_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -997,73 +863,6 @@
                 }
               ],
               "dim_name": "动作姿态"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_child_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_child_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_child_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_child_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_child_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_child_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_child_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_child_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_child_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_child_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_child_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_child_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -1189,73 +988,6 @@
                 }
               ],
               "dim_name": "身份服饰"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_elderly_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_elderly_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_elderly_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_elderly_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_elderly_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_elderly_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_elderly_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_elderly_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_elderly_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_elderly_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_elderly_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_elderly_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             },
             {
               "dim_id": "pose_action",
@@ -1395,73 +1127,6 @@
                 }
               ],
               "dim_name": "职业装备与材质"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_archetype_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_archetype_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_archetype_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_archetype_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_archetype_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_archetype_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_archetype_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_archetype_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_archetype_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_archetype_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_archetype_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_archetype_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             },
             {
               "dim_id": "pose_action",
@@ -1694,73 +1359,6 @@
                 }
               ],
               "dim_name": "动态姿态"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_mammal_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_mammal_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_mammal_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_mammal_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_mammal_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_mammal_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_mammal_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_mammal_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_mammal_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_mammal_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_mammal_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_mammal_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -1880,73 +1478,6 @@
                 }
               ],
               "dim_name": "水域环境"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_aquatic_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_aquatic_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_aquatic_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_aquatic_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_aquatic_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_aquatic_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_aquatic_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_aquatic_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_aquatic_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_aquatic_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_aquatic_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_aquatic_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             },
             {
               "dim_id": "pose_action",
@@ -2173,73 +1704,6 @@
                 }
               ],
               "dim_name": "姿态动作"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_dragon_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_dragon_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_dragon_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_dragon_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_dragon_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_dragon_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_dragon_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_dragon_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_dragon_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_dragon_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_dragon_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_dragon_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -2322,73 +1786,6 @@
                 }
               ],
               "dim_name": "表皮解剖结构"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_eldritch_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_eldritch_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_eldritch_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_eldritch_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_eldritch_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_eldritch_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_eldritch_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_eldritch_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_eldritch_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_eldritch_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_eldritch_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_eldritch_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             },
             {
               "dim_id": "pose_action",
@@ -2530,73 +1927,6 @@
               "dim_name": "表皮解剖结构"
             },
             {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_biomech_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_biomech_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_biomech_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_biomech_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_biomech_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_biomech_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_biomech_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_biomech_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_biomech_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_biomech_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_biomech_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_biomech_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
-            },
-            {
               "dim_id": "pose_action",
               "dim_name": "微表情与动态张力库",
               "multiSelect": false,
@@ -2734,73 +2064,6 @@
                 }
               ],
               "dim_name": "表皮与核心细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_golem_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_golem_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_golem_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_golem_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_golem_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_golem_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_golem_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_golem_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_golem_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_golem_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_golem_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_golem_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             },
             {
               "dim_id": "pose_action",
@@ -2983,73 +2246,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_biped_mech_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_biped_mech_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -3167,73 +2363,6 @@
                   "id": "anc_exoskeleton_wear_heat",
                   "label": "高温烧灼变色 (Heat Tint)",
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
-                }
-              ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_exoskeleton_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_exoskeleton_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
                 }
               ]
             }
@@ -3355,73 +2484,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_starship_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_starship_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_starship_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_starship_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_starship_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_starship_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_starship_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_starship_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_starship_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_starship_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_starship_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_starship_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -3541,73 +2603,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_hovercar_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_hovercar_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_hovercar_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_hovercar_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_hovercar_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_hovercar_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_hovercar_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_hovercar_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_hovercar_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_hovercar_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_hovercar_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_hovercar_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -3725,73 +2720,6 @@
                   "id": "anc_wasteland_wear_heat",
                   "label": "高温烧灼变色 (Heat Tint)",
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
-                }
-              ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_wasteland_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_wasteland_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_wasteland_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_wasteland_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_wasteland_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_wasteland_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_wasteland_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_wasteland_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_wasteland_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_wasteland_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_wasteland_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_wasteland_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
                 }
               ]
             }
@@ -3919,73 +2847,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_cold_weapon_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_cold_weapon_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -4105,73 +2966,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_scifi_firearm_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_scifi_firearm_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -4254,73 +3048,6 @@
                 }
               ],
               "dim_name": "材质与附魔光效"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_artifact_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_artifact_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_artifact_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_artifact_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_artifact_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_artifact_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_artifact_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_artifact_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_artifact_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_artifact_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_artifact_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_artifact_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         }
@@ -4446,73 +3173,6 @@
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
                 }
               ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_mod_walls_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_mod_walls_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -4593,73 +3253,6 @@
                   "id": "anc_mod_ruins_wear_heat",
                   "label": "高温烧灼变色 (Heat Tint)",
                   "en": "iridescent blue-purple heat discoloration near exhaust vents, soot buildup"
-                }
-              ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_mod_ruins_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_mod_ruins_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
                 }
               ]
             }
@@ -4750,73 +3343,6 @@
                 }
               ],
               "dim_name": "树皮与叶片细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_ancient_tree_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_ancient_tree_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -4899,73 +3425,6 @@
                 }
               ],
               "dim_name": "表面生物细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_alien_fungi_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_alien_fungi_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -5048,73 +3507,6 @@
                 }
               ],
               "dim_name": "扫描表面微细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_cliff_rock_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_cliff_rock_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         }
@@ -5203,73 +3595,6 @@
                 }
               ],
               "dim_name": "大气散射与天气"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_matte_establishing_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_matte_establishing_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -5313,73 +3638,6 @@
                   "id": "lm_pagoda",
                   "label": "九层琉璃镇魔塔",
                   "en": "nine-story octagonal glazed porcelain pagoda illuminated by lanterns"
-                }
-              ]
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_landmark_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_landmark_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_landmark_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_landmark_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_landmark_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_landmark_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_landmark_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_landmark_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_landmark_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_landmark_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_landmark_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_landmark_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
                 }
               ]
             }
@@ -5464,73 +3722,6 @@
                 }
               ],
               "dim_name": "关卡布光方案"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_interior_level_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_interior_level_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_interior_level_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_interior_level_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_interior_level_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_interior_level_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_interior_level_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_interior_level_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_interior_level_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_interior_level_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_interior_level_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_interior_level_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         }
@@ -5619,73 +3810,6 @@
                 }
               ],
               "dim_name": "流体解算细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_vfx_explosion_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_vfx_explosion_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -5768,73 +3892,6 @@
                 }
               ],
               "dim_name": "粒子与发光细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_vfx_arcane_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_vfx_arcane_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -5917,73 +3974,6 @@
                 }
               ],
               "dim_name": "电离与光晕细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_vfx_plasma_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_vfx_plasma_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         },
@@ -6066,73 +4056,6 @@
                 }
               ],
               "dim_name": "流体解算细节"
-            },
-            {
-              "dim_id": "pbr_material",
-              "dim_name": "PBR 物理材质与表面肌理库",
-              "multiSelect": true,
-              "options": [
-                {
-                  "id": "anc_vfx_fluid_pbr_titanium",
-                  "label": "拉丝钛合金 (Brushed Titanium)",
-                  "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_patina",
-                  "label": "铜绿氧化青铜 (Patinated Bronze)",
-                  "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_bismuth",
-                  "label": "虹彩铋晶体 (Iridescent Bismuth)",
-                  "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_jade",
-                  "label": "半透明翡翠玉石 (Translucent Jade)",
-                  "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_leather",
-                  "label": "绗缝做旧皮革 (Distressed Leather)",
-                  "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_brocade",
-                  "label": "流光织锦缎 (Silk Brocade)",
-                  "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_charwood",
-                  "label": "焦黑裂纹炭化木 (Charred Wood)",
-                  "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_moss_stone",
-                  "label": "青苔石灰岩 (Mossy Limestone)",
-                  "en": "pitted porous limestone covered in velvety damp green moss patches"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_damascus",
-                  "label": "锻造大马士革钢 (Damascus Steel)",
-                  "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_anodized",
-                  "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
-                  "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_obsidian",
-                  "label": "湿润黑曜石玻璃 (Wet Obsidian)",
-                  "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections"
-                },
-                {
-                  "id": "anc_vfx_fluid_pbr_sandstone",
-                  "label": "风蚀层理砂岩 (Eroded Sandstone)",
-                  "en": "wind-carved desert sandstone strata, gritty quartz sand roughness"
-                }
-              ]
             }
           ]
         }
@@ -6420,6 +4343,80 @@
           "negative": "single fused building, chaotic pile, perspective distortion, overlapping meshes"
         }
       ]
+    }
+  ],
+  "pbrMaterials": [
+    {
+      "id": "global_pbr_titanium",
+      "label": "拉丝钛合金 (Brushed Titanium)",
+      "en": "anisotropic brushed titanium alloy, subtle directional micro-scratches, cool metallic sheen",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_patina",
+      "label": "铜绿氧化青铜 (Patinated Bronze)",
+      "en": "aged oxidized bronze with verdigris turquoise patina in recessed crevices",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_bismuth",
+      "label": "虹彩铋晶体 (Iridescent Bismuth)",
+      "en": "stair-stepped hopper bismuth crystal, thin-film rainbow iridescent oxidation",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_jade",
+      "label": "半透明翡翠玉石 (Translucent Jade)",
+      "en": "carved imperial translucent green jade, waxy specular gloss, deep subsurface scatter",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_leather",
+      "label": "绗缝做旧皮革 (Distressed Leather)",
+      "en": "quilted vegetable-tanned distressed leather, frayed saddle stitching, worn crease patina",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_brocade",
+      "label": "流光织锦缎 (Silk Brocade)",
+      "en": "iridescent woven silk brocade fabric, metallic gold thread embroidery, anisotropic sheen",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_charwood",
+      "label": "焦黑裂纹炭化木 (Charred Wood)",
+      "en": "shou sugi ban charred cracked timber, alligator-scale carbon texture, matte soot",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_moss_stone",
+      "label": "青苔石灰岩 (Mossy Limestone)",
+      "en": "pitted porous limestone covered in velvety damp green moss patches",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_damascus",
+      "label": "锻造大马士革钢 (Damascus Steel)",
+      "en": "acid-etched swirling Damascus steel ripples, razor-polished bevel",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_anodized",
+      "label": "磨砂阳极氧化铝 (Anodized Aluminum)",
+      "en": "bead-blasted matte anodized aluminum housing, chamfered CNC edges",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_obsidian",
+      "label": "湿润黑曜石玻璃 (Wet Obsidian)",
+      "en": "conchoidal fractured volcanic obsidian glass, razor-sharp glossy reflections",
+      "negative": ""
+    },
+    {
+      "id": "global_pbr_sandstone",
+      "label": "风蚀层理砂岩 (Eroded Sandstone)",
+      "en": "wind-carved desert sandstone strata, gritty quartz sand roughness",
+      "negative": ""
     }
   ]
 }

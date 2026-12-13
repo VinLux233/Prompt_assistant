@@ -250,14 +250,15 @@
     .app-frame {
         position: relative;
         z-index: 1;
-        max-width: 1580px;
+        width: 100%;
+        max-width: 1880px;
         margin: 0 auto;
-        padding: 16px 20px;
+        padding: 14px 16px;
         min-height: 100vh;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 14px;
 
         @media screen and (max-width: 768px) {
             padding: 10px 12px;

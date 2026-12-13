@@ -173,8 +173,30 @@
             </div>
         </aside>
 
-        <!-- 2. 中间主画布：管理员状态条 + 搜索栏 + 规则一 + 规则二 -->
-        <section class="center-canvas">
+        <!-- 中间双栏组：大屏(>=1360px)为第2栏与第3栏独立悬浮岛；小屏(<1360px)自动合并为 Tab 切换 -->
+        <div class="mid-islands-group">
+            <div class="compact-mid-tabs">
+                <button
+                    type="button"
+                    class="cm-tab"
+                    :class="{ active: compactMidTab === 'anchor' }"
+                    @click="compactMidTab = 'anchor'"
+                >
+                    <span>规则一 · 支点专属</span>
+                </button>
+                <button
+                    type="button"
+                    class="cm-tab"
+                    :class="{ active: compactMidTab === 'global' }"
+                    @click="compactMidTab = 'global'"
+                >
+                    <span>规则二 · 全局通用</span>
+                    <span v-if="selectedGlobalCount > 0" class="cm-cnt">{{ selectedGlobalCount }}</span>
+                </button>
+            </div>
+
+        <!-- 2. 第 2 栏（支点专属发散）：管理员状态条 + 搜索栏 + 规则一 -->
+        <section class="center-canvas" :class="{ 'mid-panel-hidden': compactMidTab !== 'anchor' }">
             <!-- 隐藏管理员审核模式状态条 -->
             <div v-if="isAdminMode" class="admin-status-bar">
                 <div class="admin-left">
@@ -407,47 +429,71 @@
                     </div>
                 </div>
 
-                <!-- 区块二：规则二（原版 OPS 全局通用词典 + 资产出图规范，常驻复用） -->
-                <div class="track-section track2-section">
-                    <div class="track-header">
-                        <span class="track-badge track2">规则二</span>
-                        <span class="track-title">全局通用词典 (常驻复用)</span>
-                        <span class="track-meta">
-                            {{ searchQuery ? `词典匹配 ${track2MatchedCount} 项` : `已选 ${selectedGlobalCount} 项跨支点复用` }}
-                        </span>
-                    </div>
+                <div v-if="searchQuery && visibleDimensions.length === 0" class="empty-search">
+                    <Icon icon="radix-icons:magnifying-glass" class="empty-icon" />
+                    <div class="empty-title">当前支点未找到匹配 “{{ searchQuery }}” 的专属词条</div>
+                    <div class="empty-sub">可查看右侧【全局通用补充库】匹配结果，或在维度末尾点击【+ 新增词条】</div>
+                    <button type="button" class="empty-reset-btn" @click="searchQuery = ''">清空搜索条件</button>
+                </div>
+            </div>
+        </section>
 
-                    <!-- 6 大 OPS 一级分类 + 资产出图规范 Tab -->
-                    <div class="global-tabs" v-show="!searchQuery.trim()">
-                        <button
-                            v-for="cat in opsCategories"
-                            :key="cat.id"
-                            type="button"
-                            class="global-tab"
-                            :class="{ active: activeGlobalTabId === cat.id }"
-                            :style="{ '--tab-color': getColor(cat.colorType) }"
-                            @click="activeGlobalTabId = cat.id"
-                        >
-                            <span class="gt-dot"></span>
-                            <span>{{ cat.name }}</span>
-                            <span v-if="countSelectedInOpsCat(cat) > 0" class="gt-cnt">
-                                {{ countSelectedInOpsCat(cat) }}
-                            </span>
-                        </button>
-                        <button
-                            type="button"
-                            class="global-tab"
-                            :class="{ active: activeGlobalTabId === 'asset_spec_tab' }"
-                            :style="{ '--tab-color': getColor('asset_spec') }"
-                            @click="activeGlobalTabId = 'asset_spec_tab'"
-                        >
-                            <span class="gt-dot"></span>
-                            <span>资产出图规范</span>
-                            <span v-if="countSelectedInPresets() > 0" class="gt-cnt">
-                                {{ countSelectedInPresets() }}
-                            </span>
-                        </button>
-                    </div>
+        <!-- 3. 第 3 栏（独立全局通用补充库）：常驻复用 OPS 词典 + PBR 材质 + 资产出图规范 -->
+        <section class="global-island" :class="{ 'mid-panel-hidden': compactMidTab !== 'global' }">
+            <header class="global-island-head">
+                <div class="gih-title-row">
+                    <span class="track-badge track2">规则二</span>
+                    <span class="gih-title">全局通用补充库</span>
+                    <span class="gih-meta">
+                        {{ searchQuery ? `匹配 ${track2MatchedCount} 项` : `已选 ${selectedGlobalCount} 项` }}
+                    </span>
+                </div>
+                <div class="global-tabs" v-show="!searchQuery.trim()">
+                    <button
+                        v-for="cat in opsCategories"
+                        :key="cat.id"
+                        type="button"
+                        class="global-tab"
+                        :class="{ active: activeGlobalTabId === cat.id }"
+                        :style="{ '--tab-color': getColor(cat.colorType) }"
+                        @click="activeGlobalTabId = cat.id"
+                    >
+                        <span class="gt-dot"></span>
+                        <span>{{ cat.name }}</span>
+                        <span v-if="countSelectedInOpsCat(cat) > 0" class="gt-cnt">
+                            {{ countSelectedInOpsCat(cat) }}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        class="global-tab"
+                        :class="{ active: activeGlobalTabId === 'pbr_material_tab' }"
+                        :style="{ '--tab-color': getColor('pbr_material') }"
+                        @click="activeGlobalTabId = 'pbr_material_tab'"
+                    >
+                        <span class="gt-dot"></span>
+                        <span>PBR 材质</span>
+                        <span v-if="countSelectedInPbr() > 0" class="gt-cnt">
+                            {{ countSelectedInPbr() }}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        class="global-tab"
+                        :class="{ active: activeGlobalTabId === 'asset_spec_tab' }"
+                        :style="{ '--tab-color': getColor('asset_spec') }"
+                        @click="activeGlobalTabId = 'asset_spec_tab'"
+                    >
+                        <span class="gt-dot"></span>
+                        <span>出图规范</span>
+                        <span v-if="countSelectedInPresets() > 0" class="gt-cnt">
+                            {{ countSelectedInPresets() }}
+                        </span>
+                    </button>
+                </div>
+            </header>
+
+            <div class="global-scroll">
 
                     <!-- OPS 原版二级折叠分组 -->
                     <div class="dimensions-stack">
@@ -629,6 +675,54 @@
                             </div>
                         </div>
 
+                        <!-- PBR 物理材质与表面肌理库卡片（从各支点去重归并至此） -->
+                        <div
+                            v-if="showPbrCard"
+                            class="dim-card"
+                            :style="{ '--dim-color': getColor('pbr_material') }"
+                        >
+                            <div class="dim-card-head">
+                                <span class="dim-dot"></span>
+                                <h3 class="dim-title">PBR 物理材质与表面肌理库</h3>
+                                <span class="dim-type">跨支点复用</span>
+                                <button
+                                    type="button"
+                                    class="dice-btn"
+                                    title="随机材质灵感"
+                                    @click="pickRandomFromList('pbr_material', 'pbr_material', filteredPbrMaterials)"
+                                >
+                                    🎲
+                                </button>
+                            </div>
+                            <div class="tag-pills-flow">
+                                <div
+                                    v-for="mat in filteredPbrMaterials"
+                                    :key="mat.id"
+                                    class="tag-pill-wrap"
+                                >
+                                    <button
+                                        type="button"
+                                        class="tag-pill"
+                                        :class="{ selected: isOptionSelected(mat.id) }"
+                                        v-tooltip="formatOptionTooltip(mat)"
+                                        @click="toggleOption('pbr_material', 'pbr_material', mat)"
+                                    >
+                                        <span class="pill-label">{{ mat.label }}</span>
+                                    </button>
+                                    <div class="pill-crud">
+                                        <button
+                                            type="button"
+                                            class="crud-btn"
+                                            title="加入负向排除"
+                                            @click.stop="addToNegativeBlacklist(mat)"
+                                        >
+                                            🚫
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- 资产出图规范卡片 -->
                         <div
                             v-if="showAssetSpecCard"
@@ -663,22 +757,29 @@
                             </div>
                         </div>
                     </div>
-                </div>
-
-                <div v-if="searchQuery && visibleDimensions.length === 0 && visibleOpsCategories.length === 0 && !showAssetSpecCard" class="empty-search">
+                <div v-if="searchQuery && visibleOpsCategories.length === 0 && !showPbrCard && !showAssetSpecCard" class="empty-search">
                     <Icon icon="radix-icons:magnifying-glass" class="empty-icon" />
-                    <div class="empty-title">未找到匹配 “{{ searchQuery }}” 的词条</div>
-                    <div class="empty-sub">可在各维度卡片末尾点击【+ 新增词条】直接输入中文自动翻译并入库</div>
-                    <button type="button" class="empty-reset-btn" @click="searchQuery = ''">清空搜索条件</button>
+                    <div class="empty-title">全局库未找到匹配 “{{ searchQuery }}” 的词条</div>
                 </div>
             </div>
         </section>
+        </div>
 
-        <!-- 3. 右侧独立输出检视台 (~340px) -->
+        <!-- 4. 第 4 栏（输出检视台）：三段式自然语言桥梁 + 负向工作区 -->
         <aside class="right-inspector">
             <div class="inspector-head">
                 <span class="ins-title">输出检视台</span>
                 <div class="ins-head-actions">
+                    <button
+                        type="button"
+                        class="ins-btn-ai"
+                        :class="{ active: aiActive }"
+                        @click="showAISettingsModal = true"
+                        :title="aiActive ? `BYOK AI 已启用 (${aiConfig.model})` : '配置可选的 BYOK 大模型润色 API'"
+                    >
+                        <span>⚙️</span>
+                        <span>{{ aiActive ? "AI 已启用" : "AI 润色" }}</span>
+                    </button>
                     <button
                         type="button"
                         class="ins-btn-history"
@@ -686,23 +787,23 @@
                         @click="showHistoryDrawer = !showHistoryDrawer"
                         title="查看最近 50 条提示词历史快照"
                     >
-                        🕒 历史 ({{ promptHistory.length }})
+                        🕒 ({{ promptHistory.length }})
                     </button>
                     <button
                         type="button"
                         class="ins-btn-star"
                         :disabled="capsules.length === 0"
                         @click="openSaveTemplateModal"
-                        title="将当前胶囊组合存为常用管线配方"
+                        title="将当前胶囊组合与中文描述存为常用管线配方"
                     >
-                        <Icon icon="radix-icons:star" /> 存为模板
+                        <Icon icon="radix-icons:star" /> 存模板
                     </button>
                     <button
-                        v-if="capsules.length > 0"
+                        v-if="capsules.length > 0 || chineseDescription.trim()"
                         type="button"
                         class="ins-btn-clear"
                         @click="clearCanvas"
-                        title="清空右侧全部已选胶囊"
+                        title="清空右侧全部已选胶囊与中文描述"
                     >
                         <Icon icon="radix-icons:trash" /> 清空
                     </button>
@@ -843,9 +944,45 @@
                 </div>
             </div>
 
-            <!-- 正向 Prompt 编译输出 -->
+            <!-- 第二段：中文自然语言描述台 (核心桥梁) -->
+            <div class="inspector-nl-bridge">
+                <div class="nl-head">
+                    <span class="nl-title">
+                        <span>② 中文自然语言精修</span>
+                        <span class="nl-engine-badge" :class="{ ai: nlEngineUsed === 'ai' }">
+                            {{ nlEngineUsed === "ai" ? "AI 润色" : "本地句法" }}
+                        </span>
+                    </span>
+                    <button
+                        type="button"
+                        class="compose-zh-btn"
+                        :disabled="capsules.length === 0 || isComposingChinese"
+                        @click="triggerComposeChinese"
+                        title="将上方已选胶囊智能串连为通顺的中文画面描述"
+                    >
+                        <span>{{ isComposingChinese ? "串连中..." : "✨ 串连为中文" }}</span>
+                    </button>
+                </div>
+                <textarea
+                    v-model="chineseDescription"
+                    class="nl-textarea"
+                    rows="3"
+                    placeholder="点击「✨ 串连为中文」自动编织画面描述，或直接在此输入/补充动作、空间关系与细节..."
+                ></textarea>
+            </div>
+
+            <!-- 第三段：ComfyUI 双模编译输出 -->
             <div class="inspector-output">
                 <div class="out-bar">
+                    <button
+                        type="button"
+                        class="compile-nl-btn"
+                        :disabled="(!chineseDescription.trim() && capsules.length === 0) || isCompilingNL"
+                        @click="triggerCompileNL"
+                        title="结合第二步中文精修内容与选中胶囊，编译为 ComfyUI 提示词"
+                    >
+                        <span>{{ isCompilingNL ? "编译中..." : "⚡ 转为 ComfyUI 提示词" }}</span>
+                    </button>
                     <div class="mode-pills">
                         <button
                             type="button"
@@ -864,7 +1001,7 @@
                             Flux
                         </button>
                     </div>
-                    <span class="out-chars">{{ compiledOutput.length }}c</span>
+                    <span class="out-chars">{{ displayOutput.length }}c</span>
                     <button
                         v-if="hasWildcardSyntax"
                         type="button"
@@ -872,21 +1009,21 @@
                         title="预览本次通配符随机抽卡结果"
                         @click="refreshWildcardRoll"
                     >
-                        🎲 抽卡预览
+                        🎲
                     </button>
                     <button
                         type="button"
                         class="copy-btn"
-                        :class="{ copied: justCopied, disabled: !compiledOutput }"
-                        :disabled="!compiledOutput"
+                        :class="{ copied: justCopied, disabled: !displayOutput }"
+                        :disabled="!displayOutput"
                         @click="doCopyOutput"
                     >
                         <Icon :icon="justCopied ? 'radix-icons:check' : 'radix-icons:clipboard-copy'" />
                         <span>{{ justCopied ? "已复制" : "一键复制" }}</span>
                     </button>
                 </div>
-                <div class="out-preview" :class="{ empty: !compiledOutput }">
-                    {{ compiledOutput || "等待选择支点与标签..." }}
+                <div class="out-preview" :class="{ empty: !displayOutput }">
+                    {{ displayOutput || "等待选择支点与标签，或输入中文自然语言..." }}
                 </div>
                 <div v-if="hasWildcardSyntax && wildcardPreviewText" class="wildcard-roll-box">
                     <span class="roll-tag">抽卡预览</span>
@@ -1112,6 +1249,76 @@
                     <button type="button" class="btn-primary" :disabled="!templateName.trim()" @click="saveTemplateModal">
                         保存配方
                     </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 弹窗：BYOK AI 润色设置 -->
+        <div v-if="showAISettingsModal" class="modal-backdrop" @click.self="showAISettingsModal = false">
+            <div class="modal-card ai-settings-modal">
+                <div class="modal-header">
+                    <h3>⚙️ AI 自然语言润色设置 (BYOK)</h3>
+                    <button type="button" class="modal-close" @click="showAISettingsModal = false">×</button>
+                </div>
+                <div class="modal-body">
+                    <label class="ai-enable-row">
+                        <input type="checkbox" v-model="aiConfig.enabled" />
+                        <span>启用外部大模型润色（未启用或失败时自动回退本地句法引擎）</span>
+                    </label>
+
+                    <div class="ai-presets-bar">
+                        <span class="ap-label">一键预设：</span>
+                        <button
+                            v-for="p in aiPresets"
+                            :key="p.id"
+                            type="button"
+                            class="ap-btn"
+                            @click="applyAIPreset(p)"
+                        >
+                            {{ p.name }}
+                        </button>
+                    </div>
+
+                    <div class="form-field">
+                        <label>API Base URL (OpenAI 兼容)</label>
+                        <input
+                            v-model="aiConfig.baseUrl"
+                            type="text"
+                            placeholder="https://api.deepseek.com/v1"
+                        />
+                    </div>
+                    <div class="form-field">
+                        <label>API Key (本地 Ollama 可留空)</label>
+                        <div class="key-input-wrap">
+                            <input
+                                v-model="aiConfig.apiKey"
+                                :type="showApiKeyText ? 'text' : 'password'"
+                                placeholder="sk-..."
+                            />
+                            <button
+                                type="button"
+                                class="key-toggle-btn"
+                                @click="showApiKeyText = !showApiKeyText"
+                            >
+                                {{ showApiKeyText ? "隐藏" : "显示" }}
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-field">
+                        <label>模型名称 (Model)</label>
+                        <input
+                            v-model="aiConfig.model"
+                            type="text"
+                            placeholder="deepseek-chat / qwen2.5"
+                        />
+                    </div>
+                    <p class="ai-privacy-note">
+                        🔒 所有 API Key 与配置仅保存在当前浏览器 localStorage，绝不会上传至任何服务器。
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" @click="showAISettingsModal = false">取消</button>
+                    <button type="button" class="btn-primary" @click="saveAISettings">保存设置</button>
                 </div>
             </div>
         </div>
@@ -1357,6 +1564,14 @@ import {
     buildMergedTree,
     cleanTreeForExport,
 } from "../../utils/treeStorage.js"
+import {
+    AI_PRESETS,
+    loadAIConfig,
+    saveAIConfig,
+    isAIConfigured,
+    composeChineseDescription,
+    compileNLToComfyUI,
+} from "../../services/nlEngineService.js"
 
 const ONBOARDING_KEY = "prompt_assistant_onboarded_v1"
 const { copy } = useClipboard({ legacy: true })
@@ -1419,8 +1634,18 @@ export default Vue.extend({
             selectedDomainId: "" as string,
             selectedAnchorId: "" as string,
             selectedRecipeId: "" as string,
+            compactMidTab: "anchor" as "anchor" | "global",
             activeGlobalTabId: (opsCategories[0] && opsCategories[0].id) || "asset_spec_tab",
             capsules: [] as ICascadeCapsule[],
+            chineseDescription: "" as string,
+            nlEngineUsed: "local" as "local" | "ai",
+            isComposingChinese: false,
+            isCompilingNL: false,
+            manualCompiledOutput: null as string | null,
+            aiConfig: loadAIConfig(),
+            showAISettingsModal: false,
+            showApiKeyText: false,
+            aiPresets: AI_PRESETS,
             outputMode: "sdxl" as "sdxl" | "flux",
             translateServer: getDefaultTranslateServer() as string,
             isInlineAdding: false,
@@ -1430,7 +1655,7 @@ export default Vue.extend({
             dragIndex: null as number | null,
             justCopied: false,
             copyTimer: null as any,
-            negativeExpanded: true,
+            negativeExpanded: false,
             autoNegativeEnabled: true,
             negativePresets: NEGATIVE_PRESETS,
             negativeCapsules: [] as INegativeCapsule[],
@@ -1571,17 +1796,23 @@ export default Vue.extend({
             }
             return map
         },
+        aiActive(): boolean {
+            return isAIConfigured(this.aiConfig)
+        },
         compiledOutput(): string {
             return compilePrompt(this.outputMode, this.selectedAnchor, this.capsules, this.anchorsMap)
         },
+        displayOutput(): string {
+            return this.manualCompiledOutput !== null ? this.manualCompiledOutput : this.compiledOutput
+        },
         hasWildcardSyntax(): boolean {
-            return /\{[^{}]+\|[^{}]+\}/.test(this.compiledOutput)
+            return /\{[^{}]+\|[^{}]+\}/.test(this.displayOutput)
         },
         wildcardPreviewText(): string {
             // 依赖 wildcardRollSeed 触发抽卡刷新
             void this.wildcardRollSeed
             if (!this.hasWildcardSyntax) return ""
-            return rollWildcardPreview(this.compiledOutput)
+            return rollWildcardPreview(this.displayOutput)
         },
         softConflicts(): Record<string, string[]> {
             return detectSoftConflicts(this.capsules)
@@ -1644,6 +1875,22 @@ export default Vue.extend({
             const active = this.opsCategories.find((c: any) => c.id === this.activeGlobalTabId)
             return active ? [active] : []
         },
+        filteredPbrMaterials(): any[] {
+            const list = this.tree.pbrMaterials || []
+            const q = this.searchQuery.trim().toLowerCase()
+            if (!q) return list
+            return list.filter(
+                (m: any) =>
+                    (m.label && m.label.toLowerCase().includes(q)) ||
+                    (m.en && m.en.toLowerCase().includes(q))
+            )
+        },
+        showPbrCard(): boolean {
+            if (this.searchQuery.trim()) {
+                return this.filteredPbrMaterials.length > 0
+            }
+            return this.activeGlobalTabId === "pbr_material_tab"
+        },
         filteredAssetPresets(): any[] {
             const list = this.tree.globalAssetPresets || []
             const q = this.searchQuery.trim().toLowerCase()
@@ -1667,7 +1914,7 @@ export default Vue.extend({
                     cat.subGroups.reduce((sAcc: number, sub: any) => sAcc + this.getFilteredOpsOptions(sub).length, 0)
                 )
             }, 0)
-            return opsCount + this.filteredAssetPresets.length
+            return opsCount + this.filteredPbrMaterials.length + this.filteredAssetPresets.length
         },
         selectedGlobalCount(): number {
             const track2Set = new Set(TRACK2_GLOBAL_PRIORITY)
@@ -1688,6 +1935,7 @@ export default Vue.extend({
             for (const cat of this.opsCategories || []) {
                 count += cat.totalCount || 0
             }
+            count += (this.tree.pbrMaterials || []).length
             count += (this.tree.globalAssetPresets || []).length
             return count
         },
@@ -1705,8 +1953,17 @@ export default Vue.extend({
         },
     },
     watch: {
+        capsules: {
+            deep: true,
+            handler() {
+                this.manualCompiledOutput = null
+            },
+        },
         outputMode(val: "sdxl" | "flux") {
             this.autoNegativeEnabled = val === "sdxl"
+            if (this.manualCompiledOutput !== null && this.chineseDescription.trim()) {
+                this.triggerCompileNL()
+            }
         },
     },
     created() {
@@ -2124,6 +2381,8 @@ export default Vue.extend({
             }
 
             this.capsules = nextCapsules
+            this.chineseDescription = recipe.chineseDescription || ""
+            this.manualCompiledOutput = null
             if (Array.isArray(recipe.negativeCapsules)) {
                 this.negativeCapsules = JSON.parse(JSON.stringify(recipe.negativeCapsules))
             }
@@ -2180,6 +2439,70 @@ export default Vue.extend({
         clearCanvas() {
             this.capsules = []
             this.negativeCapsules = []
+            this.chineseDescription = ""
+            this.manualCompiledOutput = null
+        },
+        countSelectedInPbr(): number {
+            const ids = new Set((this.tree.pbrMaterials || []).map((m: any) => m.id))
+            return this.capsules.filter((c) => !c.disabled && ids.has(c.id)).length
+        },
+        applyAIPreset(preset: any) {
+            if (!preset) return
+            this.aiConfig.baseUrl = preset.baseUrl
+            this.aiConfig.model = preset.model
+        },
+        saveAISettings() {
+            saveAIConfig(this.aiConfig)
+            this.showAISettingsModal = false
+            this.showToast(
+                this.aiActive
+                    ? `✓ 已启用 BYOK AI 润色 (${this.aiConfig.model})`
+                    : "已保存设置（当前使用本地零配置句法引擎）"
+            )
+        },
+        async triggerComposeChinese() {
+            if (this.capsules.length === 0 || this.isComposingChinese) return
+            this.isComposingChinese = true
+            try {
+                const res = await composeChineseDescription(this.capsules, this.aiConfig)
+                this.chineseDescription = res.text || ""
+                this.nlEngineUsed = res.engine === "ai" ? "ai" : "local"
+                if (res.engine === "local-fallback" && res.error) {
+                    this.showToast(`AI 请求失败，已回退本地句法：${res.error}`, "info")
+                } else {
+                    this.showToast(
+                        res.engine === "ai" ? "✨ AI 已润色中文画面描述" : "✨ 已串连为中文画面描述"
+                    )
+                }
+            } finally {
+                this.isComposingChinese = false
+            }
+        },
+        async triggerCompileNL() {
+            if ((!this.chineseDescription.trim() && this.capsules.length === 0) || this.isCompilingNL) return
+            this.isCompilingNL = true
+            try {
+                const res = await compileNLToComfyUI(
+                    this.chineseDescription,
+                    this.capsules,
+                    this.outputMode,
+                    this.translateServer,
+                    this.aiConfig,
+                    this.selectedAnchor,
+                    this.anchorsMap
+                )
+                this.manualCompiledOutput = res.text || ""
+                this.nlEngineUsed = res.engine === "ai" ? "ai" : "local"
+                if (res.engine === "local-fallback" && res.error) {
+                    this.showToast(`AI 编译失败，已回退本地引擎：${res.error}`, "info")
+                } else {
+                    this.showToast(
+                        `⚡ 已编译为 ${this.outputMode.toUpperCase()} ComfyUI 提示词`
+                    )
+                }
+            } finally {
+                this.isCompilingNL = false
+            }
         },
         isOptionSelected(optId: string): boolean {
             return this.capsules.some((c) => c.id === optId)
@@ -2410,6 +2733,8 @@ export default Vue.extend({
         restoreHistorySnapshot(item: any) {
             if (!item) return
             this.capsules = JSON.parse(JSON.stringify(item.capsules || []))
+            this.chineseDescription = item.chineseDescription || ""
+            this.manualCompiledOutput = null
             if (Array.isArray(item.negativeCapsules)) {
                 this.negativeCapsules = JSON.parse(JSON.stringify(item.negativeCapsules))
             } else {
@@ -2793,6 +3118,7 @@ export default Vue.extend({
                 presetIds,
                 negativeCapsules: JSON.parse(JSON.stringify(this.negativeCapsules)),
                 autoNegativeEnabled: this.autoNegativeEnabled,
+                chineseDescription: this.chineseDescription || "",
             }
             this.patches.customRecipes.push(recipe)
             this.refreshTreeFromPatches()
@@ -2880,8 +3206,9 @@ export default Vue.extend({
             }
         },
         doCopyOutput() {
-            if (!this.compiledOutput) return
-            copy(this.compiledOutput)
+            const textToCopy = this.displayOutput
+            if (!textToCopy) return
+            copy(textToCopy)
             // 1. 静默词频统计 +1
             this.usageStats = recordTagUsage(this.capsules)
             // 2. 自动记录历史快照 (最多 50 条)
@@ -2893,12 +3220,13 @@ export default Vue.extend({
             this.promptHistory = pushHistorySnapshot({
                 anchorLabel,
                 anchorId: this.selectedAnchorId,
-                positivePrompt: this.compiledOutput,
+                positivePrompt: textToCopy,
                 negativePrompt: this.compiledNegative,
                 outputMode: this.outputMode,
                 capsules: this.capsules,
                 negativeCapsules: this.negativeCapsules,
                 autoNegativeEnabled: this.autoNegativeEnabled,
+                chineseDescription: this.chineseDescription || "",
             })
             this.justCopied = true
             this.showToast("✓ 已复制正向 Prompt，可直接粘贴至 ComfyUI")
@@ -3119,7 +3447,7 @@ export default Vue.extend({
     display: flex;
     flex: 1;
     min-height: 0;
-    gap: 18px;
+    gap: 15px;
     background: transparent;
     color: var(--pa-text-2);
     overflow: hidden;
@@ -3138,9 +3466,9 @@ export default Vue.extend({
         gap: 14px;
     }
 
-    /* 1. 左侧悬浮玻璃岛 (~228px) */
+    /* 1. 第 1 栏：左侧悬浮玻璃岛 (210px) */
     .nav-sidebar {
-        width: 228px;
+        width: 210px;
         flex: none;
         position: relative;
         background: var(--pa-glass-island);
@@ -3468,10 +3796,83 @@ export default Vue.extend({
         }
     }
 
-    /* 2. 中间悬浮玻璃岛主画布 */
+    /* 中间双栏组：>=1360px 时 display:contents 拆为两块独立悬浮岛；<1360px 自动合并为 Tab 切换 */
+    .mid-islands-group {
+        display: contents;
+
+        .compact-mid-tabs {
+            display: none;
+        }
+
+        @media screen and (max-width: 1359px) {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+            height: 100%;
+            gap: 10px;
+            overflow: hidden;
+
+            .compact-mid-tabs {
+                display: flex;
+                flex: none;
+                gap: 6px;
+                padding: 4px;
+                background: var(--pa-glass-island);
+                backdrop-filter: blur(22px) saturate(160%);
+                border: 1px solid var(--pa-border);
+                border-radius: 999px;
+
+                .cm-tab {
+                    flex: 1;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 6px;
+                    padding: 6px 12px;
+                    border-radius: 999px;
+                    border: none;
+                    background: transparent;
+                    color: var(--pa-text-muted);
+                    font-size: 12px;
+                    font-weight: 600;
+                    cursor: pointer;
+                    transition: all 0.2s ease;
+
+                    &.active {
+                        background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(168, 85, 247, 0.24));
+                        color: var(--pa-text-1);
+                        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+                    }
+
+                    .cm-cnt {
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10.5px;
+                        padding: 0 5px;
+                        border-radius: 999px;
+                        background: rgba(56, 189, 248, 0.22);
+                        color: var(--pa-accent-text);
+                    }
+                }
+            }
+
+            .center-canvas,
+            .global-island {
+                width: 100% !important;
+                flex: 1 !important;
+                min-height: 0 !important;
+            }
+
+            .mid-panel-hidden {
+                display: none !important;
+            }
+        }
+    }
+
+    /* 2. 第 2 栏：支点专属发散悬浮玻璃岛 */
     .center-canvas {
         flex: 1;
-        min-width: 0;
+        min-width: 320px;
         position: relative;
         display: flex;
         flex-direction: column;
@@ -3804,7 +4205,10 @@ export default Vue.extend({
                 color: #64748b;
             }
         }
+    }
 
+    .center-canvas,
+    .global-island {
         .global-tabs {
             display: flex;
             flex-wrap: wrap;
@@ -4296,9 +4700,102 @@ export default Vue.extend({
         }
     }
 
-    /* 3. 右侧独立悬浮玻璃岛输出检视台 (~350px) */
-    .right-inspector {
+    /* 3. 第 3 栏：独立全局通用补充库悬浮玻璃岛 (350px / xl 380px) */
+    .global-island {
         width: 350px;
+        flex: none;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        background: var(--pa-glass-island);
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+        border: 1px solid var(--pa-border);
+        border-radius: 22px;
+        box-shadow:
+            inset 0 1px 0 0 var(--pa-inset-highlight),
+            var(--pa-shadow-island);
+        overflow: hidden;
+
+        @media screen and (min-width: 1480px) {
+            width: 380px;
+        }
+
+        .global-island-head {
+            flex: none;
+            padding: 13px 16px 10px;
+            border-bottom: 1px solid var(--pa-border-subtle);
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+
+            .gih-title-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+
+                .track-badge.track2 {
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    padding: 2px 8px;
+                    border-radius: 999px;
+                    background: rgba(56, 189, 248, 0.16);
+                    border: 1px solid rgba(56, 189, 248, 0.35);
+                    color: #7dd3fc;
+                }
+
+                .gih-title {
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: var(--pa-text-1);
+                }
+
+                .gih-meta {
+                    margin-left: auto;
+                    font-size: 11px;
+                    color: var(--pa-text-muted);
+                    font-family: "JetBrains Mono", monospace;
+                }
+            }
+
+            .global-tabs {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+        }
+
+        .global-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+
+            .dimensions-stack {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .ops-cat-group {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .dim-card {
+                padding: 14px 16px;
+            }
+        }
+    }
+
+    /* 4. 第 4 栏：输出检视台悬浮玻璃岛 (390px / xl 410px) */
+    .right-inspector {
+        width: 390px;
         flex: none;
         position: relative;
         background: var(--pa-glass-island);
@@ -4313,12 +4810,173 @@ export default Vue.extend({
         flex-direction: column;
         height: 100%;
         overflow-y: auto;
-        padding: 16px;
-        gap: 14px;
+        padding: 14px;
+        gap: 10px;
+
+        @media screen and (min-width: 1480px) {
+            width: 410px;
+        }
 
         @media screen and (max-width: 1080px) {
             width: 100%;
             height: auto;
+        }
+
+        .inspector-capsules .glass-capsule-list {
+            max-height: 148px;
+            overflow-y: auto;
+            padding-right: 2px;
+        }
+
+        .ins-btn-ai {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: var(--pa-glass-pill);
+            border: 1px solid var(--pa-border-subtle);
+            color: var(--pa-text-3);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+
+            &:hover {
+                border-color: rgba(56, 189, 248, 0.45);
+                color: var(--pa-text-1);
+            }
+
+            &.active {
+                background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(168, 85, 247, 0.22));
+                border-color: rgba(167, 139, 250, 0.55);
+                color: #e0f2fe;
+                box-shadow: 0 0 12px rgba(139, 92, 246, 0.25);
+            }
+        }
+
+        /* 第二段：中文自然语言描述台 */
+        .inspector-nl-bridge {
+            background: var(--pa-glass-card);
+            border: 1px solid var(--pa-border-subtle);
+            border-radius: 16px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+
+            .nl-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+
+                .nl-title {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: var(--pa-text-2);
+
+                    .nl-engine-badge {
+                        font-size: 10px;
+                        font-weight: 600;
+                        padding: 1px 6px;
+                        border-radius: 999px;
+                        background: rgba(148, 163, 184, 0.16);
+                        color: var(--pa-text-muted);
+
+                        &.ai {
+                            background: rgba(168, 85, 247, 0.22);
+                            color: #e9d5ff;
+                        }
+                    }
+                }
+
+                .compose-zh-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    background: linear-gradient(135deg, rgba(168, 85, 247, 0.26), rgba(56, 189, 248, 0.22));
+                    border: 1px solid rgba(167, 139, 250, 0.5);
+                    color: #f3e8ff;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    padding: 4px 10px;
+                    border-radius: 999px;
+                    cursor: pointer;
+                    transition: all 0.2s ease;
+
+                    &:hover:not(:disabled) {
+                        background: linear-gradient(135deg, rgba(168, 85, 247, 0.4), rgba(56, 189, 248, 0.34));
+                        transform: translateY(-1px);
+                    }
+
+                    &:active:not(:disabled) {
+                        transform: scale(0.95);
+                    }
+
+                    &:disabled {
+                        opacity: 0.45;
+                        cursor: not-allowed;
+                    }
+                }
+            }
+
+            .nl-textarea {
+                width: 100%;
+                min-height: 66px;
+                max-height: 112px;
+                resize: vertical;
+                background: var(--pa-glass-input);
+                border: 1px solid var(--pa-border-subtle);
+                border-radius: 10px;
+                padding: 8px 10px;
+                font-size: 12px;
+                line-height: 1.5;
+                color: var(--pa-text-1);
+                outline: none;
+                font-family: inherit;
+
+                &:focus {
+                    border-color: rgba(167, 139, 250, 0.6);
+                }
+
+                &::placeholder {
+                    color: var(--pa-text-dim);
+                }
+            }
+        }
+
+        .compile-nl-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(56, 189, 248, 0.16);
+            border: 1px solid rgba(56, 189, 248, 0.42);
+            color: #bae6fd;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 9px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+
+            &:hover:not(:disabled) {
+                background: rgba(56, 189, 248, 0.28);
+                color: #fff;
+            }
+
+            &:active:not(:disabled) {
+                transform: scale(0.95);
+            }
+
+            &:disabled {
+                opacity: 0.45;
+                cursor: not-allowed;
+            }
         }
 
         &::-webkit-scrollbar {
@@ -4771,7 +5429,8 @@ export default Vue.extend({
             .out-bar {
                 display: flex;
                 align-items: center;
-                gap: 8px;
+                flex-wrap: wrap;
+                gap: 6px;
 
                 .mode-pills {
                     display: inline-flex;
@@ -4829,6 +5488,8 @@ export default Vue.extend({
                     display: inline-flex;
                     align-items: center;
                     gap: 5px;
+                    white-space: nowrap;
+                    flex-shrink: 0;
                     border: 1px solid rgba(56, 189, 248, 0.5);
                     background: linear-gradient(135deg, #06b6d4, #3b82f6);
                     color: #ffffff;
@@ -5491,6 +6152,7 @@ export default Vue.extend({
 .glass-nav::before,
 .nav-sidebar::before,
 .center-canvas::before,
+.global-island::before,
 .right-inspector::before {
     content: "";
     position: absolute;
@@ -5505,9 +6167,80 @@ export default Vue.extend({
 .glass-nav > *,
 .nav-sidebar > *,
 .center-canvas > *,
+.global-island > *,
 .right-inspector > * {
     position: relative;
     z-index: 1;
+}
+
+.ai-settings-modal {
+    max-width: 480px;
+
+    .ai-enable-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--pa-text-2);
+        cursor: pointer;
+    }
+
+    .ai-presets-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+
+        .ap-label {
+            font-size: 11.5px;
+            color: var(--pa-text-muted);
+        }
+
+        .ap-btn {
+            background: var(--pa-glass-pill);
+            border: 1px solid var(--pa-border-subtle);
+            color: var(--pa-text-2);
+            font-size: 11.5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            cursor: pointer;
+
+            &:hover {
+                border-color: rgba(56, 189, 248, 0.5);
+                color: var(--pa-text-1);
+            }
+        }
+    }
+
+    .key-input-wrap {
+        display: flex;
+        gap: 6px;
+
+        input {
+            flex: 1;
+        }
+
+        .key-toggle-btn {
+            background: var(--pa-glass-pill);
+            border: 1px solid var(--pa-border-subtle);
+            color: var(--pa-text-muted);
+            font-size: 11.5px;
+            padding: 0 10px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+    }
+
+    .ai-privacy-note {
+        margin: 0;
+        font-size: 11.5px;
+        color: #6ee7b7;
+        background: rgba(16, 185, 129, 0.1);
+        border: 1px solid rgba(16, 185, 129, 0.25);
+        padding: 7px 10px;
+        border-radius: 8px;
+    }
 }
 
 /* ===== 清晨磨砂玻璃主题 (Morning Frosted Glass) 全局细节适配 ===== */
@@ -5620,6 +6353,59 @@ export default Vue.extend({
                 background: rgba(16, 185, 129, 0.18);
                 border-color: rgba(5, 150, 105, 0.45);
                 color: #065f46;
+            }
+        }
+
+        .global-island .global-island-head .gih-title-row .track-badge.track2 {
+            background: rgba(14, 165, 233, 0.14);
+            border-color: rgba(14, 165, 233, 0.35);
+            color: #0369a1;
+        }
+
+        .right-inspector .inspector-head .ins-btn-ai {
+            background: rgba(255, 255, 255, 0.78);
+            border-color: rgba(15, 23, 42, 0.12);
+            color: #334155;
+            &.active {
+                background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(139, 92, 246, 0.2));
+                border-color: rgba(99, 102, 241, 0.5);
+                color: #1e1b4b;
+            }
+        }
+
+        .right-inspector .inspector-nl-bridge {
+            background: rgba(255, 255, 255, 0.56);
+            border-color: rgba(15, 23, 42, 0.1);
+            .nl-head .nl-title {
+                color: #0f172a;
+                .nl-engine-badge {
+                    background: rgba(15, 23, 42, 0.08);
+                    color: #475569;
+                    &.ai {
+                        background: rgba(139, 92, 246, 0.18);
+                        color: #5b21b6;
+                    }
+                }
+            }
+            .nl-head .compose-zh-btn {
+                background: linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(14, 165, 233, 0.18));
+                border-color: rgba(139, 92, 246, 0.45);
+                color: #4c1d95;
+            }
+            .nl-textarea {
+                background: rgba(255, 255, 255, 0.78);
+                border-color: rgba(15, 23, 42, 0.12);
+                color: #0f172a;
+            }
+        }
+
+        .right-inspector .compile-nl-btn {
+            background: rgba(14, 165, 233, 0.15);
+            border-color: rgba(14, 165, 233, 0.42);
+            color: #0369a1;
+            &:hover:not(:disabled) {
+                background: rgba(14, 165, 233, 0.25);
+                color: #0c4a6e;
             }
         }
 
