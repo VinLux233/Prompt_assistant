@@ -50,38 +50,15 @@
                     <span>管线一键配方</span>
                     <span class="rec-count">{{ tree.quickRecipes.length }}</span>
                 </div>
-                <div class="recipe-dropdown-wrap">
-                    <button
-                        type="button"
-                        class="recipe-trigger"
-                        @click="showRecipeDropdown = !showRecipeDropdown"
-                    >
-                        <span class="rec-curr">{{ currentRecipeLabel || "选择预设配方..." }}</span>
-                        <Icon :icon="showRecipeDropdown ? 'radix-icons:chevron-up' : 'radix-icons:chevron-down'" />
-                    </button>
-                    <div v-show="showRecipeDropdown" class="recipe-menu">
-                        <div
-                            v-for="rec in tree.quickRecipes"
-                            :key="rec.id"
-                            class="recipe-item"
-                            :class="{ active: selectedRecipeId === rec.id }"
-                            @click="selectRecipeItem(rec)"
-                        >
-                            <span class="rec-item-label">{{ rec.label }}</span>
-                            <button
-                                type="button"
-                                class="rec-del-btn"
-                                title="删除此配方"
-                                @click.stop="deleteRecipe(rec)"
-                            >
-                                <Icon icon="radix-icons:trash" />
-                            </button>
-                        </div>
-                        <div v-if="tree.quickRecipes.length === 0" class="recipe-empty">
-                            暂无配方，可在右侧点击【存为模板】
-                        </div>
-                    </div>
-                </div>
+                <button
+                    type="button"
+                    class="recipe-palette-trigger"
+                    @click="openRecipePalette"
+                    title="打开配方模板库 (支持搜索与一键加载)"
+                >
+                    <span class="rpt-text">{{ currentRecipeLabel || "⚡ 选择预设 / 我的模板" }}</span>
+                    <Icon icon="radix-icons:caret-sort" class="rpt-icon" />
+                </button>
             </div>
 
             <div class="tree-scroll">
@@ -1467,6 +1444,110 @@
             </div>
         </div>
 
+        <!-- 弹窗：居中毛玻璃配方模板库 (Command Palette 风格) -->
+        <div
+            v-if="showRecipeModal"
+            class="modal-backdrop recipe-palette-backdrop"
+            @click.self="showRecipeModal = false"
+        >
+            <div class="modal-card recipe-palette-card">
+                <div class="rp-search-header">
+                    <Icon icon="radix-icons:magnifying-glass" class="rp-search-icon" />
+                    <input
+                        ref="recipeSearchInput"
+                        v-model="recipeSearchQuery"
+                        type="text"
+                        class="rp-search-input"
+                        placeholder="搜索官方管线预设或我保存的模板（支持名称/关键词筛选）..."
+                    />
+                    <span class="rp-esc-hint">Esc</span>
+                    <button type="button" class="modal-close" @click="showRecipeModal = false">×</button>
+                </div>
+
+                <div class="rp-body">
+                    <!-- 分区 1：⚡ 官方精选管线预设 -->
+                    <div class="rp-section">
+                        <div class="rp-sec-head">
+                            <span class="rp-sec-title">⚡ 官方精选管线预设</span>
+                            <span class="rp-sec-count">{{ officialRecipes.length }}</span>
+                        </div>
+                        <div v-if="officialRecipes.length > 0" class="rp-grid">
+                            <div
+                                v-for="rec in officialRecipes"
+                                :key="rec.id"
+                                class="rp-card"
+                                :class="{ active: selectedRecipeId === rec.id }"
+                                @click="selectRecipeItem(rec)"
+                            >
+                                <div class="rp-card-top">
+                                    <span class="rp-card-title">{{ rec.label }}</span>
+                                    <span class="rp-model-badge" :class="getRecipeModelTag(rec).toLowerCase()">
+                                        {{ getRecipeModelTag(rec) }}
+                                    </span>
+                                </div>
+                                <div class="rp-chips">
+                                    <span
+                                        v-for="(chip, cIdx) in getRecipePreviewChips(rec)"
+                                        :key="cIdx"
+                                        class="rp-chip"
+                                    >
+                                        {{ chip }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="rp-empty">未找到匹配的官方管线预设</div>
+                    </div>
+
+                    <!-- 分区 2：★ 我保存的模板 -->
+                    <div class="rp-section">
+                        <div class="rp-sec-head">
+                            <span class="rp-sec-title">★ 我保存的模板</span>
+                            <span class="rp-sec-count">{{ customRecipesList.length }}</span>
+                        </div>
+                        <div v-if="customRecipesList.length > 0" class="rp-grid">
+                            <div
+                                v-for="rec in customRecipesList"
+                                :key="rec.id"
+                                class="rp-card custom"
+                                :class="{ active: selectedRecipeId === rec.id }"
+                                @click="selectRecipeItem(rec)"
+                            >
+                                <div class="rp-card-top">
+                                    <span class="rp-card-title">{{ rec.label }}</span>
+                                    <div class="rp-card-right">
+                                        <span class="rp-model-badge" :class="getRecipeModelTag(rec).toLowerCase()">
+                                            {{ getRecipeModelTag(rec) }}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            class="rp-del-btn"
+                                            title="删除此模板"
+                                            @click.stop="deleteRecipe(rec)"
+                                        >
+                                            <Icon icon="radix-icons:trash" />
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="rp-chips">
+                                    <span
+                                        v-for="(chip, cIdx) in getRecipePreviewChips(rec)"
+                                        :key="cIdx"
+                                        class="rp-chip"
+                                    >
+                                        {{ chip }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="rp-empty">
+                            {{ recipeSearchQuery.trim() ? "未找到匹配的自定义模板" : "暂无自定义模板，可在右侧输出检视台点击【★ 存模板】保存当前组合" }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- 弹窗 5：管理员 Supabase Auth 邮箱密码验证 -->
         <div v-if="showAdminLoginModal" class="modal-backdrop" @click.self="showAdminLoginModal = false">
             <div class="modal-card modal-card-sm">
@@ -1739,8 +1820,9 @@ export default Vue.extend({
             entryEn: "" as string,
             entryNegative: "" as string,
             batchText: "" as string,
-            // 配方下拉管理
-            showRecipeDropdown: false,
+            // 配方命令面板
+            showRecipeModal: false,
+            recipeSearchQuery: "" as string,
             // 维度内随手造词
             inlineDimKey: "" as string,
             dimInlineText: "" as string,
@@ -1902,6 +1984,16 @@ export default Vue.extend({
         negativeTokenCount(): number {
             if (!this.compiledNegative) return 0
             return this.compiledNegative.split(",").filter((s) => s.trim()).length
+        },
+        officialRecipes(): any[] {
+            const customIds = new Set((this.patches.customRecipes || []).map((r: any) => r.id))
+            const list = (this.tree.quickRecipes || []).filter((r: any) => !customIds.has(r.id))
+            return this.filterRecipesByQuery(list)
+        },
+        customRecipesList(): any[] {
+            const customIds = new Set((this.patches.customRecipes || []).map((r: any) => r.id))
+            const list = (this.tree.quickRecipes || []).filter((r: any) => customIds.has(r.id))
+            return this.filterRecipesByQuery(list)
         },
         currentRecipeLabel(): string {
             if (!this.selectedRecipeId) return ""
@@ -2136,7 +2228,8 @@ export default Vue.extend({
                 this.showAdminDrawer = false
                 this.showAdminEditModal = false
                 this.showHistoryDrawer = false
-                this.showRecipeDropdown = false
+                this.showRecipeModal = false
+                this.showAISettingsModal = false
                 this.showLibMenu = false
                 this.cancelInlineInput()
                 this.cancelNegInlineInput()
@@ -2352,10 +2445,65 @@ export default Vue.extend({
                 })
             }
         },
+        openRecipePalette() {
+            this.recipeSearchQuery = ""
+            this.showRecipeModal = true
+            this.$nextTick(() => {
+                const el = this.$refs.recipeSearchInput as HTMLInputElement | undefined
+                if (el) el.focus()
+            })
+        },
+        filterRecipesByQuery(list: any[]): any[] {
+            const q = (this.recipeSearchQuery || "").trim().toLowerCase()
+            if (!q) return list
+            return list.filter((rec: any) => {
+                if ((rec.label || "").toLowerCase().includes(q)) return true
+                const chips = this.getRecipePreviewChips(rec)
+                return chips.some((c: string) => c.toLowerCase().includes(q))
+            })
+        },
+        getRecipeModelTag(rec: any): string {
+            if (rec.outputMode === "flux") return "Flux"
+            if (rec.outputMode === "sdxl") return "SDXL"
+            const txt = `${rec.id || ""} ${rec.label || ""}`.toLowerCase()
+            if (txt.includes("flux")) return "Flux"
+            return "SDXL"
+        },
+        getRecipePreviewChips(rec: any): string[] {
+            const chips: string[] = []
+            const anc = this.anchorsMap[rec.anchorId]
+            if (anc && anc.label) chips.push(anc.label)
+            const idSet = new Set([...(rec.optionIds || []), ...(rec.presetIds || [])])
+            if (anc && anc.dimensions) {
+                for (const dim of anc.dimensions) {
+                    for (const opt of dim.options || []) {
+                        if (idSet.has(opt.id) && chips.length < 6) {
+                            chips.push(opt.label)
+                        }
+                    }
+                }
+            }
+            for (const preset of this.tree.globalAssetPresets || []) {
+                if (idSet.has(preset.id) && chips.length < 6) {
+                    chips.push(preset.label)
+                }
+            }
+            for (const mat of this.tree.pbrMaterials || []) {
+                if (idSet.has(mat.id) && chips.length < 6) {
+                    chips.push(mat.label)
+                }
+            }
+            if (rec.chineseDescription && chips.length < 6) {
+                const snippet = rec.chineseDescription.slice(0, 14) + (rec.chineseDescription.length > 14 ? "…" : "")
+                chips.push(`💬 ${snippet}`)
+            }
+            return chips
+        },
         selectRecipeItem(rec: any) {
             this.selectedRecipeId = rec.id
-            this.showRecipeDropdown = false
+            this.showRecipeModal = false
             this.applyRecipe(rec)
+            this.showToast(`⚡ 已加载配方「${rec.label}」`)
         },
         deleteRecipe(rec: any) {
             const cIdx = (this.patches.customRecipes || []).findIndex((r: any) => r.id === rec.id)
@@ -2443,6 +2591,9 @@ export default Vue.extend({
             this.capsules = nextCapsules
             this.chineseDescription = recipe.chineseDescription || ""
             this.manualCompiledOutput = null
+            if (recipe.outputMode === "sdxl" || recipe.outputMode === "flux") {
+                this.outputMode = recipe.outputMode
+            }
             if (Array.isArray(recipe.negativeCapsules)) {
                 this.negativeCapsules = JSON.parse(JSON.stringify(recipe.negativeCapsules))
             }
@@ -3199,6 +3350,7 @@ export default Vue.extend({
                 presetIds,
                 negativeCapsules: JSON.parse(JSON.stringify(this.negativeCapsules)),
                 autoNegativeEnabled: this.autoNegativeEnabled,
+                outputMode: this.outputMode,
                 chineseDescription: this.chineseDescription || "",
             }
             this.patches.customRecipes.push(recipe)
@@ -3346,6 +3498,69 @@ export default Vue.extend({
     @media screen and (max-width: 1080px) {
         height: auto;
         overflow: visible;
+    }
+
+    .recipe-palette-backdrop {
+        background: rgba(15, 23, 42, 0.32);
+    }
+
+    .recipe-palette-card {
+        background: rgba(255, 255, 255, 0.94);
+        border-color: rgba(15, 23, 42, 0.12);
+        box-shadow: 0 28px 70px rgba(15, 23, 42, 0.18);
+
+        .rp-search-header {
+            border-bottom-color: rgba(15, 23, 42, 0.08);
+            .rp-search-input {
+                background: transparent;
+                color: #0f172a;
+            }
+            .rp-esc-hint {
+                color: #64748b;
+                border-color: rgba(15, 23, 42, 0.15);
+            }
+            .modal-close:hover {
+                color: #0f172a;
+            }
+        }
+
+        .rp-section {
+            .rp-sec-head .rp-sec-title {
+                color: #0f172a;
+            }
+            .rp-sec-head .rp-sec-count {
+                background: rgba(14, 165, 233, 0.14);
+                color: #0369a1;
+            }
+            .rp-card {
+                background: rgba(248, 250, 252, 0.9);
+                border-color: rgba(15, 23, 42, 0.1);
+                &:hover {
+                    background: rgba(224, 242, 254, 0.7);
+                    border-color: rgba(14, 165, 233, 0.45);
+                }
+                .rp-card-top .rp-card-title {
+                    color: #0f172a;
+                }
+                .rp-card-top .rp-model-badge {
+                    background: rgba(14, 165, 233, 0.14);
+                    color: #0369a1;
+                    &.flux {
+                        background: rgba(139, 92, 246, 0.14);
+                        color: #5b21b6;
+                    }
+                }
+                .rp-chips .rp-chip {
+                    background: rgba(15, 23, 42, 0.05);
+                    border-color: rgba(15, 23, 42, 0.08);
+                    color: #334155;
+                }
+            }
+            .rp-empty {
+                border-color: rgba(15, 23, 42, 0.12);
+                color: #64748b;
+            }
+        }
     }
 
     .pa-toast {
@@ -3603,29 +3818,43 @@ export default Vue.extend({
                 color: #94a3b8;
             }
 
-            .recipe-dropdown-wrap {
-                position: relative;
-            }
-
-            .recipe-trigger {
+            .recipe-palette-trigger {
                 width: 100%;
+                height: auto;
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 6px;
-                background: #181C25;
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 6px;
-                padding: 6px 8px;
+                background: var(--pa-glass-pill);
+                border: 1px solid var(--pa-border-subtle);
+                border-radius: 999px;
+                padding: 7px 12px;
                 font-size: 12px;
-                color: #e2e8f0;
+                font-weight: 500;
+                color: var(--pa-text-2);
                 cursor: pointer;
                 text-align: left;
+                transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 
-                .rec-curr {
+                .rpt-text {
                     overflow: hidden;
                     text-overflow: ellipsis;
                     white-space: nowrap;
+                }
+
+                .rpt-icon {
+                    flex: none;
+                    color: var(--pa-text-muted);
+                }
+
+                &:hover {
+                    background: var(--pa-glass-pill-hover);
+                    border-color: rgba(56, 189, 248, 0.48);
+                    color: var(--pa-text-1);
+                }
+
+                &:active {
+                    transform: scale(0.97);
                 }
             }
 
@@ -5898,6 +6127,235 @@ export default Vue.extend({
         }
     }
 
+    .recipe-palette-backdrop {
+        z-index: 9999;
+        background: rgba(3, 6, 14, 0.68);
+        backdrop-filter: blur(10px);
+    }
+
+    .recipe-palette-card {
+        max-width: 760px;
+        max-height: 82vh;
+        display: flex;
+        flex-direction: column;
+        background: rgba(15, 20, 32, 0.92);
+        backdrop-filter: blur(32px) saturate(180%);
+        -webkit-backdrop-filter: blur(32px) saturate(180%);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 20px;
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.18),
+            0 28px 70px rgba(0, 0, 0, 0.72);
+
+        .rp-search-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+            .rp-search-icon {
+                color: #38bdf8;
+                font-size: 16px;
+                flex: none;
+            }
+
+            .rp-search-input {
+                flex: 1;
+                min-width: 0;
+                background: transparent;
+                border: none;
+                outline: none;
+                font-size: 13.5px;
+                color: #f8fafc;
+
+                &::placeholder {
+                    color: #64748b;
+                }
+            }
+
+            .rp-esc-hint {
+                font-family: "JetBrains Mono", monospace;
+                font-size: 10.5px;
+                color: #64748b;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 5px;
+                padding: 1px 6px;
+            }
+
+            .modal-close {
+                background: transparent;
+                border: none;
+                color: #94a3b8;
+                font-size: 20px;
+                line-height: 1;
+                cursor: pointer;
+                padding: 0 4px;
+                &:hover {
+                    color: #fff;
+                }
+            }
+        }
+
+        .rp-body {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 16px 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .rp-section {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+
+            .rp-sec-head {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+
+                .rp-sec-title {
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: #e2e8f0;
+                }
+
+                .rp-sec-count {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 10.5px;
+                    color: #7dd3fc;
+                    background: rgba(56, 189, 248, 0.14);
+                    padding: 1px 7px;
+                    border-radius: 999px;
+                }
+            }
+
+            .rp-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+
+                @media screen and (max-width: 640px) {
+                    grid-template-columns: 1fr;
+                }
+            }
+
+            .rp-card {
+                background: rgba(255, 255, 255, 0.045);
+                border: 1px solid rgba(255, 255, 255, 0.09);
+                border-radius: 14px;
+                padding: 12px 14px;
+                cursor: pointer;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+                &:hover {
+                    transform: translateY(-2px);
+                    background: rgba(56, 189, 248, 0.1);
+                    border-color: rgba(56, 189, 248, 0.45);
+                    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+                }
+
+                &:active {
+                    transform: scale(0.98);
+                }
+
+                &.active {
+                    background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.18));
+                    border-color: rgba(167, 139, 250, 0.65);
+                }
+
+                .rp-card-top {
+                    display: flex;
+                    align-items: flex-start;
+                    justify-content: space-between;
+                    gap: 8px;
+
+                    .rp-card-title {
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: #f8fafc;
+                        line-height: 1.35;
+                    }
+
+                    .rp-card-right {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
+                        flex: none;
+                    }
+
+                    .rp-model-badge {
+                        flex: none;
+                        font-family: "JetBrains Mono", monospace;
+                        font-size: 10px;
+                        font-weight: 700;
+                        padding: 2px 7px;
+                        border-radius: 999px;
+                        background: rgba(56, 189, 248, 0.16);
+                        color: #7dd3fc;
+                        border: 1px solid rgba(56, 189, 248, 0.35);
+
+                        &.flux {
+                            background: rgba(168, 85, 247, 0.18);
+                            color: #e9d5ff;
+                            border-color: rgba(168, 85, 247, 0.42);
+                        }
+                    }
+
+                    .rp-del-btn {
+                        width: 22px;
+                        height: 22px;
+                        padding: 0;
+                        border-radius: 6px;
+                        border: 1px solid rgba(244, 63, 94, 0.25);
+                        background: rgba(244, 63, 94, 0.12);
+                        color: #fda4af;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        cursor: pointer;
+
+                        &:hover {
+                            background: #ef4444;
+                            border-color: #ef4444;
+                            color: #fff;
+                        }
+                    }
+                }
+
+                .rp-chips {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 5px;
+
+                    .rp-chip {
+                        font-size: 11px;
+                        color: #cbd5e1;
+                        background: rgba(255, 255, 255, 0.06);
+                        border: 1px solid rgba(255, 255, 255, 0.08);
+                        border-radius: 999px;
+                        padding: 2px 8px;
+                    }
+                }
+            }
+
+            .rp-empty {
+                font-size: 12px;
+                color: #64748b;
+                padding: 12px;
+                border: 1px dashed rgba(255, 255, 255, 0.1);
+                border-radius: 12px;
+                text-align: center;
+            }
+        }
+    }
+
     /* Linear Dark 弹窗 */
     .modal-backdrop {
         position: fixed;
@@ -7023,6 +7481,69 @@ export default Vue.extend({
             background: rgba(241, 245, 249, 0.9);
             border-color: rgba(15, 23, 42, 0.15);
             color: #0f172a;
+        }
+    }
+
+    .recipe-palette-backdrop {
+        background: rgba(15, 23, 42, 0.32);
+    }
+
+    .recipe-palette-card {
+        background: rgba(255, 255, 255, 0.94);
+        border-color: rgba(15, 23, 42, 0.12);
+        box-shadow: 0 28px 70px rgba(15, 23, 42, 0.18);
+
+        .rp-search-header {
+            border-bottom-color: rgba(15, 23, 42, 0.08);
+            .rp-search-input {
+                background: transparent;
+                color: #0f172a;
+            }
+            .rp-esc-hint {
+                color: #64748b;
+                border-color: rgba(15, 23, 42, 0.15);
+            }
+            .modal-close:hover {
+                color: #0f172a;
+            }
+        }
+
+        .rp-section {
+            .rp-sec-head .rp-sec-title {
+                color: #0f172a;
+            }
+            .rp-sec-head .rp-sec-count {
+                background: rgba(14, 165, 233, 0.14);
+                color: #0369a1;
+            }
+            .rp-card {
+                background: rgba(248, 250, 252, 0.9);
+                border-color: rgba(15, 23, 42, 0.1);
+                &:hover {
+                    background: rgba(224, 242, 254, 0.7);
+                    border-color: rgba(14, 165, 233, 0.45);
+                }
+                .rp-card-top .rp-card-title {
+                    color: #0f172a;
+                }
+                .rp-card-top .rp-model-badge {
+                    background: rgba(14, 165, 233, 0.14);
+                    color: #0369a1;
+                    &.flux {
+                        background: rgba(139, 92, 246, 0.14);
+                        color: #5b21b6;
+                    }
+                }
+                .rp-chips .rp-chip {
+                    background: rgba(15, 23, 42, 0.05);
+                    border-color: rgba(15, 23, 42, 0.08);
+                    color: #334155;
+                }
+            }
+            .rp-empty {
+                border-color: rgba(15, 23, 42, 0.12);
+                color: #64748b;
+            }
         }
     }
 
