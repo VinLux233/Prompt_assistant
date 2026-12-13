@@ -107,12 +107,13 @@
                         />
                         <span class="dom-name">{{ domain.domain_name }}</span>
                     </button>
-                    <div v-show="isDomainExpanded(domain.domain_id)" class="anchor-children">
+                    <div v-if="isDomainExpanded(domain.domain_id)" class="anchor-children">
                         <button
-                            v-for="anchor in domain.anchors"
+                            v-for="(anchor, aIdx) in domain.anchors"
                             :key="anchor.id"
                             type="button"
                             class="anchor-btn"
+                            :style="{ '--stagger-index': aIdx }"
                             :class="{
                                 active: selectedAnchorId === anchor.id,
                                 'in-queue': isAnchorInQueue(anchor.id),
@@ -247,14 +248,23 @@
                         <span class="track-meta">
                             {{ searchQuery ? `匹配 ${track1MatchedCount} 项` : `${selectedAnchor.dimensions.length} 个专属维度` }}
                         </span>
+                        <button
+                            type="button"
+                            class="collapse-canvas-btn"
+                            @click="collapseCanvas"
+                            title="收起画布，返回 8 大资产域快捷启动矩阵"
+                        >
+                            <Icon icon="radix-icons:double-arrow-up" />
+                            <span>收起画布</span>
+                        </button>
                     </div>
 
                     <div class="dimensions-stack bento-grid">
                         <div
-                            v-for="dim in visibleDimensions"
-                            :key="dim.dim_id"
-                            class="dim-card"
-                            :style="{ '--dim-color': getColor(dim.dim_id) }"
+                            v-for="(dim, dimIdx) in visibleDimensions"
+                            :key="`${selectedAnchorId}_${dim.dim_id}`"
+                            class="dim-card bento-wave-card"
+                            :style="{ '--dim-color': getColor(dim.dim_id), '--stagger-index': dimIdx }"
                         >
                             <div class="dim-card-head">
                                 <span class="dim-dot"></span>
@@ -271,9 +281,10 @@
                             </div>
                             <div class="tag-pills-flow">
                                 <div
-                                    v-for="opt in getTrack1DisplayOptions(dim)"
+                                    v-for="(opt, optIdx) in getTrack1DisplayOptions(dim)"
                                     :key="opt.id"
                                     class="tag-pill-wrap"
+                                    :style="{ '--pill-index': optIdx }"
                                     :class="{ 'is-custom': opt._isCustom }"
                                 >
                                     <button
@@ -436,6 +447,56 @@
                     <button type="button" class="empty-reset-btn" @click="searchQuery = ''">清空搜索条件</button>
                 </div>
             </div>
+
+            <!-- 初始全收起沉浸态：8 大资产域快捷启动玻璃卡片矩阵 -->
+            <div v-else class="canvas-scroll landing-scroll">
+                <div class="quick-launch-landing">
+                    <div class="ql-header">
+                        <span class="ql-eyebrow">ZERO-CLUTTER WORKSPACE</span>
+                        <h2 class="ql-title">选择资产大类，开启级联创作</h2>
+                        <p class="ql-sub">点击下方任意资产管线展开支点，或直接在左侧树形目录点选主体；支持多主体同框叠加。</p>
+                    </div>
+
+                    <div class="ql-grid">
+                        <button
+                            v-for="(dom, dIdx) in tree.domains"
+                            :key="dom.domain_id"
+                            type="button"
+                            class="ql-card"
+                            :class="{ active: landingDomainId === dom.domain_id }"
+                            :style="{ '--stagger-index': dIdx }"
+                            @click="selectLandingDomain(dom)"
+                        >
+                            <div class="ql-card-top">
+                                <span class="ql-index">{{ String(dIdx + 1).padStart(2, "0") }}</span>
+                                <span class="ql-count">{{ (dom.anchors || []).length }} 支点</span>
+                            </div>
+                            <div class="ql-card-name">{{ dom.domain_name }}</div>
+                        </button>
+                    </div>
+
+                    <!-- 选中大类后展开的支点快捷浮现区 -->
+                    <div v-if="activeLandingDomain" class="ql-anchors-panel">
+                        <div class="ql-ap-head">
+                            <span class="ql-ap-title">{{ activeLandingDomain.domain_name }} · 选择具体支点</span>
+                            <button type="button" class="ql-ap-close" @click="landingDomainId = ''">收起</button>
+                        </div>
+                        <div class="ql-ap-pills">
+                            <button
+                                v-for="(anc, aIdx) in activeLandingDomain.anchors"
+                                :key="anc.id"
+                                type="button"
+                                class="ql-anchor-pill"
+                                :style="{ '--pill-index': aIdx }"
+                                @click="selectAnchor(anc, activeLandingDomain)"
+                            >
+                                <span>{{ anc.label }}</span>
+                                <span class="ql-ap-arrow">→</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <!-- 3. 第 3 栏（独立全局通用补充库）：常驻复用 OPS 词典 + PBR 材质 + 资产出图规范 -->
@@ -529,11 +590,12 @@
                                         🎲
                                     </button>
                                 </div>
-                                <div v-show="isOpsSubExpanded(sub.id) || !!searchQuery.trim()" class="tag-pills-flow">
+                                <div v-if="isOpsSubExpanded(sub.id) || !!searchQuery.trim()" class="tag-pills-flow">
                                     <div
-                                        v-for="opt in getOpsDisplayOptions(sub)"
+                                        v-for="(opt, optIdx) in getOpsDisplayOptions(sub)"
                                         :key="opt.id"
                                         class="tag-pill-wrap"
+                                        :style="{ '--pill-index': optIdx }"
                                         :class="{ 'is-custom': opt._isCustom }"
                                     >
                                         <button
@@ -1617,12 +1679,12 @@ export default Vue.extend({
         const opsCategories = loadAuthenticOpsDict(patches)
         const initialExpanded: Record<string, boolean> = {}
         for (const d of treeData.domains || []) {
-            initialExpanded[d.domain_id] = true
+            initialExpanded[d.domain_id] = false
         }
         const initialOpsSubs: Record<string, boolean> = {}
         for (const cat of opsCategories) {
             for (const sub of cat.subGroups || []) {
-                initialOpsSubs[sub.id] = true
+                initialOpsSubs[sub.id] = false
             }
         }
         return {
@@ -1631,6 +1693,7 @@ export default Vue.extend({
             opsCategories,
             expandedDomains: initialExpanded,
             expandedOpsSubs: initialOpsSubs,
+            landingDomainId: "" as string,
             selectedDomainId: "" as string,
             selectedAnchorId: "" as string,
             selectedRecipeId: "" as string,
@@ -1743,6 +1806,10 @@ export default Vue.extend({
     computed: {
         selectedDomain(): any {
             return (this.tree.domains || []).find((d: any) => d.domain_id === this.selectedDomainId) || null
+        },
+        activeLandingDomain(): any {
+            if (!this.landingDomainId) return null
+            return (this.tree.domains || []).find((d: any) => d.domain_id === this.landingDomainId) || null
         },
         selectedDomainName(): string {
             return this.selectedDomain ? this.selectedDomain.domain_name : ""
@@ -1969,14 +2036,7 @@ export default Vue.extend({
     created() {
         const isFirstVisit = !localStorage.getItem(ONBOARDING_KEY) && this.promptHistory.length === 0
         if (isFirstVisit) {
-            this.initColdStartSample()
             this.showOnboarding = true
-        } else {
-            const firstDomain = this.tree.domains && this.tree.domains[0]
-            const firstAnchor = firstDomain && firstDomain.anchors && firstDomain.anchors[0]
-            if (firstDomain && firstAnchor) {
-                this.selectAnchor(firstAnchor, firstDomain)
-            }
         }
     },
     mounted() {
@@ -2436,11 +2496,32 @@ export default Vue.extend({
                 this.isInlineAdding = false
             }
         },
+        selectLandingDomain(dom: any) {
+            if (!dom) return
+            const isSame = this.landingDomainId === dom.domain_id
+            this.landingDomainId = isSame ? "" : dom.domain_id
+            if (!isSame) {
+                this.$set(this.expandedDomains, dom.domain_id, true)
+            }
+        },
+        collapseCanvas() {
+            this.selectedAnchorId = ""
+            this.landingDomainId = ""
+        },
         clearCanvas() {
             this.capsules = []
             this.negativeCapsules = []
             this.chineseDescription = ""
             this.manualCompiledOutput = null
+            this.selectedAnchorId = ""
+            this.selectedDomainId = ""
+            this.landingDomainId = ""
+            for (const k of Object.keys(this.expandedDomains)) {
+                this.$set(this.expandedDomains, k, false)
+            }
+            for (const k of Object.keys(this.expandedOpsSubs)) {
+                this.$set(this.expandedOpsSubs, k, false)
+            }
         },
         countSelectedInPbr(): number {
             const ids = new Set((this.tree.pbrMaterials || []).map((m: any) => m.id))
@@ -3255,14 +3336,16 @@ export default Vue.extend({
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    height: calc(100vh - 98px);
-    gap: 14px;
+    height: 100%;
+    overflow: hidden;
+    gap: 12px;
     background: transparent;
     color: #e2e8f0;
     position: relative;
 
     @media screen and (max-width: 1080px) {
         height: auto;
+        overflow: visible;
     }
 
     .pa-toast {
@@ -3687,7 +3770,13 @@ export default Vue.extend({
             font-weight: 500;
             text-align: left;
             cursor: pointer;
-            transition: all 0.14s ease;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, color 0.14s ease;
+            animation: anchorFanSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation-delay: calc(var(--stagger-index, 0) * 35ms);
+
+            &:active {
+                transform: scale(0.98);
+            }
 
             .anc-icon {
                 font-size: 10px;
@@ -4114,6 +4203,8 @@ export default Vue.extend({
 
         .canvas-scroll {
             flex: 1;
+            width: 100%;
+            min-height: 0;
             overflow-y: auto;
             padding: 16px 20px 32px;
 
@@ -4549,6 +4640,8 @@ export default Vue.extend({
             .tag-pill-wrap {
                 position: relative;
                 display: inline-flex;
+                animation: pillRipplePop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+                animation-delay: min(calc(var(--pill-index, 0) * 18ms), 260ms);
 
                 .pill-crud {
                     position: absolute;
@@ -6171,6 +6264,304 @@ export default Vue.extend({
 .right-inspector > * {
     position: relative;
     z-index: 1;
+}
+
+/* ===== macOS 三层错峰级联铺开动效 (Staggered Spring Cascade) ===== */
+@keyframes anchorFanSlide {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes bentoCardWave {
+    from {
+        opacity: 0;
+        transform: scale(0.95) translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes pillRipplePop {
+    from {
+        opacity: 0;
+        transform: scale(0.88);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.CascadeAssistant4 {
+    .bento-wave-card {
+        animation: bentoCardWave 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation-delay: calc(var(--stagger-index, 0) * 55ms);
+    }
+
+    .collapse-canvas-btn {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--pa-glass-pill);
+        border: 1px solid var(--pa-border-subtle);
+        color: var(--pa-text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+        &:hover {
+            background: var(--pa-glass-pill-hover);
+            border-color: var(--pa-border-strong);
+            color: var(--pa-text-1);
+            transform: translateY(-1px);
+        }
+
+        &:active {
+            transform: scale(0.96);
+        }
+    }
+
+    .ops-sub-head {
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+        &:hover {
+            transform: translateY(-1px);
+        }
+        &:active {
+            transform: scale(0.98);
+        }
+    }
+
+    /* 初始全收起沉浸态：8 大资产域快捷启动玻璃卡片矩阵 */
+    .landing-scroll {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .quick-launch-landing {
+        width: 100%;
+        max-width: 760px;
+        margin: auto;
+        padding: 12px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+
+        .ql-header {
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+
+            .ql-eyebrow {
+                font-family: "JetBrains Mono", monospace;
+                font-size: 10px;
+                letter-spacing: 1.6px;
+                color: var(--pa-accent-text);
+                background: rgba(56, 189, 248, 0.12);
+                border: 1px solid rgba(56, 189, 248, 0.28);
+                padding: 2px 10px;
+                border-radius: 999px;
+            }
+
+            .ql-title {
+                margin: 2px 0 0;
+                font-size: 20px;
+                font-weight: 700;
+                color: var(--pa-text-1);
+                letter-spacing: -0.3px;
+            }
+
+            .ql-sub {
+                margin: 0;
+                font-size: 12.5px;
+                color: var(--pa-text-muted);
+            }
+        }
+
+        .ql-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+
+            @media screen and (min-width: 1480px) {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+
+            @media screen and (max-width: 640px) {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .ql-card {
+            width: 100%;
+            height: auto;
+            min-height: 92px;
+            background: var(--pa-glass-card);
+            backdrop-filter: blur(18px) saturate(160%);
+            -webkit-backdrop-filter: blur(18px) saturate(160%);
+            border: 1px solid var(--pa-border-subtle);
+            border-radius: 16px;
+            padding: 14px 16px;
+            text-align: left;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            justify-content: space-between;
+            gap: 10px;
+            box-shadow: inset 0 1px 0 0 var(--pa-inset-highlight), var(--pa-shadow-card);
+            transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+            animation: bentoCardWave 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation-delay: calc(var(--stagger-index, 0) * 40ms);
+
+            .ql-card-top {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+
+                .ql-index {
+                    font-family: "JetBrains Mono", monospace;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: var(--pa-accent-text);
+                }
+
+                .ql-count {
+                    font-size: 10.5px;
+                    color: var(--pa-text-dim);
+                    background: var(--pa-glass-pill);
+                    padding: 1px 7px;
+                    border-radius: 999px;
+                }
+            }
+
+            .ql-card-name {
+                font-size: 13.5px;
+                font-weight: 600;
+                color: var(--pa-text-1);
+                line-height: 1.35;
+                overflow-wrap: anywhere;
+            }
+
+            &:hover {
+                transform: translateY(-2px);
+                border-color: rgba(56, 189, 248, 0.45);
+                background: var(--pa-glass-pill-hover);
+                box-shadow:
+                    inset 0 1px 0 0 var(--pa-inset-highlight),
+                    0 10px 26px rgba(56, 189, 248, 0.14);
+            }
+
+            &:active {
+                transform: scale(0.98);
+            }
+
+            &.active {
+                border-color: rgba(167, 139, 250, 0.65);
+                background: var(--pa-pill-sel-bg);
+                box-shadow: var(--pa-pill-sel-glow);
+            }
+        }
+
+        .ql-anchors-panel {
+            background: var(--pa-glass-card);
+            backdrop-filter: blur(20px) saturate(170%);
+            border: 1px solid rgba(167, 139, 250, 0.35);
+            border-radius: 18px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            animation: bentoCardWave 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+            .ql-ap-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+
+                .ql-ap-title {
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: var(--pa-text-1);
+                }
+
+                .ql-ap-close {
+                    border: 1px solid var(--pa-border-subtle);
+                    background: var(--pa-glass-pill);
+                    color: var(--pa-text-muted);
+                    font-size: 11px;
+                    padding: 3px 10px;
+                    border-radius: 999px;
+                    cursor: pointer;
+
+                    &:hover {
+                        color: var(--pa-text-1);
+                    }
+                }
+            }
+
+            .ql-ap-pills {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+
+            .ql-anchor-pill {
+                height: auto;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                background: var(--pa-glass-pill);
+                border: 1px solid var(--pa-border-subtle);
+                border-radius: 999px;
+                padding: 7px 14px;
+                color: var(--pa-text-2);
+                font-size: 12.5px;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+                animation: pillRipplePop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+                animation-delay: min(calc(var(--pill-index, 0) * 18ms), 260ms);
+
+                .ql-ap-arrow {
+                    font-size: 11px;
+                    opacity: 0.6;
+                    transition: transform 0.2s ease;
+                }
+
+                &:hover {
+                    transform: translateY(-2px);
+                    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(168, 85, 247, 0.2));
+                    border-color: rgba(56, 189, 248, 0.55);
+                    color: var(--pa-text-1);
+
+                    .ql-ap-arrow {
+                        transform: translateX(2px);
+                        opacity: 1;
+                    }
+                }
+
+                &:active {
+                    transform: scale(0.96);
+                }
+            }
+        }
+    }
 }
 
 .ai-settings-modal {

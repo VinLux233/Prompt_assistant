@@ -56,6 +56,13 @@
     </div>
 </template>
 <style lang="scss">
+html,
+body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
 /* 全局细滚动条 */
 ::-webkit-scrollbar {
     width: 6px;
@@ -79,10 +86,21 @@
 }
 
 .IndexPage {
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
     position: relative;
-    overflow-x: hidden;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
     transition: background 0.35s ease, color 0.25s ease;
+
+    @media screen and (max-width: 1080px) {
+        height: auto;
+        min-height: 100dvh;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
 
     /* ===== 暗夜磨砂玻璃主题 (Dark Frosted Glass) ===== */
     &.theme-dark {
@@ -254,11 +272,19 @@
         max-width: 1880px;
         margin: 0 auto;
         padding: 14px 16px;
-        min-height: 100vh;
+        flex: 1;
+        min-height: 0;
+        height: 100%;
+        overflow: hidden;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
         gap: 14px;
+
+        @media screen and (max-width: 1080px) {
+            height: auto;
+            overflow: visible;
+        }
 
         @media screen and (max-width: 768px) {
             padding: 10px 12px;
