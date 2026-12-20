@@ -35,6 +35,25 @@
                 </a>
                 <span class="nav-subtitle">ComfyUI 级联提示词资产库</span>
 
+                <div class="mode-switch" role="tablist" aria-label="工作模式切换">
+                    <button
+                        type="button"
+                        class="mode-btn"
+                        :class="{ active: activeMode === 'assistant' }"
+                        @click="activeMode = 'assistant'"
+                    >
+                        提示词助手
+                    </button>
+                    <button
+                        type="button"
+                        class="mode-btn"
+                        :class="{ active: activeMode === 'director' }"
+                        @click="activeMode = 'director'"
+                    >
+                        🎬 导演工作台
+                    </button>
+                </div>
+
                 <div class="nav-right">
                     <button
                         type="button"
@@ -51,7 +70,8 @@
                     </button>
                 </div>
             </nav>
-            <CascadeAssistant ref="cascade" />
+            <CascadeAssistant v-show="activeMode === 'assistant'" ref="cascade" />
+            <DirectorWorkspace v-if="activeMode === 'director'" />
         </div>
     </div>
 </template>
@@ -345,6 +365,41 @@ body {
             }
         }
 
+        .mode-switch {
+            margin-left: 14px;
+            display: inline-flex;
+            align-items: center;
+            padding: 3px;
+            border-radius: 999px;
+            background: var(--pa-glass-pill);
+            border: 1px solid var(--pa-border-subtle);
+            gap: 2px;
+
+            .mode-btn {
+                height: auto;
+                padding: 4px 12px;
+                border-radius: 999px;
+                background: transparent;
+                border: 1px solid transparent;
+                color: var(--pa-text-muted);
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.2s ease;
+
+                &.active {
+                    background: var(--pa-pill-sel-bg);
+                    border-color: var(--pa-pill-sel-border);
+                    color: var(--pa-pill-sel-text);
+                    box-shadow: var(--pa-pill-sel-glow);
+                }
+
+                &:hover:not(.active) {
+                    color: var(--pa-text-1);
+                }
+            }
+        }
+
         .nav-right {
             margin-left: auto;
             display: flex;
@@ -425,25 +480,34 @@ body {
 <script lang="ts">
 import Vue from "vue"
 import vCascadeAssistant from "../../components/CascadeAssistant/CascadeAssistant.vue"
+import DirectorWorkspace from "../../director/DirectorWorkspace.vue"
 
 export default Vue.extend({
     data() {
         const savedTheme = localStorage.getItem("pa_theme") === "light" ? "light" : "dark"
         return {
             theme: savedTheme as "dark" | "light",
+            activeMode: "assistant" as "assistant" | "director",
             brandClickCount: 0,
             brandClickTimer: null as any,
         }
     },
     mounted() {
         document.documentElement.setAttribute("data-theme", this.theme)
+        window.addEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
         if (this.$route?.query?.admin === "1" || window.location.search.includes("admin=1")) {
             setTimeout(() => {
                 window.dispatchEvent(new CustomEvent("open-admin-login"))
             }, 100)
         }
     },
+    beforeDestroy() {
+        window.removeEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
+    },
     methods: {
+        onOpenDirectorWithPrompt() {
+            this.activeMode = "director"
+        },
         toggleTheme() {
             this.theme = this.theme === "dark" ? "light" : "dark"
             localStorage.setItem("pa_theme", this.theme)
@@ -466,6 +530,7 @@ export default Vue.extend({
     },
     components: {
         CascadeAssistant: vCascadeAssistant,
+        DirectorWorkspace,
     },
 })
 </script>

@@ -1,0 +1,852 @@
+import axios from "axios";
+
+import {
+  DIRECTOR_AGENT_PROMPTS,
+  extractJsonPayload,
+  normalizeClipsFromAgent,
+} from "./agentParser";
+import { lintManifest } from "./linter";
+import {
+  ASSET_TYPES,
+  GENRE_PRESETS,
+  REF2VA_MAX_REFS,
+  SCHEMA_VERSION,
+  type AccelPreset,
+  type AssetType,
+  type GenrePreset,
+  type HardwareTier,
+  type ManifestAsset,
+  type ManifestClip,
+  type ProjectManifest,
+} from "./schema";
+
+export interface DirectorScene {
+  scene_id: string;
+  title: string;
+  script: string;
+  locked: boolean;
+  needs_update: boolean;
+}
+
+export interface DirectorClip extends ManifestClip {
+  scene_id: string;
+  needs_update: boolean;
+}
+
+export type DirectorAgentRole =
+  | "screenwriter"
+  | "asset_coordinator"
+  | "storyboard_director"
+  | "qa_reviewer";
+
+export interface DirectorAgentLog {
+  role: DirectorAgentRole;
+  scene_id: string | null;
+  engine: "mock" | "byok";
+  summary: string;
+  timestamp: string;
+}
+
+export interface DirectorAIConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface CoCreationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  engine?: "mock" | "byok";
+  timestamp: string;
+}
+
+export interface SceneUndoSnapshot {
+  role: DirectorAgentRole;
+  scene_id: string;
+  scene_title: string;
+  scene_script: string;
+  scene_needs_update: boolean;
+  scene_clips: DirectorClip[];
+}
+
+export interface DirectorAgentError {
+  role: DirectorAgentRole | "co_creation";
+  scene_id: string | null;
+  message: string;
+}
+
+export interface CoCreationSyncPayload {
+  title?: string;
+  genre_preset?: GenrePreset;
+  creative_brief?: string;
+  scenes?: Array<{
+    scene_id?: string;
+    title?: string;
+    script: string;
+  }>;
+}
+
+export interface CoCreationSyncResult {
+  updatedSceneIds: string[];
+  addedSceneIds: string[];
+  skippedLockedSceneIds: string[];
+}
+
+export interface DirectorWorkspaceState {
+  project_id: string;
+  title: string;
+  genre_preset: GenrePreset;
+  hardware_tier: HardwareTier;
+  creative_brief: string;
+  scenes: DirectorScene[];
+  assets: ManifestAsset[];
+  clips: DirectorClip[];
+  agent_logs: DirectorAgentLog[];
+  coCreationMessages: CoCreationMessage[];
+  lastAgentUndo: SceneUndoSnapshot | null;
+  lastAgentError: DirectorAgentError | null;
+}
+
+export const GENRE_LABELS: Record<GenrePreset, string> = {
+  film: "电影大片 (film)",
+  tv_series: "剧集叙事 (tv_series)",
+  commercial_tvc: "品牌 TVC (commercial_tvc)",
+  commercial_ecom: "电商带货 (commercial_ecom)",
+  short_drama: "竖屏短剧 (short_drama)",
+};
+
+export const HARDWARE_LABELS: Record<HardwareTier, string> = {
+  flagship_24g: "旗舰 24G (最多 9 图)",
+  balanced_16g: "均衡 16G (最多 9 图)",
+  entry_8g: "入门 8G (最多 3 图，禁 cache_only)",
+};
+
+const TIER_DEFAULT_RESOLUTION: Record<
+  HardwareTier,
+  { width: number; height: number; frames: number }
+> = {
+  flagship_24g: { width: 1152, height: 640, frames: 124 },
+  balanced_16g: { width: 960, height: 544, frames: 107 },
+  entry_8g: { width: 832, height: 480, frames: 73 },
+};
+
+function nowTime(): string {
+  return new Date().toISOString().slice(11, 19);
+}
+
+export function createDemoWorkspaceState(): DirectorWorkspaceState {
+  return {
+    project_id: "tea_tvc_demo",
+    title: "青瓷茶罐 TVC 单镜最小闭环",
+    genre_preset: "commercial_tvc",
+    hardware_tier: "flagship_24g",
+    creative_brief: "极简东方禅意茶室，清晨微光与轻柔茶雾，突出青瓷茶罐质感与沉稳旁白。",
+    scenes: [
+      {
+        scene_id: "SC01",
+        title: "场次 1：深色石台茶罐特写",
+        script: "清晨柔光勾勒青瓷茶罐釉面，镜头缓慢推近，一缕细腻热茶蒸汽缓缓升起。",
+        locked: true,
+        needs_update: false,
+      },
+      {
+        scene_id: "SC02",
+        title: "场次 2：阳光茶室全景与旁白",
+        script: "阳光穿透障子门洒入极简茶室，青瓷茶罐静置原木茶席中央，镜头缓缓横摇并响起旁白。",
+        locked: true,
+        needs_update: false,
+      },
+    ],
+    assets: [
+      {
+        asset_id: "prod_tea_can",
+        name: "青瓷茶罐",
+        type: "prop",
+        tier: "hero",
+        status: "pending",
+        prompt: "Minimalist celadon tea canister on dark slate table, soft studio rim light",
+        output_rel_path: "01_assets/prod_tea_can.png",
+        candidate_prefix: "01_assets/_candidates/prod_tea_can",
+      },
+      {
+        asset_id: "scene_tea_room",
+        name: "极简茶室",
+        type: "scene",
+        tier: "hero",
+        status: "approved",
+        prompt: "Quiet modern tea room, morning sunlight through shoji screen",
+        output_rel_path: "01_assets/scene_tea_room.png",
+        candidate_prefix: "01_assets/_candidates/scene_tea_room",
+      },
+      {
+        asset_id: "voice_narrator",
+        name: "旁白音色",
+        type: "voice",
+        tier: "hero",
+        status: "approved",
+        prompt: "Calm warm Mandarin narrator voiceover",
+        output_rel_path: "01_assets/voice_narrator.wav",
+      },
+    ],
+    clips: [
+      {
+        scene_id: "SC01",
+        needs_update: false,
+        clip_id: "SH010_C01",
+        track: "FL2VA",
+        chain_from_prev: false,
+        width: 1152,
+        height: 640,
+        frames: 124,
+        accel_preset: "pdd_8step",
+        sampler: "euler",
+        steps: 8,
+        residual_forecast: false,
+        ref_asset_ids: [],
+        voice_ref_asset_id: null,
+        first_frame_rel_path: "01_assets/prod_tea_can.png",
+        last_frame_rel_path: null,
+        previz_rel_path: "03_previz/SH010_C01.mp4",
+        final_rel_path: "04_final_shots/SH010_C01.mp4",
+        prompt: "Slow dolly-in toward the celadon tea canister, subtle steam drifting upward",
+      },
+      {
+        scene_id: "SC02",
+        needs_update: false,
+        clip_id: "SH020_C01",
+        track: "Ref2VA",
+        chain_from_prev: false,
+        width: 1152,
+        height: 640,
+        frames: 124,
+        accel_preset: "accel_balanced",
+        sampler: "euler",
+        steps: 20,
+        residual_forecast: false,
+        ref_asset_ids: ["prod_tea_can", "scene_tea_room"],
+        voice_ref_asset_id: "voice_narrator",
+        first_frame_rel_path: null,
+        last_frame_rel_path: null,
+        previz_rel_path: "03_previz/SH020_C01.mp4",
+        final_rel_path: "04_final_shots/SH020_C01.mp4",
+        prompt: "Tea canister placed inside the sunlit tea room, gentle camera pan",
+      },
+    ],
+    agent_logs: [],
+    coCreationMessages: [],
+    lastAgentUndo: null,
+    lastAgentError: null,
+  };
+}
+
+export function updateSceneScript(
+  state: DirectorWorkspaceState,
+  sceneId: string,
+  newScript: string,
+): void {
+  const scene = state.scenes.find((s) => s.scene_id === sceneId);
+  if (!scene) return;
+  if (scene.script === newScript) return;
+
+  scene.script = newScript;
+  if (scene.locked) {
+    scene.needs_update = true;
+    for (const clip of state.clips) {
+      if (clip.scene_id === sceneId) {
+        clip.needs_update = true;
+      }
+    }
+  }
+}
+
+export function toggleSceneLock(state: DirectorWorkspaceState, sceneId: string): void {
+  const scene = state.scenes.find((s) => s.scene_id === sceneId);
+  if (!scene) return;
+  scene.locked = !scene.locked;
+}
+
+export function addScene(state: DirectorWorkspaceState): DirectorScene {
+  const nextNum = state.scenes.length + 1;
+  const sceneId = `SC${String(nextNum).padStart(2, "0")}`;
+  const scene: DirectorScene = {
+    scene_id: sceneId,
+    title: `场次 ${nextNum}：新场次`,
+    script: "请填写本场剧本动作、主体与光影描述。",
+    locked: false,
+    needs_update: false,
+  };
+  state.scenes.push(scene);
+  return scene;
+}
+
+export function applyHardwareTier(state: DirectorWorkspaceState, tier: HardwareTier): void {
+  state.hardware_tier = tier;
+  const maxRefs = REF2VA_MAX_REFS[tier];
+  for (const clip of state.clips) {
+    if (tier === "entry_8g" && clip.accel_preset === "accel_cache_only") {
+      clip.accel_preset = "pdd_8step";
+      clip.sampler = "euler";
+      clip.steps = 8;
+      clip.residual_forecast = false;
+    }
+    if (clip.track === "Ref2VA" && clip.ref_asset_ids && clip.ref_asset_ids.length > maxRefs) {
+      clip.ref_asset_ids = clip.ref_asset_ids.slice(0, maxRefs);
+    }
+  }
+}
+
+function isBYOKReady(cfg: DirectorAIConfig | null | undefined): cfg is DirectorAIConfig {
+  if (!cfg || !cfg.enabled) return false;
+  const url = (cfg.baseUrl || "").trim();
+  const model = (cfg.model || "").trim();
+  const key = (cfg.apiKey || "").trim();
+  if (!url || !model) return false;
+  const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
+  return isLocal || key.length > 0;
+}
+
+async function callBYOKMessages(
+  cfg: DirectorAIConfig,
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+): Promise<string> {
+  const endpoint = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (cfg.apiKey.trim()) {
+    headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+  }
+  const resp = await axios.post(
+    endpoint,
+    {
+      model: cfg.model,
+      temperature: 0.4,
+      messages,
+    },
+    { headers, timeout: 25000 },
+  );
+  const content = resp?.data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("模型返回为空");
+  }
+  return content.trim();
+}
+
+function pushLog(
+  state: DirectorWorkspaceState,
+  role: DirectorAgentRole,
+  sceneId: string | null,
+  engine: "mock" | "byok",
+  summary: string,
+): void {
+  state.agent_logs.unshift({
+    role,
+    scene_id: sceneId,
+    engine,
+    summary,
+    timestamp: nowTime(),
+  });
+}
+
+function captureSceneSnapshot(
+  state: DirectorWorkspaceState,
+  role: DirectorAgentRole,
+  scene: DirectorScene,
+): void {
+  state.lastAgentUndo = {
+    role,
+    scene_id: scene.scene_id,
+    scene_title: scene.title,
+    scene_script: scene.script,
+    scene_needs_update: scene.needs_update,
+    scene_clips: state.clips
+      .filter((c) => c.scene_id === scene.scene_id)
+      .map((c) => ({ ...c, ref_asset_ids: [...(c.ref_asset_ids ?? [])] })),
+  };
+}
+
+export function undoLastAgentRewrite(state: DirectorWorkspaceState): boolean {
+  const snap = state.lastAgentUndo;
+  if (!snap) return false;
+
+  const scene = state.scenes.find((s) => s.scene_id === snap.scene_id);
+  if (scene) {
+    scene.title = snap.scene_title;
+    scene.script = snap.scene_script;
+    scene.needs_update = snap.scene_needs_update;
+  }
+
+  const otherClips = state.clips.filter((c) => c.scene_id !== snap.scene_id);
+  state.clips = [...otherClips, ...snap.scene_clips];
+  state.lastAgentUndo = null;
+  return true;
+}
+
+export function clearCoCreationMessages(state: DirectorWorkspaceState): void {
+  state.coCreationMessages = [];
+  state.lastAgentError = null;
+}
+
+export async function sendCoCreationMessage(
+  state: DirectorWorkspaceState,
+  userText: string,
+  aiConfig: DirectorAIConfig | null = null,
+): Promise<CoCreationMessage> {
+  const cleaned = userText.trim();
+  if (!cleaned) {
+    throw new Error("请输入共创想法");
+  }
+  state.lastAgentError = null;
+
+  state.coCreationMessages.push({
+    id: `msg_${Date.now()}_u`,
+    role: "user",
+    content: cleaned,
+    timestamp: nowTime(),
+  });
+
+  let reply = `收到你的方向：「${cleaned}」。建议按 ${state.genre_preset} 节奏拆为 2~3 场单镜：首场用特写建立核心主体质感，次场用中景展现空间光影与情绪旁白。点击「同步共创结论至大纲」即可安全更新未锁定场次。`;
+  let engine: "mock" | "byok" = "mock";
+
+  if (isBYOKReady(aiConfig)) {
+    try {
+      const history = state.coCreationMessages.slice(-8).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      reply = await callBYOKMessages(aiConfig, [
+        { role: "system", content: DIRECTOR_AGENT_PROMPTS.co_creation },
+        ...history,
+      ]);
+      engine = "byok";
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      state.lastAgentError = {
+        role: "co_creation",
+        scene_id: null,
+        message: `BYOK 共创请求失败（已降级离线建议）：${errMsg}`,
+      };
+    }
+  }
+
+  const assistantMsg: CoCreationMessage = {
+    id: `msg_${Date.now()}_a`,
+    role: "assistant",
+    content: reply,
+    engine,
+    timestamp: nowTime(),
+  };
+  state.coCreationMessages.push(assistantMsg);
+  return assistantMsg;
+}
+
+export function syncCoCreationToSpecAndScenes(
+  state: DirectorWorkspaceState,
+  payload: CoCreationSyncPayload,
+): CoCreationSyncResult {
+  if (payload.title && payload.title.trim()) {
+    state.title = payload.title.trim();
+  }
+  if (
+    payload.genre_preset &&
+    (GENRE_PRESETS as readonly string[]).includes(payload.genre_preset)
+  ) {
+    state.genre_preset = payload.genre_preset;
+  }
+  if (payload.creative_brief && payload.creative_brief.trim()) {
+    state.creative_brief = payload.creative_brief.trim();
+  }
+
+  const updatedSceneIds: string[] = [];
+  const addedSceneIds: string[] = [];
+  const skippedLockedSceneIds: string[] = [];
+
+  for (const incoming of payload.scenes ?? []) {
+    const script = (incoming.script || "").trim();
+    if (!script) continue;
+
+    const targetId =
+      incoming.scene_id?.trim() || `SC${String(state.scenes.length + 1).padStart(2, "0")}`;
+    const existing = state.scenes.find((s) => s.scene_id === targetId);
+
+    if (existing) {
+      // Strictly protect locked scenes from silent overwrite
+      if (existing.locked) {
+        skippedLockedSceneIds.push(existing.scene_id);
+        continue;
+      }
+      if (incoming.title?.trim()) {
+        existing.title = incoming.title.trim();
+      }
+      existing.script = script;
+      updatedSceneIds.push(existing.scene_id);
+    } else {
+      state.scenes.push({
+        scene_id: targetId,
+        title: incoming.title?.trim() || `场次 ${state.scenes.length + 1}`,
+        script,
+        locked: false,
+        needs_update: false,
+      });
+      addedSceneIds.push(targetId);
+    }
+  }
+
+  return { updatedSceneIds, addedSceneIds, skippedLockedSceneIds };
+}
+
+export async function generateOutlineFromCoCreation(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+): Promise<CoCreationSyncResult> {
+  state.lastAgentError = null;
+  const recentChat = state.coCreationMessages
+    .map((m) => `${m.role === "user" ? "用户" : "导演"}：${m.content}`)
+    .join("\n");
+
+  const fallbackPayload: CoCreationSyncPayload = {
+    creative_brief:
+      state.coCreationMessages.filter((m) => m.role === "user").slice(-1)[0]?.content ||
+      state.creative_brief,
+    scenes: [
+      {
+        scene_id: `SC${String(state.scenes.length + 1).padStart(2, "0")}`,
+        title: `场次 ${state.scenes.length + 1}：共创新增场次`,
+        script: `基于共创方向（${state.creative_brief.slice(0, 40)}），中景缓缓推进展现核心主体与光影层次。`,
+      },
+    ],
+  };
+
+  if (isBYOKReady(aiConfig)) {
+    try {
+      const raw = await callBYOKMessages(aiConfig, [
+        { role: "system", content: DIRECTOR_AGENT_PROMPTS.co_creation_outline },
+        {
+          role: "user",
+          content: `当前项目：${state.title}\n当前简报：${state.creative_brief}\n共创对话：\n${recentChat || "(无)"}`,
+        },
+      ]);
+      const parsed = extractJsonPayload<CoCreationSyncPayload>(raw);
+      if (parsed.ok && parsed.data && typeof parsed.data === "object") {
+        return syncCoCreationToSpecAndScenes(state, parsed.data);
+      }
+      state.lastAgentError = {
+        role: "co_creation",
+        scene_id: null,
+        message: `大纲 JSON 解析失败，已回退离线生成：${parsed.ok ? "" : parsed.error}`,
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      state.lastAgentError = {
+        role: "co_creation",
+        scene_id: null,
+        message: `BYOK 大纲生成失败，已回退离线生成：${errMsg}`,
+      };
+    }
+  }
+
+  return syncCoCreationToSpecAndScenes(state, fallbackPayload);
+}
+
+export async function runAgentForScene(
+  state: DirectorWorkspaceState,
+  role: DirectorAgentRole,
+  sceneId: string,
+  aiConfig: DirectorAIConfig | null = null,
+): Promise<DirectorAgentLog> {
+  const scene = state.scenes.find((s) => s.scene_id === sceneId);
+  if (!scene && role !== "qa_reviewer") {
+    throw new Error(`Scene ${sceneId} not found`);
+  }
+
+  state.lastAgentError = null;
+  let engine: "mock" | "byok" = "mock";
+
+  if (role === "screenwriter" && scene) {
+    captureSceneSnapshot(state, role, scene);
+    let refined = `${scene.script.replace(/（已润色.*）$/, "")}（已润色：强化 ${state.genre_preset} 节奏与光影细节）`;
+    if (isBYOKReady(aiConfig)) {
+      try {
+        const raw = await callBYOKMessages(aiConfig, [
+          { role: "system", content: DIRECTOR_AGENT_PROMPTS.screenwriter },
+          {
+            role: "user",
+            content: `体裁：${state.genre_preset}\n创意简报：${state.creative_brief}\n当前场次(${scene.scene_id})：${scene.script}`,
+          },
+        ]);
+        const parsed = extractJsonPayload<{ title?: string; script?: string }>(raw);
+        if (parsed.ok && parsed.data?.script?.trim()) {
+          refined = parsed.data.script.trim();
+          if (parsed.data.title?.trim()) {
+            scene.title = parsed.data.title.trim();
+          }
+          engine = "byok";
+        } else {
+          state.lastAgentError = {
+            role,
+            scene_id: scene.scene_id,
+            message: `编剧输出解析失败，已使用本地润色：${parsed.ok ? "缺少 script 字段" : parsed.error}`,
+          };
+        }
+      } catch (err) {
+        state.lastAgentError = {
+          role,
+          scene_id: scene.scene_id,
+          message: `BYOK 编剧请求失败，已回退离线演示：${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+    updateSceneScript(state, scene.scene_id, refined);
+    pushLog(state, role, scene.scene_id, engine, `已润色 ${scene.scene_id} 剧本`);
+    return state.agent_logs[0];
+  }
+
+  if (role === "asset_coordinator" && scene) {
+    let transientId = `prop_${scene.scene_id.toLowerCase()}_detail`;
+    let assetName = `${scene.scene_id} 场景道具`;
+    let assetType: AssetType = "prop";
+    let assetTier: "hero" | "transient" = "transient";
+    let assetPrompt = `Cinematic detail prop for ${scene.scene_id}, matching ${state.genre_preset} style`;
+
+    if (isBYOKReady(aiConfig)) {
+      try {
+        const raw = await callBYOKMessages(aiConfig, [
+          { role: "system", content: DIRECTOR_AGENT_PROMPTS.asset_coordinator },
+          { role: "user", content: `场次(${scene.scene_id})剧本：${scene.script}` },
+        ]);
+        const parsed = extractJsonPayload<{
+          asset_id?: string;
+          name?: string;
+          type?: string;
+          tier?: string;
+          prompt?: string;
+        }>(raw);
+        if (parsed.ok && parsed.data?.prompt?.trim()) {
+          if (parsed.data.asset_id?.trim()) {
+            transientId = parsed.data.asset_id.trim().replace(/[^A-Za-z0-9_-]+/g, "_");
+          }
+          if (parsed.data.name?.trim()) assetName = parsed.data.name.trim();
+          if (
+            parsed.data.type &&
+            (ASSET_TYPES as readonly string[]).includes(parsed.data.type) &&
+            parsed.data.type !== "voice"
+          ) {
+            assetType = parsed.data.type as AssetType;
+          }
+          if (parsed.data.tier === "hero" || parsed.data.tier === "transient") {
+            assetTier = parsed.data.tier;
+          }
+          assetPrompt = parsed.data.prompt.trim();
+          engine = "byok";
+        } else {
+          state.lastAgentError = {
+            role,
+            scene_id: scene.scene_id,
+            message: `资产统筹 JSON 解析失败，已使用离线兜底：${parsed.ok ? "缺少 prompt" : parsed.error}`,
+          };
+        }
+      } catch (err) {
+        state.lastAgentError = {
+          role,
+          scene_id: scene.scene_id,
+          message: `BYOK 资产统筹失败，已回退离线演示：${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+
+    const exists = state.assets.some((a) => a.asset_id === transientId);
+    if (!exists) {
+      state.assets.push({
+        asset_id: transientId,
+        name: assetName,
+        type: assetType,
+        tier: assetTier,
+        status: "pending",
+        prompt: assetPrompt,
+        output_rel_path: `01_assets/${transientId}.png`,
+        candidate_prefix: `01_assets/_candidates/${transientId}`,
+      });
+      pushLog(state, role, scene.scene_id, engine, `为 ${scene.scene_id} 补充资产 ${transientId}`);
+    } else {
+      pushLog(state, role, scene.scene_id, engine, `${scene.scene_id} 关联资产已完备`);
+    }
+    return state.agent_logs[0];
+  }
+
+  if (role === "storyboard_director" && scene) {
+    captureSceneSnapshot(state, role, scene);
+    const preset = TIER_DEFAULT_RESOLUTION[state.hardware_tier];
+    const visualAssets = state.assets.filter((a) => a.type !== "voice");
+    const validVisualIds = new Set(visualAssets.map((a) => a.asset_id));
+    const voiceAsset = state.assets.find((a) => a.type === "voice");
+    const existingSceneClips = state.clips.filter((c) => c.scene_id === scene.scene_id);
+
+    let aiCompiledClips: ManifestClip[] | null = null;
+    let normWarnings: string[] = [];
+
+    if (isBYOKReady(aiConfig)) {
+      try {
+        const raw = await callBYOKMessages(aiConfig, [
+          { role: "system", content: DIRECTOR_AGENT_PROMPTS.storyboard_director },
+          {
+            role: "user",
+            content: `硬件档位：${state.hardware_tier}\n可用视觉资产 ID：${[...validVisualIds].join(", ") || "无"}\n场次(${scene.scene_id})剧本：${scene.script}`,
+          },
+        ]);
+        const parsed = extractJsonPayload<{ clips?: unknown[] }>(raw);
+        if (parsed.ok && Array.isArray(parsed.data?.clips) && parsed.data.clips.length > 0) {
+          const normalized = normalizeClipsFromAgent(
+            parsed.data.clips,
+            state.hardware_tier,
+            validVisualIds,
+          );
+          if (normalized.clips.length > 0) {
+            aiCompiledClips = normalized.clips;
+            normWarnings = normalized.warnings;
+            engine = "byok";
+          }
+        } else {
+          state.lastAgentError = {
+            role,
+            scene_id: scene.scene_id,
+            message: `分镜 JSON 解析失败，已回退离线编译：${parsed.ok ? "缺少 clips 数组" : parsed.error}`,
+          };
+        }
+      } catch (err) {
+        state.lastAgentError = {
+          role,
+          scene_id: scene.scene_id,
+          message: `BYOK 分镜编译失败，已回退离线演示：${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+
+    if (aiCompiledClips) {
+      const otherClips = state.clips.filter((c) => c.scene_id !== scene.scene_id);
+      const mapped: DirectorClip[] = aiCompiledClips.map((c) => ({
+        ...c,
+        scene_id: scene.scene_id,
+        needs_update: false,
+      }));
+      state.clips = [...otherClips, ...mapped];
+    } else if (existingSceneClips.length > 0) {
+      const fallbackPrompt = `Single-shot cinematic visual for ${scene.scene_id}: ${scene.script}`;
+      for (const clip of existingSceneClips) {
+        clip.prompt = fallbackPrompt;
+        clip.chain_from_prev = false;
+        clip.needs_update = false;
+      }
+    } else {
+      const idx = state.clips.length + 1;
+      const clipId = `SH${String(idx * 10).padStart(3, "0")}_C01`;
+      const maxRefs = REF2VA_MAX_REFS[state.hardware_tier];
+      const refIds = visualAssets.slice(0, Math.min(2, maxRefs)).map((a) => a.asset_id);
+      const useRef2VA = refIds.length > 0;
+      const accel: AccelPreset = useRef2VA ? "accel_balanced" : "pdd_8step";
+
+      state.clips.push({
+        scene_id: scene.scene_id,
+        needs_update: false,
+        clip_id: clipId,
+        track: useRef2VA ? "Ref2VA" : "FL2VA",
+        chain_from_prev: false,
+        width: preset.width,
+        height: preset.height,
+        frames: preset.frames,
+        accel_preset: accel,
+        sampler: "euler",
+        steps: accel === "pdd_8step" ? 8 : 20,
+        residual_forecast: false,
+        ref_asset_ids: useRef2VA ? refIds : [],
+        voice_ref_asset_id: useRef2VA && voiceAsset ? voiceAsset.asset_id : null,
+        first_frame_rel_path: !useRef2VA && visualAssets[0] ? visualAssets[0].output_rel_path : null,
+        last_frame_rel_path: null,
+        previz_rel_path: `03_previz/${clipId}.mp4`,
+        final_rel_path: `04_final_shots/${clipId}.mp4`,
+        prompt: `Single-shot cinematic visual for ${scene.scene_id}: ${scene.script}`,
+      });
+    }
+
+    scene.needs_update = false;
+    const warnSuffix = normWarnings.length > 0 ? `（自动吸附修正 ${normWarnings.length} 项）` : "";
+    pushLog(state, role, scene.scene_id, engine, `已重编 ${scene.scene_id} 单镜分镜并清除脏标记${warnSuffix}`);
+    return state.agent_logs[0];
+  }
+
+  // qa_reviewer
+  const manifest = toProjectManifest(state);
+  const result = lintManifest(manifest);
+  let summary = result.valid
+    ? `质检通过：0 错误，${result.warnings.length} 条黄色预警`
+    : `质检发现 ${result.errors.length} 个错误，${result.warnings.length} 条预警`;
+
+  if (isBYOKReady(aiConfig)) {
+    try {
+      const raw = await callBYOKMessages(aiConfig, [
+        { role: "system", content: DIRECTOR_AGENT_PROMPTS.qa_reviewer },
+        {
+          role: "user",
+          content: `项目：${manifest.project_id} (${manifest.genre_preset} / ${manifest.hardware_tier})\n资产数：${manifest.assets.length}，镜头数：${manifest.clips.length}\nLinter 错误：${result.errors.map((e) => e.message).join("; ") || "无"}\nLinter 预警：${result.warnings.map((w) => w.message).join("; ") || "无"}`,
+        },
+      ]);
+      const parsed = extractJsonPayload<{ summary?: string }>(raw);
+      if (parsed.ok && parsed.data?.summary?.trim()) {
+        summary = `${summary} · AI 建议：${parsed.data.summary.trim()}`;
+        engine = "byok";
+      }
+    } catch (err) {
+      state.lastAgentError = {
+        role: "qa_reviewer",
+        scene_id: sceneId || null,
+        message: `BYOK 质检请求失败，已输出本地 Linter 结论：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  pushLog(state, "qa_reviewer", sceneId || null, engine, summary);
+  return state.agent_logs[0];
+}
+
+export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifest {
+  return {
+    schema_version: SCHEMA_VERSION,
+    project_id: state.project_id,
+    title: state.title,
+    genre_preset: state.genre_preset,
+    hardware_tier: state.hardware_tier,
+    assets: state.assets.map((asset) => {
+      const clean: ManifestAsset = {
+        asset_id: asset.asset_id,
+        name: asset.name,
+        type: asset.type,
+        tier: asset.tier,
+        status: asset.status,
+        prompt: asset.prompt,
+        output_rel_path: asset.output_rel_path,
+      };
+      if (asset.candidate_prefix) {
+        clean.candidate_prefix = asset.candidate_prefix;
+      }
+      return clean;
+    }),
+    clips: state.clips.map((clip) => ({
+      clip_id: clip.clip_id,
+      track: clip.track,
+      chain_from_prev: false,
+      width: clip.width,
+      height: clip.height,
+      frames: clip.frames,
+      accel_preset: clip.accel_preset,
+      sampler: clip.sampler,
+      steps: clip.steps,
+      residual_forecast: Boolean(clip.residual_forecast),
+      ref_asset_ids: clip.track === "FL2VA" ? [] : [...(clip.ref_asset_ids ?? [])],
+      voice_ref_asset_id: clip.voice_ref_asset_id ?? null,
+      first_frame_rel_path: clip.first_frame_rel_path ?? null,
+      last_frame_rel_path: clip.last_frame_rel_path ?? null,
+      previz_rel_path: clip.previz_rel_path,
+      final_rel_path: clip.final_rel_path,
+      prompt: clip.prompt,
+    })),
+  };
+}

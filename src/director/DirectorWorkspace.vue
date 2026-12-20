@@ -1,0 +1,2045 @@
+<template>
+  <div class="DirectorWorkspace">
+    <!-- 顶部合一工具栏（1 行紧凑玻璃条） -->
+    <header class="dw-topbar glass-island">
+      <div class="topbar-left">
+        <span class="dw-badge">🎬 v1.1</span>
+        <select
+          class="draft-select"
+          :value="state.project_id"
+          aria-label="切换本地项目草稿"
+          @change="onSelectProject"
+        >
+          <option v-for="p in projects" :key="p.project_id" :value="p.project_id">
+            {{ p.title }} ({{ p.project_id }}) · {{ formatSavedTime(p.updatedAt) }}
+          </option>
+        </select>
+        <span v-if="autoSaveLabel" class="autosave-hint">{{ autoSaveLabel }}</span>
+        <div class="topbar-divider" />
+        <button type="button" class="dw-btn small" @click="onCreateBlankProject">+ 新建</button>
+        <button type="button" class="dw-btn small accent" @click="triggerImportFile">导入 JSON</button>
+        <input
+          ref="importInput"
+          type="file"
+          accept=".json,application/json"
+          style="display: none"
+          @change="onImportFileSelected"
+        />
+        <button type="button" class="dw-btn small" @click="onDuplicateProject">复制</button>
+        <button type="button" class="dw-btn small danger" @click="onDeleteProject">删除</button>
+      </div>
+
+      <div class="topbar-right">
+        <span
+          class="dw-engine-pill"
+          :class="{ active: byokEnabled }"
+          :title="byokEnabled ? `已连接 BYOK 模型：${aiConfig.model}` : '未配置 API Key，自动使用离线演示模式'"
+        >
+          {{ byokEnabled ? `BYOK · ${aiConfig.model}` : "离线演示" }}
+        </span>
+        <button
+          v-if="state.lastAgentUndo"
+          type="button"
+          class="dw-btn small warn"
+          @click="onUndoAgent"
+        >
+          ↩ 撤销 ({{ state.lastAgentUndo.scene_id }})
+        </button>
+        <span
+          class="status-pill"
+          :class="lintResult.valid ? (lintResult.warnings.length > 0 ? 'warn' : 'ok') : 'danger'"
+        >
+          {{
+            lintResult.valid
+              ? lintResult.warnings.length > 0
+                ? `✓ 0错 · ⚠ ${lintResult.warnings.length}预警`
+                : "✓ 0错"
+              : `✗ ${lintResult.errors.length}错`
+          }}
+        </span>
+        <button
+          type="button"
+          class="dw-btn small primary"
+          :disabled="!lintResult.valid"
+          @click="downloadZip"
+        >
+          导出 ZIP
+        </button>
+      </div>
+    </header>
+
+    <!-- 轻量化浮条区（无内容时不占高度） -->
+    <div v-if="pendingImportConflict" class="dw-float-banner warn glass-island">
+      <span>
+        ⚠ 草稿箱已存在同名项目 <strong>{{ pendingImportConflict.existingProjectId }}</strong>，请选择处理方式：
+      </span>
+      <div class="inline-actions">
+        <button type="button" class="dw-btn small warn" @click="resolveImportConflict('overwrite')">
+          覆盖原项目
+        </button>
+        <button type="button" class="dw-btn small accent" @click="resolveImportConflict('copy')">
+          保存为副本 ({{ pendingImportConflict.suggestedCopyId }})
+        </button>
+        <button type="button" class="dw-btn small" @click="pendingImportConflict = null">取消</button>
+      </div>
+    </div>
+
+    <div v-if="importErrors.length > 0" class="dw-float-banner danger glass-island">
+      <span>⚠ 导入失败（当前草稿未被覆盖）：{{ importErrors.join("；") }}</span>
+      <button type="button" class="dw-btn small" @click="importErrors = []">关闭</button>
+    </div>
+
+    <div v-if="pendingBridge" class="dw-float-banner info glass-island">
+      <div class="bridge-info">
+        <span class="mono-tag">来自{{ pendingBridge.source }}</span>
+        <span class="bridge-preview" :title="pendingBridge.prompt">{{ pendingBridge.prompt }}</span>
+      </div>
+      <div class="inline-actions">
+        <select v-model="bridgeTargetKey" class="mini-select" aria-label="选择要填入的目标">
+          <optgroup label="资产 (Assets)">
+            <option
+              v-for="asset in state.assets"
+              :key="`asset:${asset.asset_id}`"
+              :value="`asset:${asset.asset_id}`"
+            >
+              资产 · {{ asset.name || asset.asset_id }} ({{ asset.asset_id }})
+            </option>
+          </optgroup>
+          <optgroup label="镜头 (Clips)">
+            <option
+              v-for="clip in state.clips"
+              :key="`clip:${clip.clip_id}`"
+              :value="`clip:${clip.clip_id}`"
+            >
+              镜头 · {{ clip.clip_id }} ({{ clip.track }})
+            </option>
+          </optgroup>
+        </select>
+        <button
+          type="button"
+          class="dw-btn small primary"
+          :disabled="!bridgeTargetKey"
+          @click="applyBridgePrompt"
+        >
+          填入所选目标
+        </button>
+        <button type="button" class="dw-btn small" @click="dismissBridgePrompt">忽略</button>
+      </div>
+    </div>
+
+    <div v-if="state.lastAgentError" class="dw-float-banner danger glass-island">
+      <span>⚠ {{ state.lastAgentError.message }}</span>
+      <div class="inline-actions">
+        <button type="button" class="dw-btn small accent" @click="retryLastAgent">重试</button>
+        <button type="button" class="dw-btn small" @click="state.lastAgentError = null">关闭</button>
+      </div>
+    </div>
+
+    <!-- 主工作区：一屏三栏 IDE Grid -->
+    <div class="dw-ide-grid">
+      <!-- 【左栏】① 创意共创与 Living Spec -->
+      <aside class="ide-col ide-left glass-island">
+        <!-- 顶部可折叠 Living Spec 设定卡 -->
+        <div class="spec-panel" :class="{ collapsed: specCollapsed }">
+          <div class="panel-head">
+            <span class="sec-num">①</span>
+            <h3>项目设定 (Living Spec)</h3>
+            <button
+              type="button"
+              class="dw-btn small ml-auto"
+              @click="specCollapsed = !specCollapsed"
+            >
+              {{ specCollapsed ? "展开设定" : "折叠设定" }}
+            </button>
+          </div>
+          <div v-if="!specCollapsed" class="spec-body">
+            <div class="spec-grid-2">
+              <label class="field">
+                <span>项目 ID</span>
+                <input v-model="state.project_id" type="text" placeholder="tea_tvc_demo" />
+              </label>
+              <label class="field">
+                <span>项目标题</span>
+                <input v-model="state.title" type="text" placeholder="青瓷茶罐 TVC" />
+              </label>
+              <label class="field">
+                <span>体裁 Preset</span>
+                <select v-model="state.genre_preset">
+                  <option v-for="g in genrePresets" :key="g" :value="g">
+                    {{ genreLabels[g] }}
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                <span>硬件档位</span>
+                <select :value="state.hardware_tier" @change="onHardwareTierChange">
+                  <option v-for="h in hardwareTiers" :key="h" :value="h">
+                    {{ hardwareLabels[h] }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>创意简报（Creative Brief）</span>
+              <textarea
+                v-model="state.creative_brief"
+                rows="2"
+                placeholder="输入核心视觉风格、节奏与产品卖点..."
+              />
+            </label>
+          </div>
+          <div v-else class="spec-summary-line">
+            <span class="mono-tag">{{ state.project_id }}</span>
+            <span>{{ state.genre_preset }} · {{ state.hardware_tier }}</span>
+          </div>
+        </div>
+
+        <!-- 下方 Flex 撑满的多轮创意共创对话框 -->
+        <div class="co-chat-panel">
+          <div class="co-chat-head">
+            <span class="mono-tag">多轮创意共创</span>
+            <span v-if="syncFeedback" class="co-feedback">{{ syncFeedback }}</span>
+            <button
+              v-if="state.coCreationMessages.length > 0"
+              type="button"
+              class="dw-btn small ml-auto"
+              :disabled="coCreationBusy"
+              @click="onClearChat"
+            >
+              清空
+            </button>
+          </div>
+
+          <div class="co-messages-scroll">
+            <div v-if="state.coCreationMessages.length === 0" class="co-empty">
+              输入你的短片构思、产品卖点或镜头节奏，与 AI 导演多轮共创后，点击下方「一键生成/更新大纲」自动同步场次（已锁定场次绝对安全，不会被覆盖）。
+            </div>
+            <div
+              v-for="msg in state.coCreationMessages"
+              :key="msg.id"
+              class="co-msg"
+              :class="msg.role"
+            >
+              <div class="co-msg-meta">
+                <strong>{{ msg.role === "user" ? "我" : "AI 导演" }}</strong>
+                <span
+                  v-if="msg.engine"
+                  class="status-pill"
+                  :class="msg.engine === 'byok' ? 'ok' : 'muted'"
+                >
+                  {{ msg.engine === "byok" ? "BYOK" : "离线" }}
+                </span>
+                <span class="mono-tag">{{ msg.timestamp }}</span>
+              </div>
+              <p class="co-msg-text">{{ msg.content }}</p>
+            </div>
+          </div>
+
+          <div class="co-chat-footer">
+            <input
+              v-model="coCreationInput"
+              type="text"
+              class="co-input"
+              placeholder="输入创意方向、风格或节奏要求，回车发送..."
+              :disabled="coCreationBusy"
+              @keyup.enter="onSendCoCreation"
+            />
+            <div class="co-footer-btns">
+              <button
+                type="button"
+                class="dw-btn small primary"
+                :disabled="coCreationBusy || !coCreationInput.trim()"
+                @click="onSendCoCreation"
+              >
+                {{ coCreationBusy ? "思考中..." : "发送" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small accent"
+                :disabled="coCreationBusy"
+                @click="onGenerateOutline"
+              >
+                {{ coCreationBusy ? "生成中..." : "一键生成/更新大纲" }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 【中栏】核心主编区（3 分段 Tab 一键切换，零长滚屏） -->
+      <main class="ide-col ide-center glass-island">
+        <div class="center-header">
+          <div class="center-tabs" role="tablist" aria-label="核心主编区切换">
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeCenterTab === 'scenes' }"
+              @click="activeCenterTab = 'scenes'"
+            >
+              <span>剧本 ({{ state.scenes.length }})</span>
+              <span v-if="dirtySceneCount > 0" class="dirty-dot" title="有待更新场次" />
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeCenterTab === 'assets' }"
+              @click="activeCenterTab = 'assets'"
+            >
+              <span>资产 ({{ state.assets.length }})</span>
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeCenterTab === 'clips' }"
+              @click="activeCenterTab = 'clips'"
+            >
+              <span>分镜 ({{ state.clips.length }})</span>
+              <span v-if="dirtyClipCount > 0" class="dirty-dot" title="有待重编镜头" />
+            </button>
+          </div>
+
+          <!-- 当前 Tab 专属动作条 -->
+          <div v-if="activeCenterTab === 'scenes'" class="inline-actions">
+            <button type="button" class="dw-btn small" @click="onAddScene">+ 新增场次</button>
+          </div>
+          <div v-else-if="activeCenterTab === 'assets'" class="inline-actions">
+            <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
+            <select v-model="activeSceneId" class="mini-select" aria-label="按场触发资产提取">
+              <option v-for="s in state.scenes" :key="s.scene_id" :value="s.scene_id">
+                {{ s.scene_id }}
+              </option>
+            </select>
+            <button
+              type="button"
+              class="dw-btn small accent"
+              :disabled="Boolean(busyAgentKey)"
+              @click="triggerAgent('asset_coordinator', activeSceneId)"
+            >
+              {{ busyAgentKey === `asset_coordinator:${activeSceneId}` ? "提取中..." : "资产统筹 Agent" }}
+            </button>
+          </div>
+          <div v-else class="inline-actions">
+            <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
+            <select v-model="activeSceneId" class="mini-select" aria-label="按场编译分镜">
+              <option v-for="s in state.scenes" :key="s.scene_id" :value="s.scene_id">
+                {{ s.scene_id }}
+              </option>
+            </select>
+            <button
+              type="button"
+              class="dw-btn small accent"
+              :disabled="Boolean(busyAgentKey)"
+              @click="triggerAgent('storyboard_director', activeSceneId)"
+            >
+              {{ busyAgentKey === `storyboard_director:${activeSceneId}` ? "编译中..." : "分镜导演 Agent" }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 中栏独立垂直滚动区 -->
+        <div class="center-scroll">
+          <!-- Tab 1: 剧本场次 -->
+          <div v-if="activeCenterTab === 'scenes'" class="scene-list">
+            <div class="tab-tip">
+              修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次。
+            </div>
+            <div
+              v-for="scene in state.scenes"
+              :key="scene.scene_id"
+              class="glass-card scene-card"
+              :class="{ dirty: scene.needs_update }"
+            >
+              <div class="card-top">
+                <span class="mono-tag">{{ scene.scene_id }}</span>
+                <input v-model="scene.title" type="text" class="inline-title" />
+                <span v-if="scene.needs_update" class="status-pill danger">needs_update</span>
+                <span v-else-if="scene.locked" class="status-pill ok">已锁定</span>
+                <span v-else class="status-pill muted">草稿</span>
+                <button type="button" class="dw-btn small" @click="onToggleLock(scene.scene_id)">
+                  {{ scene.locked ? "解锁" : "锁定" }}
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small accent"
+                  :disabled="Boolean(busyAgentKey)"
+                  @click="triggerAgent('screenwriter', scene.scene_id)"
+                >
+                  {{ busyAgentKey === `screenwriter:${scene.scene_id}` ? "润色中..." : "创意编剧 Agent" }}
+                </button>
+              </div>
+              <textarea
+                :value="scene.script"
+                rows="3"
+                class="script-area"
+                @input="onScriptInput(scene.scene_id, $event)"
+              />
+            </div>
+          </div>
+
+          <!-- Tab 2: 资产统筹（2 列自适应网格） -->
+          <div v-else-if="activeCenterTab === 'assets'" class="assets-tab-wrap">
+            <div class="tab-tip">
+              <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。
+            </div>
+            <div class="asset-grid">
+              <div v-for="asset in state.assets" :key="asset.asset_id" class="glass-card asset-card">
+                <div class="card-top">
+                  <span class="mono-tag">{{ asset.asset_id }}</span>
+                  <select
+                    :value="asset.type"
+                    class="mini-select"
+                    aria-label="资产类型"
+                    @change="onAssetTypeChange(asset, $event)"
+                  >
+                    <option v-for="t in assetTypes" :key="t" :value="t">{{ t }}</option>
+                  </select>
+                  <select v-model="asset.tier" class="mini-select" aria-label="资产级别">
+                    <option v-for="tier in assetTiers" :key="tier" :value="tier">{{ tier }}</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="dw-btn small danger ml-auto"
+                    @click="onRemoveAsset(asset.asset_id)"
+                  >
+                    删除
+                  </button>
+                </div>
+                <div class="asset-edit-row">
+                  <input
+                    v-model="asset.name"
+                    type="text"
+                    class="inline-input"
+                    placeholder="资产显示名称"
+                  />
+                  <span v-if="asset.type === 'voice'" class="voice-tip">跳过出图</span>
+                </div>
+                <code class="rel-path">{{ asset.output_rel_path }}</code>
+                <textarea
+                  v-model="asset.prompt"
+                  rows="2"
+                  class="script-area"
+                  placeholder="英文正向资产提示词..."
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: 分镜编译 -->
+          <div v-else class="clip-list">
+            <div class="tab-tip">
+              支持 <code>↑/↓</code> 调整粗剪播放顺序、可视化勾选视觉参考图（受当前硬件档位上限保护），默认 <code>chain_from_prev: false</code>。
+            </div>
+            <div
+              v-for="(clip, idx) in state.clips"
+              :key="clip.clip_id"
+              class="glass-card clip-card"
+              :class="{ dirty: clip.needs_update }"
+            >
+              <div class="card-top">
+                <span class="mono-tag">#{{ idx + 1 }} {{ clip.clip_id }}</span>
+                <span class="status-pill muted">{{ clip.scene_id }}</span>
+                <select
+                  v-model="clip.track"
+                  class="mini-select"
+                  aria-label="镜头轨道"
+                  @change="onClipConstraintChange(clip)"
+                >
+                  <option v-for="tr in clipTracks" :key="tr" :value="tr">{{ tr }}</option>
+                </select>
+                <select
+                  v-model="clip.accel_preset"
+                  class="mini-select"
+                  aria-label="加速预设"
+                  @change="onClipConstraintChange(clip)"
+                >
+                  <option
+                    v-for="ap in accelPresets"
+                    :key="ap"
+                    :value="ap"
+                    :disabled="state.hardware_tier === 'entry_8g' && ap === 'accel_cache_only'"
+                  >
+                    {{ ap }}
+                  </option>
+                </select>
+                <span v-if="clip.needs_update" class="status-pill danger">needs_update</span>
+                <span v-else class="status-pill ok">synced</span>
+                <div class="inline-actions ml-auto">
+                  <button
+                    type="button"
+                    class="dw-btn small"
+                    :disabled="idx === 0"
+                    title="上移顺序"
+                    @click="onMoveClip(clip.clip_id, 'up')"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    class="dw-btn small"
+                    :disabled="idx === state.clips.length - 1"
+                    title="下移顺序"
+                    @click="onMoveClip(clip.clip_id, 'down')"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    class="dw-btn small danger"
+                    @click="onRemoveClip(clip.clip_id)"
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+
+              <div class="clip-params-row">
+                <label class="param-chip">
+                  <span>预设</span>
+                  <select
+                    class="mini-select"
+                    :value="`${clip.width}x${clip.height}`"
+                    @change="onResolutionPresetChange(clip, $event)"
+                  >
+                    <option :value="`${clip.width}x${clip.height}`">
+                      {{ clip.width }}×{{ clip.height }}
+                    </option>
+                    <option
+                      v-for="preset in resolutionPresets"
+                      :key="preset.label"
+                      :value="`${preset.width}x${preset.height}`"
+                    >
+                      {{ preset.label }}
+                    </option>
+                  </select>
+                </label>
+                <label class="param-chip">
+                  <span>宽</span>
+                  <input
+                    v-model.number="clip.width"
+                    type="number"
+                    step="32"
+                    min="64"
+                    class="num-input"
+                    @change="onClipConstraintChange(clip)"
+                  />
+                </label>
+                <label class="param-chip">
+                  <span>高</span>
+                  <input
+                    v-model.number="clip.height"
+                    type="number"
+                    step="32"
+                    min="64"
+                    class="num-input"
+                    @change="onClipConstraintChange(clip)"
+                  />
+                </label>
+                <label class="param-chip">
+                  <span>帧数</span>
+                  <select
+                    v-model.number="clip.frames"
+                    class="mini-select"
+                    @change="onClipConstraintChange(clip)"
+                  >
+                    <option v-if="!validFramePresets.includes(clip.frames)" :value="clip.frames">
+                      {{ clip.frames }}f
+                    </option>
+                    <option v-for="f in validFramePresets" :key="f" :value="f">{{ f }}f</option>
+                  </select>
+                </label>
+                <span class="status-pill muted">{{ clip.sampler }} · {{ clip.steps }}步</span>
+              </div>
+
+              <div class="clip-refs-editor">
+                <div class="ref-check-group">
+                  <span class="ref-label">
+                    视觉参考 ({{ (clip.ref_asset_ids || []).length }}/{{ maxVisualRefs }}):
+                  </span>
+                  <span v-if="clip.track === 'FL2VA'" class="voice-tip">FL2VA 禁 ref_asset_ids</span>
+                  <template v-else>
+                    <label
+                      v-for="va in visualAssets"
+                      :key="va.asset_id"
+                      class="ref-checkbox"
+                      :class="{ checked: (clip.ref_asset_ids || []).includes(va.asset_id) }"
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="(clip.ref_asset_ids || []).includes(va.asset_id)"
+                        :disabled="
+                          !(clip.ref_asset_ids || []).includes(va.asset_id) &&
+                          (clip.ref_asset_ids || []).length >= maxVisualRefs
+                        "
+                        @change="toggleClipRefAsset(clip, va.asset_id)"
+                      />
+                      <span>{{ va.name || va.asset_id }}</span>
+                    </label>
+                    <span v-if="visualAssets.length === 0" class="voice-tip">请先新增视觉资产</span>
+                  </template>
+                </div>
+                <label class="param-chip">
+                  <span>音频</span>
+                  <select
+                    class="mini-select"
+                    :value="clip.voice_ref_asset_id || ''"
+                    @change="onVoiceRefChange(clip, $event)"
+                  >
+                    <option value="">无音频 (null)</option>
+                    <option v-for="vo in voiceAssets" :key="vo.asset_id" :value="vo.asset_id">
+                      {{ vo.name || vo.asset_id }}
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="clip-paths">
+                <code>{{ clip.previz_rel_path }}</code>
+                <code>{{ clip.final_rel_path }}</code>
+              </div>
+              <textarea v-model="clip.prompt" rows="2" class="script-area" />
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 【右栏】⑤ 常驻质检与交付控制台 -->
+      <aside class="ide-col ide-right glass-island">
+        <div class="panel-head">
+          <span class="sec-num">⑤</span>
+          <h3>质检与交付台</h3>
+        </div>
+
+        <div class="right-scroll">
+          <!-- 区块 A：实时 Linter 校验结果 -->
+          <div class="console-block glass-card">
+            <div class="block-title">实时 Linter 校验 (v1.1)</div>
+            <div class="lint-summary">
+              <span class="status-pill" :class="lintResult.valid ? 'ok' : 'danger'">
+                {{ lintResult.valid ? "✓ 0 错误" : `✗ ${lintResult.errors.length} 错误` }}
+              </span>
+              <span class="status-pill" :class="lintResult.warnings.length > 0 ? 'warn' : 'muted'">
+                ⚠ {{ lintResult.warnings.length }} 预警
+              </span>
+            </div>
+
+            <ul v-if="lintResult.errors.length > 0" class="issue-list errors">
+              <li v-for="(err, i) in lintResult.errors" :key="`err-${i}`">
+                <strong>[{{ err.code }}]</strong> {{ err.message }}
+              </li>
+            </ul>
+            <ul v-if="lintResult.warnings.length > 0" class="issue-list warnings">
+              <li v-for="(warn, i) in lintResult.warnings" :key="`warn-${i}`">
+                <strong>[{{ warn.code }}]</strong> {{ warn.message }}
+              </li>
+            </ul>
+            <div v-if="lintResult.valid && lintResult.warnings.length === 0" class="ok-hint">
+              全部约束已满足，可直接导出喂给 ComfyUI。
+            </div>
+          </div>
+
+          <!-- 区块 B：实机防坑预检 -->
+          <div class="console-block glass-card">
+            <div class="block-title">实机防坑预检</div>
+            <div class="preflight-metrics">
+              <span>FL2VA 镜头：<strong>{{ preflightStats.fl2vaCount }}</strong></span>
+              <span>音频引用：<strong>{{ preflightStats.voiceRefCount }}</strong></span>
+            </div>
+            <div class="vertical-btns">
+              <button
+                type="button"
+                class="dw-btn small warn full-btn"
+                :disabled="preflightStats.fl2vaCount === 0"
+                @click="onConvertAllToRef2VA"
+              >
+                一键全转 Ref2VA
+              </button>
+              <button
+                type="button"
+                class="dw-btn small warn full-btn"
+                :disabled="preflightStats.voiceRefCount === 0"
+                @click="onClearVoiceRefs"
+              >
+                一键清空音频引用
+              </button>
+              <button
+                v-if="lastPreflightUndo"
+                type="button"
+                class="dw-btn small full-btn"
+                @click="onUndoPreflight"
+              >
+                ↩ 撤销「{{ lastPreflightUndo.actionLabel }}」
+              </button>
+            </div>
+          </div>
+
+          <!-- 区块 C：快捷质检与导出 -->
+          <div class="console-block glass-card">
+            <div class="block-title">快捷质检与交付</div>
+            <div class="vertical-btns">
+              <button
+                type="button"
+                class="dw-btn small accent full-btn"
+                :disabled="Boolean(busyAgentKey)"
+                @click="triggerAgent('qa_reviewer', activeSceneId)"
+              >
+                {{ busyAgentKey === `qa_reviewer:${activeSceneId}` ? "质检中..." : "质检校对 Agent" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small full-btn"
+                :disabled="!lintResult.valid"
+                @click="downloadJson"
+              >
+                导出 project_manifest.json
+              </button>
+              <button
+                type="button"
+                class="dw-btn small primary full-btn"
+                :disabled="!lintResult.valid"
+                @click="downloadZip"
+              >
+                一键导出 ZIP (JSON+MD+CSV)
+              </button>
+              <button type="button" class="dw-btn small full-btn" @click="resetDemo">
+                重置示例项目
+              </button>
+            </div>
+            <div v-if="exportMessage" class="export-msg">{{ exportMessage }}</div>
+          </div>
+
+          <!-- Agent 执行记录 -->
+          <div v-if="state.agent_logs.length > 0" class="console-block glass-card">
+            <div class="block-title">Agent 执行记录</div>
+            <div v-for="(log, idx) in state.agent_logs.slice(0, 6)" :key="idx" class="log-row">
+              <div class="log-meta">
+                <span class="mono-tag">{{ log.timestamp }}</span>
+                <span class="status-pill info">{{ log.role }}</span>
+                <span class="status-pill" :class="log.engine === 'byok' ? 'ok' : 'muted'">
+                  {{ log.engine === "byok" ? "BYOK" : "离线" }}
+                </span>
+              </div>
+              <div class="log-summary">{{ log.summary }}</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import Vue from "vue";
+
+import { isAIConfigured, loadAIConfig } from "../services/nlEngineService";
+import { exportManifestJson, exportProjectZip } from "./exporter";
+import { lintManifest } from "./linter";
+import {
+  COMMON_RESOLUTION_PRESETS,
+  VALID_FRAME_PRESETS,
+  addAsset,
+  addClip,
+  clearUnreadyVoiceRefs,
+  convertAllClipsToRef2VA,
+  enforceClipConstraints,
+  getPreflightStats,
+  moveClipOrder,
+  removeAsset,
+  removeClip,
+  restorePreflightUndo,
+  updateAssetType,
+  type PreflightStats,
+  type PreflightUndoSnapshot,
+} from "./preflight";
+import {
+  clearPendingBridgePrompt,
+  consumePendingBridgePrompt,
+  getPendingBridgePrompt,
+  subscribeBridgePrompt,
+  type BridgePromptPayload,
+} from "./promptBridge";
+import {
+  ACCEL_PRESETS,
+  ASSET_TIERS,
+  ASSET_TYPES,
+  CLIP_TRACKS,
+  GENRE_PRESETS,
+  HARDWARE_TIERS,
+  REF2VA_MAX_REFS,
+  type AssetType,
+  type HardwareTier,
+  type LintResult,
+  type ManifestAsset,
+} from "./schema";
+import {
+  GENRE_LABELS,
+  HARDWARE_LABELS,
+  addScene,
+  applyHardwareTier,
+  clearCoCreationMessages,
+  createDemoWorkspaceState,
+  generateOutlineFromCoCreation,
+  runAgentForScene,
+  sendCoCreationMessage,
+  toProjectManifest,
+  toggleSceneLock,
+  undoLastAgentRewrite,
+  updateSceneScript,
+  type DirectorAIConfig,
+  type DirectorAgentRole,
+  type DirectorClip,
+  type DirectorWorkspaceState,
+} from "./state";
+import {
+  createBlankProject,
+  deleteProject,
+  duplicateProject,
+  importManifestToWorkspaceState,
+  listProjects,
+  loadInitialWorkspaceState,
+  loadProjectSnapshot,
+  saveProjectSnapshot,
+  type ProjectSummary,
+} from "./storage";
+
+function triggerBrowserDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default Vue.extend({
+  name: "DirectorWorkspace",
+  data() {
+    const initial = loadInitialWorkspaceState();
+    const aiConfig = loadAIConfig() as DirectorAIConfig;
+    return {
+      state: initial as DirectorWorkspaceState,
+      projects: listProjects() as ProjectSummary[],
+      activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
+      specCollapsed: false as boolean,
+      activeSceneId: initial.scenes[0]?.scene_id || "SC01",
+      busyAgentKey: "" as string,
+      coCreationBusy: false as boolean,
+      coCreationInput: "" as string,
+      syncFeedback: "" as string,
+      exportMessage: "" as string,
+      autoSaveLabel: "已自动保存" as string,
+      autoSaveTimer: null as number | null,
+      suppressAutoSave: false as boolean,
+      importErrors: [] as string[],
+      pendingImportConflict: null as {
+        rawJson: string;
+        existingProjectId: string;
+        suggestedCopyId: string;
+      } | null,
+      aiConfig,
+      pendingBridge: getPendingBridgePrompt() as BridgePromptPayload | null,
+      bridgeTargetKey: (initial.assets[0]
+        ? `asset:${initial.assets[0].asset_id}`
+        : initial.clips[0]
+          ? `clip:${initial.clips[0].clip_id}`
+          : "") as string,
+      unsubscribeBridge: null as (() => void) | null,
+      lastPreflightUndo: null as PreflightUndoSnapshot | null,
+      genrePresets: GENRE_PRESETS,
+      hardwareTiers: HARDWARE_TIERS,
+      assetTypes: ASSET_TYPES,
+      assetTiers: ASSET_TIERS,
+      clipTracks: CLIP_TRACKS,
+      accelPresets: ACCEL_PRESETS,
+      resolutionPresets: COMMON_RESOLUTION_PRESETS,
+      validFramePresets: VALID_FRAME_PRESETS,
+      genreLabels: GENRE_LABELS,
+      hardwareLabels: HARDWARE_LABELS,
+    };
+  },
+  mounted(): void {
+    this.unsubscribeBridge = subscribeBridgePrompt((payload) => {
+      this.pendingBridge = payload;
+      if (payload && !this.bridgeTargetKey) {
+        this.bridgeTargetKey = this.pickDefaultBridgeTarget();
+      }
+    });
+  },
+  watch: {
+    state: {
+      deep: true,
+      handler(): void {
+        if (this.suppressAutoSave) return;
+        this.scheduleAutoSave();
+      },
+    },
+  },
+  beforeDestroy(): void {
+    if (this.autoSaveTimer !== null) {
+      window.clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    if (this.unsubscribeBridge) {
+      this.unsubscribeBridge();
+      this.unsubscribeBridge = null;
+    }
+  },
+  computed: {
+    byokEnabled(): boolean {
+      return isAIConfigured(this.aiConfig);
+    },
+    compiledManifest() {
+      return toProjectManifest(this.state);
+    },
+    lintResult(): LintResult {
+      return lintManifest(this.compiledManifest);
+    },
+    visualAssets(): ManifestAsset[] {
+      return this.state.assets.filter((a) => a.type !== "voice");
+    },
+    voiceAssets(): ManifestAsset[] {
+      return this.state.assets.filter((a) => a.type === "voice");
+    },
+    maxVisualRefs(): number {
+      return REF2VA_MAX_REFS[this.state.hardware_tier];
+    },
+    preflightStats(): PreflightStats {
+      return getPreflightStats(this.state);
+    },
+    dirtySceneCount(): number {
+      return this.state.scenes.filter((s) => s.needs_update).length;
+    },
+    dirtyClipCount(): number {
+      return this.state.clips.filter((c) => c.needs_update).length;
+    },
+  },
+  methods: {
+    formatSavedTime(iso: string): string {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso.slice(11, 19);
+      return d.toTimeString().slice(0, 8);
+    },
+    scheduleAutoSave(): void {
+      if (this.autoSaveTimer !== null) {
+        window.clearTimeout(this.autoSaveTimer);
+      }
+      this.autoSaveTimer = window.setTimeout(() => {
+        this.persistCurrentStateNow();
+      }, 400);
+    },
+    persistCurrentStateNow(): void {
+      const snap = saveProjectSnapshot(this.state);
+      this.projects = listProjects();
+      this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(snap.updatedAt)}`;
+    },
+    applyLoadedState(nextState: DirectorWorkspaceState, feedback?: string): void {
+      this.suppressAutoSave = true;
+      this.state = nextState;
+      this.activeSceneId = nextState.scenes[0]?.scene_id || "SC01";
+      this.syncFeedback = "";
+      if (feedback) this.exportMessage = feedback;
+      this.$nextTick(() => {
+        this.suppressAutoSave = false;
+        this.projects = listProjects();
+      });
+    },
+    onSelectProject(event: Event): void {
+      const targetId = (event.target as HTMLSelectElement).value;
+      if (!targetId || targetId === this.state.project_id) return;
+      this.persistCurrentStateNow();
+      const loaded = loadProjectSnapshot(targetId);
+      if (loaded) {
+        this.applyLoadedState(loaded, `已切换至项目：${loaded.title}`);
+        this.autoSaveLabel = "已加载本地草稿";
+      }
+    },
+    onCreateBlankProject(): void {
+      this.persistCurrentStateNow();
+      const blank = createBlankProject();
+      saveProjectSnapshot(blank);
+      this.applyLoadedState(blank, `已新建空白项目：${blank.project_id}`);
+      this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+    },
+    onDuplicateProject(): void {
+      this.persistCurrentStateNow();
+      const copy = duplicateProject(this.state);
+      this.applyLoadedState(copy, `已复制项目副本：${copy.project_id}`);
+      this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+    },
+    onDeleteProject(): void {
+      const targetId = this.state.project_id;
+      const targetTitle = this.state.title || targetId;
+      const confirmed = window.confirm(
+        `确定要删除本地草稿「${targetTitle} (${targetId})」吗？\n若为最后 1 个草稿，将自动回退为示例项目。`,
+      );
+      if (!confirmed) return;
+      const res = deleteProject(targetId);
+      this.applyLoadedState(
+        res.activeState,
+        res.fallbackUsed
+          ? "已触发最后项目保护，自动回退为茶罐 TVC 示例项目"
+          : `已删除项目 ${targetId}，已切换至 ${res.activeState.title}`,
+      );
+      this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+    },
+    triggerImportFile(): void {
+      const input = this.$refs.importInput as HTMLInputElement | undefined;
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    },
+    async onImportFileSelected(event: Event): Promise<void> {
+      const input = event.target as HTMLInputElement;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      this.importErrors = [];
+      this.pendingImportConflict = null;
+      const rawText = await file.text();
+      const res = importManifestToWorkspaceState(rawText, {
+        existingIds: this.projects.map((p) => p.project_id),
+        conflictStrategy: "check",
+      });
+      if (res.ok) {
+        saveProjectSnapshot(res.state);
+        this.applyLoadedState(res.state, `已成功导入 ${res.resolvedProjectId}`);
+        this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+      } else if (res.conflict) {
+        this.pendingImportConflict = {
+          rawJson: rawText,
+          existingProjectId: res.existingProjectId,
+          suggestedCopyId: res.suggestedCopyId,
+        };
+      } else {
+        this.importErrors = res.errors;
+      }
+    },
+    resolveImportConflict(strategy: "overwrite" | "copy"): void {
+      if (!this.pendingImportConflict) return;
+      const { rawJson } = this.pendingImportConflict;
+      this.pendingImportConflict = null;
+      const res = importManifestToWorkspaceState(rawJson, {
+        existingIds: this.projects.map((p) => p.project_id),
+        conflictStrategy: strategy,
+      });
+      if (res.ok) {
+        saveProjectSnapshot(res.state);
+        this.applyLoadedState(
+          res.state,
+          strategy === "copy"
+            ? `已作为副本导入：${res.resolvedProjectId}`
+            : `已覆盖导入项目：${res.resolvedProjectId}`,
+        );
+        this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+      } else {
+        this.importErrors = res.errors;
+      }
+    },
+    resetDemo(): void {
+      const demo = createDemoWorkspaceState();
+      saveProjectSnapshot(demo);
+      this.applyLoadedState(demo, "已重置为茶罐 TVC 示例项目");
+      this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
+    },
+    onHardwareTierChange(event: Event): void {
+      const val = (event.target as HTMLSelectElement).value as HardwareTier;
+      applyHardwareTier(this.state, val);
+    },
+    onAddScene(): void {
+      const created = addScene(this.state);
+      this.activeSceneId = created.scene_id;
+    },
+    onToggleLock(sceneId: string): void {
+      toggleSceneLock(this.state, sceneId);
+    },
+    onScriptInput(sceneId: string, event: Event): void {
+      const value = (event.target as HTMLTextAreaElement).value;
+      updateSceneScript(this.state, sceneId, value);
+    },
+    pickDefaultBridgeTarget(): string {
+      if (this.state.assets[0]) return `asset:${this.state.assets[0].asset_id}`;
+      if (this.state.clips[0]) return `clip:${this.state.clips[0].clip_id}`;
+      return "";
+    },
+    applyBridgePrompt(): void {
+      const payload = consumePendingBridgePrompt();
+      if (!payload || !this.bridgeTargetKey) return;
+      const [kind, id] = this.bridgeTargetKey.split(":");
+      if (kind === "asset") {
+        const target = this.state.assets.find((a) => a.asset_id === id);
+        if (target) {
+          target.prompt = payload.prompt;
+          this.activeCenterTab = "assets";
+          this.exportMessage = `已将提示词填入资产 ${target.name || target.asset_id}`;
+        }
+      } else if (kind === "clip") {
+        const target = this.state.clips.find((c) => c.clip_id === id);
+        if (target) {
+          target.prompt = payload.prompt;
+          this.activeCenterTab = "clips";
+          this.exportMessage = `已将提示词填入镜头 ${target.clip_id}`;
+        }
+      }
+      this.pendingBridge = null;
+    },
+    dismissBridgePrompt(): void {
+      clearPendingBridgePrompt();
+      this.pendingBridge = null;
+    },
+    onAddAsset(): void {
+      const created = addAsset(this.state);
+      this.exportMessage = `已新增资产 ${created.asset_id}`;
+    },
+    onAssetTypeChange(asset: ManifestAsset, event: Event): void {
+      const nextType = (event.target as HTMLSelectElement).value as AssetType;
+      updateAssetType(asset, nextType);
+    },
+    onRemoveAsset(assetId: string): void {
+      if (removeAsset(this.state, assetId)) {
+        this.exportMessage = `已删除资产 ${assetId} 并自动清理悬空引用`;
+      }
+    },
+    onAddClip(): void {
+      const created = addClip(this.state, this.activeSceneId);
+      this.exportMessage = `已新增镜头 ${created.clip_id}`;
+    },
+    onRemoveClip(clipId: string): void {
+      if (removeClip(this.state, clipId)) {
+        this.exportMessage = `已删除镜头 ${clipId}`;
+      }
+    },
+    onMoveClip(clipId: string, direction: "up" | "down"): void {
+      moveClipOrder(this.state, clipId, direction);
+    },
+    onClipConstraintChange(clip: DirectorClip): void {
+      enforceClipConstraints(clip, this.state.hardware_tier);
+    },
+    onResolutionPresetChange(clip: DirectorClip, event: Event): void {
+      const raw = (event.target as HTMLSelectElement).value;
+      const [w, h] = raw.split("x").map((n) => Number(n));
+      if (Number.isFinite(w) && Number.isFinite(h)) {
+        clip.width = w;
+        clip.height = h;
+        enforceClipConstraints(clip, this.state.hardware_tier);
+      }
+    },
+    toggleClipRefAsset(clip: DirectorClip, assetId: string): void {
+      const current = Array.isArray(clip.ref_asset_ids) ? [...clip.ref_asset_ids] : [];
+      if (current.includes(assetId)) {
+        clip.ref_asset_ids = current.filter((id) => id !== assetId);
+      } else if (current.length < this.maxVisualRefs) {
+        clip.ref_asset_ids = [...current, assetId];
+      }
+    },
+    onVoiceRefChange(clip: DirectorClip, event: Event): void {
+      const val = (event.target as HTMLSelectElement).value;
+      clip.voice_ref_asset_id = val ? val : null;
+    },
+    onConvertAllToRef2VA(): void {
+      const res = convertAllClipsToRef2VA(this.state);
+      if (res.convertedCount > 0) {
+        this.lastPreflightUndo = res.undoSnapshot;
+        this.exportMessage = `已将 ${res.convertedCount} 个 FL2VA 镜头一键转为 Ref2VA`;
+      }
+    },
+    onClearVoiceRefs(): void {
+      const res = clearUnreadyVoiceRefs(this.state);
+      if (res.clearedCount > 0) {
+        this.lastPreflightUndo = res.undoSnapshot;
+        this.exportMessage = `已一键清空 ${res.clearedCount} 个镜头的音频引用`;
+      }
+    },
+    onUndoPreflight(): void {
+      if (restorePreflightUndo(this.state, this.lastPreflightUndo)) {
+        const label = this.lastPreflightUndo?.actionLabel || "预检修改";
+        this.lastPreflightUndo = null;
+        this.exportMessage = `已撤销「${label}」`;
+      }
+    },
+    async onSendCoCreation(): Promise<void> {
+      const text = this.coCreationInput.trim();
+      if (!text || this.coCreationBusy) return;
+      this.coCreationInput = "";
+      this.coCreationBusy = true;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      try {
+        await sendCoCreationMessage(this.state, text, this.aiConfig);
+      } finally {
+        this.coCreationBusy = false;
+      }
+    },
+    onClearChat(): void {
+      clearCoCreationMessages(this.state);
+      this.syncFeedback = "";
+    },
+    async onGenerateOutline(): Promise<void> {
+      if (this.coCreationBusy) return;
+      this.coCreationBusy = true;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      try {
+        const res = await generateOutlineFromCoCreation(this.state, this.aiConfig);
+        const parts: string[] = [];
+        if (res.addedSceneIds.length > 0) parts.push(`新增 ${res.addedSceneIds.join(", ")}`);
+        if (res.updatedSceneIds.length > 0) parts.push(`更新 ${res.updatedSceneIds.join(", ")}`);
+        if (res.skippedLockedSceneIds.length > 0) {
+          parts.push(`跳过锁定 ${res.skippedLockedSceneIds.join(", ")}`);
+        }
+        this.syncFeedback = parts.length > 0 ? parts.join(" · ") : "已同步至 Living Spec";
+      } finally {
+        this.coCreationBusy = false;
+      }
+    },
+    async triggerAgent(role: DirectorAgentRole, sceneId: string): Promise<void> {
+      this.busyAgentKey = `${role}:${sceneId}`;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      try {
+        await runAgentForScene(this.state, role, sceneId, this.aiConfig);
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
+    async retryLastAgent(): Promise<void> {
+      const err = this.state.lastAgentError;
+      if (!err) return;
+      if (err.role === "co_creation") {
+        await this.onGenerateOutline();
+      } else {
+        await this.triggerAgent(err.role, err.scene_id || this.activeSceneId);
+      }
+    },
+    onUndoAgent(): void {
+      if (undoLastAgentRewrite(this.state)) {
+        this.exportMessage = "已撤销上次 Agent 改写";
+      }
+    },
+    downloadJson(): void {
+      const jsonText = exportManifestJson(this.compiledManifest);
+      const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+      triggerBrowserDownload(blob, "project_manifest.json");
+      this.exportMessage = "已导出 project_manifest.json";
+    },
+    downloadZip(): void {
+      const zipBytes = exportProjectZip(this.compiledManifest);
+      const copy = new Uint8Array(zipBytes.byteLength);
+      copy.set(zipBytes);
+      const blob = new Blob([copy.buffer], { type: "application/zip" });
+      triggerBrowserDownload(blob, `${this.state.project_id || "director_project"}_bundle.zip`);
+      this.exportMessage = "已导出可读 ZIP（JSON + MD + CSV）";
+    },
+  },
+});
+</script>
+
+<style lang="scss" scoped>
+.DirectorWorkspace {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  color: var(--pa-text-2);
+}
+
+.glass-island {
+  background: var(--pa-glass-island);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid var(--pa-border);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 0 var(--pa-inset-highlight), var(--pa-shadow-island);
+}
+
+.glass-card {
+  background: var(--pa-glass-card);
+  border: 1px solid var(--pa-border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+  transition: border-color 0.2s ease;
+
+  &.dirty {
+    border-color: rgba(244, 63, 94, 0.72);
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.25);
+  }
+}
+
+/* 顶部合一工具栏 */
+.dw-topbar {
+  flex: none;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  .topbar-left,
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .topbar-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--pa-border-subtle);
+  }
+}
+
+.dw-badge {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pa-pill-sel-bg);
+  border: 1px solid var(--pa-pill-sel-border);
+  color: var(--pa-pill-sel-text);
+  white-space: nowrap;
+}
+
+.draft-select {
+  max-width: 300px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-input);
+  color: var(--pa-text-1);
+  font-size: 12px;
+  outline: none;
+}
+
+.autosave-hint {
+  font-size: 11px;
+  color: #34d399;
+  white-space: nowrap;
+}
+
+.dw-engine-pill {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--pa-glass-pill);
+  border: 1px solid var(--pa-border-subtle);
+  color: var(--pa-text-muted);
+  white-space: nowrap;
+
+  &.active {
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.45);
+  }
+}
+
+/* 轻量化浮条 */
+.dw-float-banner {
+  flex: none;
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+
+  &.warn {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fbbf24;
+  }
+
+  &.danger {
+    border-color: rgba(244, 63, 94, 0.55);
+    color: #fda4af;
+  }
+
+  &.info {
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+
+  .bridge-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .bridge-preview {
+    color: var(--pa-text-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* 一屏三栏 IDE Grid */
+.dw-ide-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 28%) minmax(480px, 1fr) minmax(260px, 24%);
+  gap: 12px;
+  overflow: hidden;
+}
+
+.ide-col {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 12px;
+  gap: 10px;
+}
+
+.panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  h3 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--pa-text-1);
+  }
+}
+
+.sec-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--pa-pill-sel-bg);
+  color: var(--pa-pill-sel-text);
+  border: 1px solid var(--pa-pill-sel-border);
+  flex: none;
+}
+
+/* 左栏：Living Spec + 多轮共创对话 */
+.spec-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pa-border-subtle);
+
+  .spec-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .spec-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .spec-summary-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--pa-text-muted);
+  }
+}
+
+.co-chat-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.co-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .co-feedback {
+    font-size: 11px;
+    color: #34d399;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.co-messages-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.co-empty {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--pa-text-muted);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--pa-border-subtle);
+}
+
+.co-msg {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-card);
+
+  &.user {
+    border-color: var(--pa-pill-sel-border);
+    background: var(--pa-pill-sel-bg);
+  }
+
+  .co-msg-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--pa-text-muted);
+    margin-bottom: 4px;
+
+    strong {
+      color: var(--pa-text-1);
+    }
+  }
+
+  .co-msg-text {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--pa-text-1);
+    white-space: pre-wrap;
+  }
+}
+
+.co-chat-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--pa-border-subtle);
+
+  .co-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--pa-border-subtle);
+    background: var(--pa-glass-input);
+    color: var(--pa-text-1);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .co-footer-btns {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+}
+
+/* 中栏：分段 Tab + 独立滚动 */
+.center-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pa-border-subtle);
+}
+
+.center-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--pa-glass-card);
+  border: 1px solid var(--pa-border-subtle);
+
+  .tab-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pa-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+
+    &.active {
+      background: var(--pa-pill-sel-bg);
+      border-color: var(--pa-pill-sel-border);
+      color: var(--pa-pill-sel-text);
+    }
+
+    .dirty-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #f43f5e;
+      box-shadow: 0 0 6px rgba(244, 63, 94, 0.7);
+    }
+  }
+}
+
+.center-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.tab-tip {
+  font-size: 11.5px;
+  color: var(--pa-text-muted);
+  margin-bottom: 8px;
+
+  code {
+    font-family: "JetBrains Mono", monospace;
+    color: var(--pa-accent-text);
+  }
+}
+
+.scene-list,
+.clip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.inline-title {
+  flex: 1;
+  min-width: 120px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pa-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+
+  &:focus {
+    outline: none;
+    border-color: var(--pa-border);
+    background: var(--pa-glass-input);
+  }
+}
+
+.asset-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+
+  .inline-input {
+    flex: 1;
+    min-width: 100px;
+  }
+}
+
+.rel-path {
+  display: block;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  color: var(--pa-text-muted);
+  margin-bottom: 6px;
+  word-break: break-all;
+}
+
+.clip-params-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.param-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--pa-text-muted);
+}
+
+.clip-refs-editor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.ref-check-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+
+  .ref-label {
+    font-size: 11.5px;
+    color: var(--pa-text-muted);
+  }
+}
+
+.ref-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-2);
+  cursor: pointer;
+
+  &.checked {
+    border-color: var(--pa-pill-sel-border);
+    background: var(--pa-pill-sel-bg);
+    color: var(--pa-pill-sel-text);
+  }
+}
+
+.clip-paths {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  color: var(--pa-text-muted);
+  margin-bottom: 6px;
+}
+
+/* 右栏：常驻质检与交付控制台 */
+.right-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.console-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .block-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pa-text-1);
+  }
+}
+
+.lint-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ok-hint {
+  font-size: 11.5px;
+  color: #34d399;
+}
+
+.issue-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.5;
+
+  &.errors {
+    color: #fda4af;
+  }
+
+  &.warnings {
+    color: #fbbf24;
+  }
+}
+
+.preflight-metrics {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--pa-text-2);
+}
+
+.vertical-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.full-btn {
+  width: 100%;
+  text-align: center;
+}
+
+.export-msg {
+  font-size: 11.5px;
+  color: #34d399;
+  line-height: 1.4;
+}
+
+.log-row {
+  padding-top: 6px;
+  border-top: 1px dashed var(--pa-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  .log-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .log-summary {
+    font-size: 11.5px;
+    color: var(--pa-text-2);
+    line-height: 1.4;
+  }
+}
+
+/* 通用表单与按钮控件 */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  span {
+    font-size: 11px;
+    color: var(--pa-text-muted);
+  }
+
+  input,
+  select,
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--pa-border-subtle);
+    background: var(--pa-glass-input);
+    color: var(--pa-text-1);
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+}
+
+.script-area {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-input);
+  color: var(--pa-text-1);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.mini-select,
+.inline-input,
+.num-input {
+  padding: 4px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-input);
+  color: var(--pa-text-1);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.num-input {
+  width: 62px;
+}
+
+.mono-tag {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--pa-glass-pill);
+  border: 1px solid var(--pa-border-subtle);
+  color: var(--pa-text-1);
+  white-space: nowrap;
+}
+
+.voice-tip {
+  font-size: 11px;
+  color: #fbbf24;
+}
+
+.status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+
+  &.ok {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+
+  &.danger {
+    background: rgba(244, 63, 94, 0.16);
+    color: #fda4af;
+    border: 1px solid rgba(244, 63, 94, 0.4);
+  }
+
+  &.warn {
+    background: rgba(251, 191, 36, 0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.4);
+  }
+
+  &.info {
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--pa-accent-text);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+
+  &.muted {
+    background: var(--pa-glass-pill);
+    color: var(--pa-text-muted);
+    border: 1px solid var(--pa-border-subtle);
+  }
+}
+
+.dw-btn {
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+
+  &.small {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  &.primary {
+    background: linear-gradient(135deg, #38bdf8, #8b5cf6);
+    border-color: transparent;
+    color: #ffffff;
+  }
+
+  &.accent {
+    background: var(--pa-pill-sel-bg);
+    border-color: var(--pa-pill-sel-border);
+    color: var(--pa-pill-sel-text);
+  }
+
+  &.warn {
+    background: rgba(251, 191, 36, 0.16);
+    border-color: rgba(251, 191, 36, 0.45);
+    color: #fbbf24;
+  }
+
+  &.danger {
+    background: rgba(244, 63, 94, 0.14);
+    border-color: rgba(244, 63, 94, 0.38);
+    color: #fda4af;
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+}
+
+.inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ml-auto {
+  margin-left: auto;
+}
+
+/* 窄屏（< 1280px）平滑降级为单栏流式布局 */
+@media screen and (max-width: 1279px) {
+  .DirectorWorkspace {
+    height: auto;
+    overflow: visible;
+  }
+
+  .dw-ide-grid {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .ide-col {
+    overflow: visible;
+  }
+
+  .co-messages-scroll {
+    max-height: 260px;
+  }
+
+  .center-scroll,
+  .right-scroll {
+    overflow: visible;
+  }
+}
+</style>

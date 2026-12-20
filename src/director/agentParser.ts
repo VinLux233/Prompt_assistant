@@ -1,0 +1,272 @@
+import {
+  ACCEL_PRESETS,
+  CLIP_TRACKS,
+  PDD_ALLOWED_STEPS,
+  REF2VA_MAX_REFS,
+  type AccelPreset,
+  type ClipTrack,
+  type HardwareTier,
+  type ManifestClip,
+} from "./schema";
+
+export type JsonExtractResult<T = unknown> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; rawPreview: string };
+
+export interface NormalizedClipsResult {
+  clips: ManifestClip[];
+  warnings: string[];
+}
+
+export const DIRECTOR_AGENT_PROMPTS = {
+  co_creation:
+    "你是资深 AI 影视创意总监，正在与用户进行多轮创意共创。请用简洁清晰的中文回应用户的想法，并在需要时给出体裁建议、视觉基调与 2~4 场分场思路。保持回复精炼（150 字以内）。",
+  co_creation_outline:
+    "你是资深影视制片与编剧。请根据对话记录，严格输出一个 JSON 对象（不要输出任何 Markdown 解释文字）：{\"title\":\"项目标题\",\"genre_preset\":\"film|tv_series|commercial_tvc|commercial_ecom|short_drama\",\"creative_brief\":\"一句话创意简报\",\"scenes\":[{\"scene_id\":\"SC01\",\"title\":\"场次标题\",\"script\":\"1~2句具象的中文画面与声音剧本\"}]}。",
+  screenwriter:
+    "你是 AI 影视创意编剧。请针对给定的单场剧本进行润色，使其画面主体、运镜与声音线索更清晰。严格输出单个 JSON 对象：{\"title\":\"场次标题\",\"script\":\"润色后的1~2句中文剧本\"}。",
+  asset_coordinator:
+    "你是影视资产统筹专家。请从给定单场剧本中提取最核心的 1 个视觉道具/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
+  storyboard_director:
+    "你是 MiniMax-H3 分镜导演（单镜 single 模式，禁止拆成多镜）。请将给定单场剧本编译为 1 条符合 H3 v1.1 规范的镜头，严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[],\"prompt\":\"Detailed English single-shot prompt with visual and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
+  qa_reviewer:
+    "你是影视工业化质检校对专家。请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
+} as const;
+
+function findBalancedJsonSpan(text: string): string | null {
+  const startIdx = text.search(/[{[]/);
+  if (startIdx === -1) return null;
+
+  const openChar = text[startIdx];
+  const closeChar = openChar === "{" ? "}" : "]";
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = startIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openChar) {
+      depth += 1;
+    } else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(startIdx, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+export function extractJsonPayload<T = unknown>(rawText: string): JsonExtractResult<T> {
+  const trimmed = (rawText || "").trim();
+  const rawPreview = trimmed.slice(0, 120);
+  if (!trimmed) {
+    return { ok: false, error: "模型返回内容为空，无法解析 JSON", rawPreview };
+  }
+
+  const candidates: string[] = [];
+
+  // 1. Prefer fenced code blocks (```json ... ``` or ``` ... ```)
+  const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fenceRegex.exec(trimmed)) !== null) {
+    if (match[1]?.trim()) {
+      candidates.push(match[1].trim());
+    }
+  }
+
+  // 2. Direct trimmed text
+  candidates.push(trimmed);
+
+  // 3. Outermost balanced {...} or [...] span inside prose
+  const balanced = findBalancedJsonSpan(trimmed);
+  if (balanced) {
+    candidates.push(balanced);
+  }
+
+  let lastError = "未找到合法的 JSON 结构";
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as T;
+      return { ok: true, data: parsed };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    ok: false,
+    error: `JSON 解析失败：${lastError}`,
+    rawPreview,
+  };
+}
+
+export function snapToMultipleOf32(value: unknown, fallback: number): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  return Math.max(32, Math.round(n / 32) * 32);
+}
+
+export function snapTo17kPlus5(value: unknown, fallback = 124): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  const k = Math.max(1, Math.round((n - 5) / 17));
+  return k * 17 + 5;
+}
+
+function snapPddSteps(value: unknown): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : 8;
+  let best: number = PDD_ALLOWED_STEPS[0];
+  let bestDist = Math.abs(n - best);
+  for (const allowed of PDD_ALLOWED_STEPS) {
+    const dist = Math.abs(n - allowed);
+    if (dist < bestDist) {
+      best = allowed;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function sanitizeId(raw: unknown, fallback: string): string {
+  const s = typeof raw === "string" ? raw.trim().replace(/[^A-Za-z0-9_-]+/g, "_") : "";
+  return s || fallback;
+}
+
+export function normalizeClipsFromAgent(
+  rawClips: unknown[],
+  hardwareTier: HardwareTier,
+  validAssetIds?: Set<string>,
+): NormalizedClipsResult {
+  const warnings: string[] = [];
+  const clips: ManifestClip[] = [];
+  const maxRefs = REF2VA_MAX_REFS[hardwareTier];
+
+  rawClips.forEach((raw, idx) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      warnings.push(`clips[${idx}] 不是合法对象，已跳过`);
+      return;
+    }
+    const obj = raw as Record<string, unknown>;
+    const clipId = sanitizeId(obj.clip_id, `SH${String((idx + 1) * 10).padStart(3, "0")}_C01`);
+    const rawTrack = obj.track;
+    const track: ClipTrack =
+      typeof rawTrack === "string" && (CLIP_TRACKS as readonly string[]).includes(rawTrack)
+        ? (rawTrack as ClipTrack)
+        : "Ref2VA";
+
+    const width = snapToMultipleOf32(obj.width, hardwareTier === "entry_8g" ? 832 : 1152);
+    if (width !== obj.width) {
+      warnings.push(`${clipId}: width ${String(obj.width)} 已吸附为 32 倍数 ${width}`);
+    }
+
+    const height = snapToMultipleOf32(obj.height, hardwareTier === "entry_8g" ? 480 : 640);
+    if (height !== obj.height) {
+      warnings.push(`${clipId}: height ${String(obj.height)} 已吸附为 32 倍数 ${height}`);
+    }
+
+    const frames = snapTo17kPlus5(obj.frames, hardwareTier === "entry_8g" ? 73 : 124);
+    if (frames !== obj.frames) {
+      warnings.push(`${clipId}: frames ${String(obj.frames)} 已吸附为 17k+5 网格 ${frames}`);
+    }
+
+    let accelPreset: AccelPreset =
+      typeof obj.accel_preset === "string" &&
+      (ACCEL_PRESETS as readonly string[]).includes(obj.accel_preset)
+        ? (obj.accel_preset as AccelPreset)
+        : "pdd_8step";
+
+    if (hardwareTier === "entry_8g" && accelPreset === "accel_cache_only") {
+      accelPreset = "pdd_8step";
+      warnings.push(`${clipId}: entry_8g 禁止 accel_cache_only，已切换为 pdd_8step`);
+    }
+
+    let sampler =
+      typeof obj.sampler === "string" && obj.sampler.trim() ? obj.sampler.trim() : "euler";
+    let steps =
+      typeof obj.steps === "number" && Number.isInteger(obj.steps) && obj.steps >= 1
+        ? obj.steps
+        : accelPreset === "pdd_8step"
+          ? 8
+          : 20;
+    let residualForecast = Boolean(obj.residual_forecast ?? false);
+
+    if (accelPreset === "pdd_8step") {
+      if (sampler !== "euler") {
+        warnings.push(`${clipId}: pdd_8step 强制 sampler='euler'（原值 ${sampler}）`);
+        sampler = "euler";
+      }
+      const snappedSteps = snapPddSteps(steps);
+      if (snappedSteps !== steps) {
+        warnings.push(`${clipId}: pdd_8step 强制 steps∈{4,6,8}（${steps} → ${snappedSteps}）`);
+        steps = snappedSteps;
+      }
+      if (residualForecast) {
+        warnings.push(`${clipId}: pdd_8step 强制关闭 residual_forecast`);
+        residualForecast = false;
+      }
+    }
+
+    let refAssetIds = Array.isArray(obj.ref_asset_ids)
+      ? obj.ref_asset_ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+
+    if (validAssetIds) {
+      refAssetIds = refAssetIds.filter((id) => validAssetIds.has(id));
+    }
+
+    if (track === "FL2VA" && refAssetIds.length > 0) {
+      warnings.push(`${clipId}: FL2VA 禁止非空 ref_asset_ids，已清空`);
+      refAssetIds = [];
+    } else if (track === "Ref2VA" && refAssetIds.length > maxRefs) {
+      warnings.push(
+        `${clipId}: Ref2VA 参考图数量 ${refAssetIds.length} 超过 ${hardwareTier} 上限 ${maxRefs}，已截断`,
+      );
+      refAssetIds = refAssetIds.slice(0, maxRefs);
+    }
+
+    const prompt =
+      typeof obj.prompt === "string" && obj.prompt.trim()
+        ? obj.prompt.trim()
+        : `Single-shot cinematic visual for ${clipId}`;
+
+    clips.push({
+      clip_id: clipId,
+      track,
+      chain_from_prev: false,
+      width,
+      height,
+      frames,
+      accel_preset: accelPreset,
+      sampler,
+      steps,
+      residual_forecast: residualForecast,
+      ref_asset_ids: refAssetIds,
+      voice_ref_asset_id:
+        typeof obj.voice_ref_asset_id === "string" && obj.voice_ref_asset_id.trim()
+          ? obj.voice_ref_asset_id.trim()
+          : null,
+      first_frame_rel_path:
+        typeof obj.first_frame_rel_path === "string" && obj.first_frame_rel_path.trim()
+          ? obj.first_frame_rel_path.trim()
+          : null,
+      last_frame_rel_path: null,
+      previz_rel_path: `03_previz/${clipId}.mp4`,
+      final_rel_path: `04_final_shots/${clipId}.mp4`,
+      prompt,
+    });
+  });
+
+  return { clips, warnings };
+}

@@ -1060,6 +1060,15 @@
                         <Icon :icon="justCopied ? 'radix-icons:check' : 'radix-icons:clipboard-copy'" />
                         <span>{{ justCopied ? "已复制" : "一键复制" }}</span>
                     </button>
+                    <button
+                        type="button"
+                        class="send-director-btn"
+                        :disabled="!displayOutput"
+                        title="发送当前英文正向提示词到导演工作台"
+                        @click="doSendToDirector"
+                    >
+                        <span>🎬 发送到导演工作台</span>
+                    </button>
                 </div>
                 <div class="out-preview" :class="{ empty: !displayOutput }">
                     {{ displayOutput || "等待选择支点与标签，或输入中文自然语言..." }}
@@ -1686,6 +1695,7 @@ import {
     clearPromptHistory,
 } from "../../utils/usageAndHistory.js"
 import { findDuplicateOption, detectSoftConflicts } from "../../utils/conflictDetector.js"
+import { sendPromptToDirector } from "../../director/promptBridge"
 import {
     isCloudEnabled,
     getSavedAuthorName,
@@ -3467,6 +3477,12 @@ export default Vue.extend({
             this.copyTimer = setTimeout(() => {
                 this.justCopied = false
             }, 1800)
+        },
+        doSendToDirector() {
+            const textToSend = this.displayOutput
+            if (!textToSend) return
+            sendPromptToDirector(textToSend, "提示词助手")
+            this.showToast("🎬 已发送至导演工作台")
         },
         doCopyNegative() {
             if (!this.compiledNegative) return
@@ -7552,6 +7568,29 @@ export default Vue.extend({
         border-color: rgba(14, 165, 233, 0.45);
         color: #0f172a;
         box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+    }
+}
+
+.send-director-btn {
+    border: 1px solid var(--pa-border-subtle, rgba(148, 163, 184, 0.28));
+    background: var(--pa-glass-pill, rgba(56, 189, 248, 0.12));
+    color: var(--pa-text-1, #e2e8f0);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.16s ease;
+
+    &:hover:not(:disabled) {
+        border-color: var(--pa-accent, #38bdf8);
+        background: var(--pa-pill-sel-bg, rgba(56, 189, 248, 0.2));
+    }
+
+    &:disabled {
+        opacity: 0.42;
+        cursor: not-allowed;
     }
 }
 </style>
