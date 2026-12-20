@@ -7,7 +7,6 @@ import type {
   ProjectManifest,
 } from "./schema";
 import {
-  createDemoWorkspaceState,
   type CoCreationMessage,
   type DirectorAgentLog,
   type DirectorClip,
@@ -265,24 +264,15 @@ export function createBlankProject(
   projectId?: string,
   title?: string,
 ): DirectorWorkspaceState {
-  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 12);
-  const id = (projectId || `project_${stamp}`).trim();
-  const displayTitle = (title || "未命名导演项目").trim();
+  const id = (projectId || "my_project").trim() || "my_project";
+  const displayTitle = (title || "未命名项目").trim() || "未命名项目";
   return {
     project_id: id,
     title: displayTitle,
     genre_preset: "commercial_tvc",
     hardware_tier: "flagship_24g",
     creative_brief: "",
-    scenes: [
-      {
-        scene_id: "SC01",
-        title: "场次 1：开场画面",
-        script: "在这里输入第一场剧本描述，或使用上方创意共创一键生成大纲。",
-        locked: false,
-        needs_update: false,
-      },
-    ],
+    scenes: [],
     assets: [],
     clips: [],
     agent_logs: [],
@@ -313,20 +303,20 @@ export function deleteProject(
   const keys = Object.keys(map.projects);
 
   if (keys.length <= 1) {
-    // Protect against emptying the draft box: reset to demo project
-    const demo = createDemoWorkspaceState();
+    // Protect against emptying the draft box: reset to a clean blank project
+    const blank = createBlankProject("my_project", "未命名项目");
     const freshMap: StoredProjectMap = {
       version: 1,
       projects: {
-        [demo.project_id]: sanitizeSnapshot(demo),
+        [blank.project_id]: sanitizeSnapshot(blank),
       },
     };
     writeProjectMap(freshMap, storage);
-    setActiveProjectId(demo.project_id, storage);
+    setActiveProjectId(blank.project_id, storage);
     return {
       deleted: Boolean(map.projects[projectId]),
       fallbackUsed: true,
-      activeState: demo,
+      activeState: blank,
       projects: listProjects(storage),
     };
   }
@@ -337,7 +327,7 @@ export function deleteProject(
 
   const remaining = listProjects(storage);
   const nextId = remaining[0]?.project_id;
-  const activeState = (nextId && loadProjectSnapshot(nextId, storage)) || createDemoWorkspaceState();
+  const activeState = (nextId && loadProjectSnapshot(nextId, storage)) || createBlankProject();
   return {
     deleted: existed,
     fallbackUsed: false,
@@ -357,9 +347,9 @@ export function loadInitialWorkspaceState(storage?: StorageLike): DirectorWorksp
     const first = loadProjectSnapshot(projects[0].project_id, storage);
     if (first) return first;
   }
-  const demo = createDemoWorkspaceState();
-  saveProjectSnapshot(demo, storage);
-  return demo;
+  const blank = createBlankProject("my_project", "未命名项目");
+  saveProjectSnapshot(blank, storage);
+  return blank;
 }
 
 function inferSceneIdFromClipId(clipId: string): string {

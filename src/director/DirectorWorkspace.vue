@@ -156,11 +156,11 @@
             <div class="spec-grid-2">
               <label class="field">
                 <span>项目 ID</span>
-                <input v-model="state.project_id" type="text" placeholder="tea_tvc_demo" />
+                <input v-model="state.project_id" type="text" placeholder="my_project" />
               </label>
               <label class="field">
                 <span>项目标题</span>
-                <input v-model="state.title" type="text" placeholder="青瓷茶罐 TVC" />
+                <input v-model="state.title" type="text" placeholder="未命名项目" />
               </label>
               <label class="field">
                 <span>体裁 Preset</span>
@@ -343,6 +343,9 @@
             <div class="tab-tip">
               修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次。
             </div>
+            <div v-if="state.scenes.length === 0" class="empty-state-box">
+              当前暂无剧本场次。在左侧创意共创台输入想法并点击「一键生成/更新大纲」，或点击右上角「+ 新增场次」手动创建。
+            </div>
             <div
               v-for="scene in state.scenes"
               :key="scene.scene_id"
@@ -380,6 +383,9 @@
           <div v-else-if="activeCenterTab === 'assets'" class="assets-tab-wrap">
             <div class="tab-tip">
               <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。
+            </div>
+            <div v-if="state.assets.length === 0" class="empty-state-box">
+              当前暂无资产。在左侧创意共创台生成剧本后点击「资产统筹 Agent」，或点击右上角「+ 新增资产」手动创建。
             </div>
             <div class="asset-grid">
               <div v-for="asset in state.assets" :key="asset.asset_id" class="glass-card asset-card">
@@ -428,6 +434,9 @@
           <div v-else class="clip-list">
             <div class="tab-tip">
               支持 <code>↑/↓</code> 调整粗剪播放顺序、可视化勾选视觉参考图（受当前硬件档位上限保护），默认 <code>chain_from_prev: false</code>。
+            </div>
+            <div v-if="state.clips.length === 0" class="empty-state-box">
+              当前暂无分镜镜头。先完成剧本与资产，再点击「分镜导演 Agent」编译，或点击右上角「+ 新增镜头」手动创建。
             </div>
             <div
               v-for="(clip, idx) in state.clips"
@@ -700,8 +709,8 @@
               >
                 一键导出 ZIP (JSON+MD+CSV)
               </button>
-              <button type="button" class="dw-btn small full-btn" @click="resetDemo">
-                重置示例项目
+              <button type="button" class="dw-btn small danger full-btn" @click="clearCurrentProject">
+                清空当前项目
               </button>
             </div>
             <div v-if="exportMessage" class="export-msg">{{ exportMessage }}</div>
@@ -776,7 +785,6 @@ import {
   addScene,
   applyHardwareTier,
   clearCoCreationMessages,
-  createDemoWorkspaceState,
   generateOutlineFromCoCreation,
   runAgentForScene,
   sendCoCreationMessage,
@@ -957,7 +965,8 @@ export default Vue.extend({
     },
     onCreateBlankProject(): void {
       this.persistCurrentStateNow();
-      const blank = createBlankProject();
+      const stamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 12);
+      const blank = createBlankProject(`project_${stamp}`, "未命名项目");
       saveProjectSnapshot(blank);
       this.applyLoadedState(blank, `已新建空白项目：${blank.project_id}`);
       this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
@@ -972,14 +981,14 @@ export default Vue.extend({
       const targetId = this.state.project_id;
       const targetTitle = this.state.title || targetId;
       const confirmed = window.confirm(
-        `确定要删除本地草稿「${targetTitle} (${targetId})」吗？\n若为最后 1 个草稿，将自动回退为示例项目。`,
+        `确定要删除本地草稿「${targetTitle} (${targetId})」吗？\n若为最后 1 个草稿，将自动重置为干净空白项目。`,
       );
       if (!confirmed) return;
       const res = deleteProject(targetId);
       this.applyLoadedState(
         res.activeState,
         res.fallbackUsed
-          ? "已触发最后项目保护，自动回退为茶罐 TVC 示例项目"
+          ? "已触发最后项目保护，自动重置为干净空白项目"
           : `已删除项目 ${targetId}，已切换至 ${res.activeState.title}`,
       );
       this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
@@ -1037,10 +1046,14 @@ export default Vue.extend({
         this.importErrors = res.errors;
       }
     },
-    resetDemo(): void {
-      const demo = createDemoWorkspaceState();
-      saveProjectSnapshot(demo);
-      this.applyLoadedState(demo, "已重置为茶罐 TVC 示例项目");
+    clearCurrentProject(): void {
+      const confirmed = window.confirm(
+        `确定要清空当前项目「${this.state.title || this.state.project_id}」的所有场次、资产、分镜与共创记录吗？`,
+      );
+      if (!confirmed) return;
+      const blank = createBlankProject(this.state.project_id || "my_project", "未命名项目");
+      saveProjectSnapshot(blank);
+      this.applyLoadedState(blank, "已清空当前项目，恢复为干净空白状态");
       this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
     },
     onHardwareTierChange(event: Event): void {
@@ -1625,6 +1638,17 @@ export default Vue.extend({
     font-family: "JetBrains Mono", monospace;
     color: var(--pa-accent-text);
   }
+}
+
+.empty-state-box {
+  padding: 28px 18px;
+  border-radius: 12px;
+  border: 1px dashed var(--pa-border-subtle);
+  background: var(--pa-glass-card);
+  color: var(--pa-text-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .scene-list,

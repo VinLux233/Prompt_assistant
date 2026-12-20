@@ -12,6 +12,7 @@ import {
   duplicateProject,
   importManifestToWorkspaceState,
   listProjects,
+  loadInitialWorkspaceState,
   loadProjectSnapshot,
   saveProjectSnapshot,
   type StorageLike,
@@ -62,11 +63,26 @@ describe("director storage & manifest import (TDD)", () => {
     deleteProject("new_ad_01", store);
     expect(listProjects(store).length).toBe(1);
 
-    // Attempt to delete the last remaining project -> protected & falls back to demo
+    // Attempt to delete the last remaining project -> protected & falls back to clean blank project
     const delLast = deleteProject("tea_tvc_demo", store);
     expect(delLast.fallbackUsed).toBe(true);
-    expect(delLast.activeState.project_id).toBe("tea_tvc_demo");
+    expect(delLast.activeState.project_id).toBe("my_project");
+    expect(delLast.activeState.scenes).toEqual([]);
+    expect(delLast.activeState.assets).toEqual([]);
+    expect(delLast.activeState.clips).toEqual([]);
     expect(listProjects(store).length).toBe(1);
+  });
+
+  it("loads a clean blank project by default when storage is empty (no demo test data)", () => {
+    const store = createMemoryStorage();
+    const initial = loadInitialWorkspaceState(store);
+    expect(initial.project_id).toBe("my_project");
+    expect(initial.title).toBe("未命名项目");
+    expect(initial.creative_brief).toBe("");
+    expect(initial.scenes).toEqual([]);
+    expect(initial.assets).toEqual([]);
+    expect(initial.clips).toEqual([]);
+    expect(initial.coCreationMessages).toEqual([]);
   });
 
   it("imports valid v1.1 fixture 00_valid_minimal.json 1:1 and re-exports cleanly", () => {
