@@ -214,6 +214,14 @@
                   </option>
                 </select>
               </label>
+              <label class="field">
+                <span>单集目标时长</span>
+                <select v-model.number="state.target_duration_sec">
+                  <option v-for="sec in targetDurationOptions" :key="sec" :value="sec">
+                    {{ sec }} 秒 (~{{ Math.round(sec / 5) }} 镜)
+                  </option>
+                </select>
+              </label>
             </div>
             <label class="field">
               <span>创意简报（Creative Brief）</span>
@@ -223,6 +231,51 @@
                 placeholder="输入核心视觉风格、节奏与产品卖点..."
               />
             </label>
+
+            <!-- 二级目录：剧集 / 单元规划（折叠区） -->
+            <div class="units-box">
+              <div class="units-head">
+                <span class="mono-tag">剧集 / 单元 ({{ state.episode_units.length }})</span>
+                <div class="inline-actions ml-auto">
+                  <button type="button" class="dw-btn small" @click="onAddEpisodeUnit">+ 单元</button>
+                  <button
+                    type="button"
+                    class="dw-btn small"
+                    @click="unitsCollapsed = !unitsCollapsed"
+                  >
+                    {{ unitsCollapsed ? "展开" : "收起" }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="!unitsCollapsed" class="units-list">
+                <div v-if="state.episode_units.length === 0" class="units-empty">
+                  长剧集/系列片可在此规划 EP01/EP02 二级单元目录，再聚焦当前单元精写剧本。
+                </div>
+                <div
+                  v-for="u in state.episode_units"
+                  :key="u.unit_id"
+                  class="unit-row"
+                  :class="{ active: state.active_unit_id === u.unit_id }"
+                >
+                  <button
+                    type="button"
+                    class="unit-id-btn"
+                    :title="`切换当前精修单元为 ${u.unit_id}`"
+                    @click="state.active_unit_id = u.unit_id"
+                  >
+                    {{ u.unit_id }}
+                  </button>
+                  <input v-model="u.title" type="text" class="inline-input unit-title" placeholder="单元标题" />
+                  <button
+                    type="button"
+                    class="dw-btn small danger"
+                    @click="onRemoveEpisodeUnit(u.unit_id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
           <div v-else class="spec-summary-line">
             <span class="mono-tag">{{ state.project_id }}</span>
@@ -542,7 +595,15 @@
                   </select>
                   <button
                     type="button"
-                    class="dw-btn small danger ml-auto"
+                    class="dw-btn small accent ml-auto"
+                    title="带入提示词助手用专业词库精修后一键回填"
+                    @click="onStartRefine('asset', asset.asset_id, asset.name || asset.asset_id, asset.prompt)"
+                  >
+                    ✨ 提示词助手精修
+                  </button>
+                  <button
+                    type="button"
+                    class="dw-btn small danger"
                     @click="onRemoveAsset(asset.asset_id)"
                   >
                     删除
@@ -628,6 +689,14 @@
                     @click="onMoveClip(clip.clip_id, 'down')"
                   >
                     ↓
+                  </button>
+                  <button
+                    type="button"
+                    class="dw-btn small accent"
+                    title="带入提示词助手用专业词库精修后一键回填"
+                    @click="onStartRefine('clip', clip.clip_id, clip.clip_id, clip.prompt)"
+                  >
+                    ✨ 提示词助手精修
                   </button>
                   <button
                     type="button"
@@ -1021,11 +1090,16 @@ import {
   type PreflightUndoSnapshot,
 } from "./preflight";
 import {
+  applyCommittedRefineToState,
   clearPendingBridgePrompt,
+  consumeCommittedRefine,
   consumePendingBridgePrompt,
   getPendingBridgePrompt,
+  startRefineFromDirector,
   subscribeBridgePrompt,
+  subscribeCommittedRefine,
   type BridgePromptPayload,
+  type RefineTargetType,
 } from "./promptBridge";
 import {
   ACCEL_PRESETS,
@@ -1050,12 +1124,15 @@ import {
 import {
   GENRE_LABELS,
   HARDWARE_LABELS,
+  TARGET_DURATION_OPTIONS,
+  addEpisodeUnit,
   addScene,
   applyHardwareTier,
   clearCoCreationMessages,
   extractAllProjectAssets,
   generateAllProjectStoryboards,
   generateOutlineFromCoCreation,
+  removeEpisodeUnit,
   rewriteSingleScene,
   runAgentForScene,
   sendCoCreationMessage,
@@ -1103,6 +1180,8 @@ export default Vue.extend({
       projects: listProjects() as ProjectSummary[],
       activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
       specCollapsed: false as boolean,
+      unitsCollapsed: true as boolean,
+      targetDurationOptions: TARGET_DURATION_OPTIONS,
       activeSceneId: initial.scenes[0]?.scene_id || "SC01",
       busyAgentKey: "" as string,
       coCreationBusy: false as boolean,
@@ -1140,6 +1219,7 @@ export default Vue.extend({
           ? `clip:${initial.clips[0].clip_id}`
           : "") as string,
       unsubscribeBridge: null as (() => void) | null,
+      unsubscribeCommittedRefine: null as (() => void) | null,
       lastPreflightUndo: null as PreflightUndoSnapshot | null,
       genrePresets: GENRE_PRESETS,
       hardwareTiers: HARDWARE_TIERS,
@@ -1160,6 +1240,16 @@ export default Vue.extend({
         this.bridgeTargetKey = this.pickDefaultBridgeTarget();
       }
     });
+    const pendingCommit = consumeCommittedRefine();
+    if (pendingCommit) {
+      this.handleCommittedRefine(pendingCommit);
+    }
+    this.unsubscribeCommittedRefine = subscribeCommittedRefine((payload) => {
+      if (payload) {
+        const consumed = consumeCommittedRefine();
+        if (consumed) this.handleCommittedRefine(consumed);
+      }
+    });
   },
   watch: {
     state: {
@@ -1178,6 +1268,10 @@ export default Vue.extend({
     if (this.unsubscribeBridge) {
       this.unsubscribeBridge();
       this.unsubscribeBridge = null;
+    }
+    if (this.unsubscribeCommittedRefine) {
+      this.unsubscribeCommittedRefine();
+      this.unsubscribeCommittedRefine = null;
     }
   },
   computed: {
@@ -1349,6 +1443,35 @@ export default Vue.extend({
     onHardwareTierChange(event: Event): void {
       const val = (event.target as HTMLSelectElement).value as HardwareTier;
       applyHardwareTier(this.state, val);
+    },
+    onAddEpisodeUnit(): void {
+      const created = addEpisodeUnit(this.state);
+      this.unitsCollapsed = false;
+      this.exportMessage = `已新增剧集单元 ${created.unit_id}`;
+    },
+    onRemoveEpisodeUnit(unitId: string): void {
+      removeEpisodeUnit(this.state, unitId);
+    },
+    onStartRefine(
+      targetType: RefineTargetType,
+      targetId: string,
+      label: string,
+      promptText: string,
+    ): void {
+      this.persistCurrentStateNow();
+      startRefineFromDirector({ targetType, targetId, label, promptText });
+    },
+    handleCommittedRefine(payload: {
+      targetType: RefineTargetType;
+      targetId: string;
+      label: string;
+      refinedPrompt: string;
+      timestamp: string;
+    }): void {
+      if (applyCommittedRefineToState(this.state, payload)) {
+        this.activeCenterTab = payload.targetType === "asset" ? "assets" : "clips";
+        this.exportMessage = `✓ 已从提示词助手回填：${payload.label}`;
+      }
     },
     onAddScene(): void {
       const created = addScene(this.state);
@@ -2140,6 +2263,63 @@ export default Vue.extend({
     gap: 8px;
     font-size: 11.5px;
     color: var(--pa-text-muted);
+  }
+}
+
+.units-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--pa-border-subtle);
+
+  .units-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .units-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 110px;
+    overflow-y: auto;
+  }
+
+  .units-empty {
+    font-size: 11px;
+    color: var(--pa-text-muted);
+    line-height: 1.4;
+  }
+
+  .unit-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+
+    &.active .unit-id-btn {
+      background: var(--pa-pill-sel-bg);
+      border-color: var(--pa-pill-sel-border);
+      color: var(--pa-pill-sel-text);
+    }
+  }
+
+  .unit-id-btn {
+    border: 1px solid var(--pa-border-subtle);
+    background: var(--pa-glass-pill);
+    color: var(--pa-text-2);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10.5px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    flex: none;
+  }
+
+  .unit-title {
+    flex: 1;
+    min-width: 0;
   }
 }
 

@@ -23,6 +23,9 @@ function createSixSceneShortDramaState(): DirectorWorkspaceState {
     genre_preset: "short_drama",
     hardware_tier: "entry_8g",
     creative_brief: "9:16 竖屏悬疑反转短剧：雨夜茶馆内，女主揭穿假茶商阴谋。",
+    target_duration_sec: 90,
+    episode_units: [],
+    active_unit_id: null,
     scenes: [
       { scene_id: "SC01", title: "场次 1：雨夜推门", script: "暴雨倾盆，林晚推开木门走进茶馆，手里攥着一枚裂纹玉佩。", locked: false, needs_update: false },
       { scene_id: "SC02", title: "场次 2：茶商挑衅", script: "周老板轻蔑地将假青瓷茶罐推到桌中央，冷笑质疑林晚身份。", locked: false, needs_update: false },

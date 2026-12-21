@@ -12,6 +12,7 @@ import {
   type DirectorClip,
   type DirectorScene,
   type DirectorWorkspaceState,
+  type EpisodeUnit,
 } from "./state";
 
 export const STORAGE_KEY = "prompt_assistant_director_projects_v1";
@@ -38,6 +39,9 @@ export interface StoredProjectSnapshot {
   genre_preset: GenrePreset;
   hardware_tier: HardwareTier;
   creative_brief: string;
+  target_duration_sec?: number;
+  episode_units?: EpisodeUnit[];
+  active_unit_id?: string | null;
   scenes: DirectorScene[];
   assets: ManifestAsset[];
   clips: DirectorClip[];
@@ -143,6 +147,18 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
     genre_preset: state.genre_preset,
     hardware_tier: state.hardware_tier,
     creative_brief: String(state.creative_brief || ""),
+    target_duration_sec:
+      typeof state.target_duration_sec === "number" && state.target_duration_sec > 0
+        ? state.target_duration_sec
+        : 90,
+    episode_units: deepClone(
+      (state.episode_units || []).map((u) => ({
+        unit_id: String(u.unit_id),
+        title: String(u.title),
+        summary: String(u.summary || ""),
+      })),
+    ),
+    active_unit_id: state.active_unit_id ?? null,
     scenes: deepClone(
       (state.scenes || []).map((s) => ({
         scene_id: String(s.scene_id),
@@ -183,6 +199,12 @@ function hydrateSnapshot(snap: StoredProjectSnapshot): DirectorWorkspaceState {
     genre_preset: snap.genre_preset,
     hardware_tier: snap.hardware_tier,
     creative_brief: snap.creative_brief || "",
+    target_duration_sec:
+      typeof snap.target_duration_sec === "number" && snap.target_duration_sec > 0
+        ? snap.target_duration_sec
+        : 90,
+    episode_units: deepClone(snap.episode_units || []),
+    active_unit_id: snap.active_unit_id ?? null,
     scenes: deepClone(snap.scenes || []),
     assets: deepClone(snap.assets || []),
     clips: deepClone(snap.clips || []),
@@ -302,6 +324,9 @@ export function createBlankProject(
     genre_preset: "commercial_tvc",
     hardware_tier: "flagship_24g",
     creative_brief: "",
+    target_duration_sec: 90,
+    episode_units: [],
+    active_unit_id: null,
     scenes: [],
     assets: [],
     clips: [],
@@ -471,6 +496,9 @@ export function importManifestToWorkspaceState(
     genre_preset: manifest.genre_preset,
     hardware_tier: manifest.hardware_tier,
     creative_brief: `导入自 project_manifest.json (${manifest.project_id})`,
+    target_duration_sec: 90,
+    episode_units: [],
+    active_unit_id: null,
     scenes,
     assets: deepClone(manifest.assets),
     clips,

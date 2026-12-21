@@ -495,6 +495,8 @@ export default Vue.extend({
     mounted() {
         document.documentElement.setAttribute("data-theme", this.theme)
         window.addEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
+        window.addEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
+        window.addEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
         if (this.$route?.query?.admin === "1" || window.location.search.includes("admin=1")) {
             setTimeout(() => {
                 window.dispatchEvent(new CustomEvent("open-admin-login"))
@@ -503,10 +505,15 @@ export default Vue.extend({
     },
     beforeDestroy() {
         window.removeEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
+        window.removeEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
+        window.removeEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
     },
     methods: {
         onOpenDirectorWithPrompt() {
             this.activeMode = "director"
+        },
+        onOpenAssistantRefine() {
+            this.activeMode = "assistant"
         },
         toggleTheme() {
             this.theme = this.theme === "dark" ? "light" : "dark"

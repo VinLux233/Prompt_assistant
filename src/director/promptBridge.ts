@@ -1,18 +1,65 @@
+import type { DirectorWorkspaceState } from "./state";
+
 export interface BridgePromptPayload {
   prompt: string;
   source: string;
   timestamp: string;
 }
 
+export type RefineTargetType = "asset" | "clip";
+
+export interface RefineSession {
+  targetType: RefineTargetType;
+  targetId: string;
+  label: string;
+  promptText: string;
+  timestamp: string;
+}
+
+export interface CommittedRefinePayload {
+  targetType: RefineTargetType;
+  targetId: string;
+  label: string;
+  refinedPrompt: string;
+  timestamp: string;
+}
+
 type BridgeListener = (payload: BridgePromptPayload | null) => void;
+type RefineListener = (session: RefineSession | null) => void;
+type CommittedRefineListener = (payload: CommittedRefinePayload | null) => void;
 
 let pendingPayload: BridgePromptPayload | null = null;
+let activeRefineSession: RefineSession | null = null;
+let pendingCommittedRefine: CommittedRefinePayload | null = null;
+
 const listeners = new Set<BridgeListener>();
+const refineListeners = new Set<RefineListener>();
+const committedListeners = new Set<CommittedRefineListener>();
 
 function notifyListeners(): void {
   for (const listener of listeners) {
     try {
       listener(pendingPayload);
+    } catch {
+      // Ignore individual subscriber errors
+    }
+  }
+}
+
+function notifyRefineListeners(): void {
+  for (const listener of refineListeners) {
+    try {
+      listener(activeRefineSession);
+    } catch {
+      // Ignore individual subscriber errors
+    }
+  }
+}
+
+function notifyCommittedListeners(): void {
+  for (const listener of committedListeners) {
+    try {
+      listener(pendingCommittedRefine);
     } catch {
       // Ignore individual subscriber errors
     }
@@ -58,4 +105,100 @@ export function subscribeBridgePrompt(listener: BridgeListener): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+export function startRefineFromDirector(input: {
+  targetType: RefineTargetType;
+  targetId: string;
+  label: string;
+  promptText: string;
+}): RefineSession {
+  activeRefineSession = {
+    targetType: input.targetType,
+    targetId: input.targetId,
+    label: input.label || input.targetId,
+    promptText: String(input.promptText || ""),
+    timestamp: new Date().toISOString(),
+  };
+  notifyRefineListeners();
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(
+      new CustomEvent("director-open-assistant-refine", { detail: activeRefineSession }),
+    );
+  }
+  return activeRefineSession;
+}
+
+export function getActiveRefineSession(): RefineSession | null {
+  return activeRefineSession;
+}
+
+export function cancelRefineSession(): void {
+  activeRefineSession = null;
+  notifyRefineListeners();
+}
+
+export function subscribeRefineSession(listener: RefineListener): () => void {
+  refineListeners.add(listener);
+  return () => {
+    refineListeners.delete(listener);
+  };
+}
+
+export function commitRefineBackToDirector(newPrompt: string): CommittedRefinePayload | null {
+  if (!activeRefineSession) return null;
+  const cleaned = String(newPrompt || "").trim();
+  if (!cleaned) return null;
+
+  pendingCommittedRefine = {
+    targetType: activeRefineSession.targetType,
+    targetId: activeRefineSession.targetId,
+    label: activeRefineSession.label,
+    refinedPrompt: cleaned,
+    timestamp: new Date().toISOString(),
+  };
+  activeRefineSession = null;
+  notifyRefineListeners();
+  notifyCommittedListeners();
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(
+      new CustomEvent("director-commit-refine", { detail: pendingCommittedRefine }),
+    );
+  }
+  return pendingCommittedRefine;
+}
+
+export function getCommittedRefine(): CommittedRefinePayload | null {
+  return pendingCommittedRefine;
+}
+
+export function consumeCommittedRefine(): CommittedRefinePayload | null {
+  const current = pendingCommittedRefine;
+  pendingCommittedRefine = null;
+  notifyCommittedListeners();
+  return current;
+}
+
+export function subscribeCommittedRefine(listener: CommittedRefineListener): () => void {
+  committedListeners.add(listener);
+  return () => {
+    committedListeners.delete(listener);
+  };
+}
+
+export function applyCommittedRefineToState(
+  state: DirectorWorkspaceState,
+  payload: CommittedRefinePayload,
+): boolean {
+  if (payload.targetType === "asset") {
+    const target = state.assets.find((a) => a.asset_id === payload.targetId);
+    if (!target) return false;
+    target.prompt = payload.refinedPrompt;
+    return true;
+  }
+  const clip = state.clips.find((c) => c.clip_id === payload.targetId);
+  if (!clip) return false;
+  clip.prompt = payload.refinedPrompt;
+  return true;
 }

@@ -1,5 +1,25 @@
 <template>
     <div class="CascadeAssistantShell">
+        <!-- 导演工作台双向精修轻量顶栏（仅从导演台携带待精修卡片进入时显示） -->
+        <div v-if="directorRefineSession" class="director-refine-bar">
+            <span class="drb-tag">🎬 正在精修导演台</span>
+            <strong class="drb-label">{{ directorRefineSession.label }}</strong>
+            <span class="drb-origin" :title="directorRefineSession.promptText">
+                原词：{{ directorRefineSession.promptText || "(空)" }}
+            </span>
+            <div class="drb-actions">
+                <button
+                    type="button"
+                    class="drb-btn primary"
+                    :disabled="!displayOutput && !directorRefineSession.promptText"
+                    @click="doCommitRefineToDirector"
+                >
+                    ✓ 一键回填导演台
+                </button>
+                <button type="button" class="drb-btn" @click="doCancelDirectorRefine">取消</button>
+            </div>
+        </div>
+
         <!-- 全局毛玻璃 Toast 悬浮通知 -->
         <transition name="toast-slide">
             <div v-if="toastMessage" class="pa-toast" :class="`toast-${toastType}`">
@@ -1695,7 +1715,14 @@ import {
     clearPromptHistory,
 } from "../../utils/usageAndHistory.js"
 import { findDuplicateOption, detectSoftConflicts } from "../../utils/conflictDetector.js"
-import { sendPromptToDirector } from "../../director/promptBridge"
+import {
+    cancelRefineSession,
+    commitRefineBackToDirector,
+    getActiveRefineSession,
+    sendPromptToDirector,
+    subscribeRefineSession,
+    type RefineSession,
+} from "../../director/promptBridge"
 import {
     isCloudEnabled,
     getSavedAuthorName,
@@ -1808,6 +1835,8 @@ export default Vue.extend({
             searchQuery: "" as string,
             dragIndex: null as number | null,
             justCopied: false,
+            directorRefineSession: getActiveRefineSession() as RefineSession | null,
+            unsubDirectorRefine: null as (() => void) | null,
             copyTimer: null as any,
             negativeExpanded: false,
             autoNegativeEnabled: true,
@@ -2145,6 +2174,12 @@ export default Vue.extend({
         window.addEventListener("open-admin-login", this.openAdminLogin)
         window.addEventListener("open-onboarding-guide", this.reopenOnboarding)
         window.addEventListener("keydown", this.onGlobalKeydown)
+        this.unsubDirectorRefine = subscribeRefineSession((session) => {
+            this.directorRefineSession = session
+            if (session && session.promptText && !this.chineseDescription) {
+                this.chineseDescription = session.promptText
+            }
+        })
         this.unsubAdminAuth = onAdminAuthChange(async (user: any) => {
             if (user) {
                 this.isAdminMode = true
@@ -2166,6 +2201,9 @@ export default Vue.extend({
         window.removeEventListener("keydown", this.onGlobalKeydown)
         if (typeof this.unsubAdminAuth === "function") {
             this.unsubAdminAuth()
+        }
+        if (typeof this.unsubDirectorRefine === "function") {
+            this.unsubDirectorRefine()
         }
     },
     methods: {
@@ -3483,6 +3521,17 @@ export default Vue.extend({
             if (!textToSend) return
             sendPromptToDirector(textToSend, "提示词助手")
             this.showToast("🎬 已发送至导演工作台")
+        },
+        doCommitRefineToDirector() {
+            if (!this.directorRefineSession) return
+            const refined = (this.displayOutput || this.directorRefineSession.promptText || "").trim()
+            if (!refined) return
+            commitRefineBackToDirector(refined)
+            this.showToast("✓ 已回填精修提示词至导演工作台")
+        },
+        doCancelDirectorRefine() {
+            cancelRefineSession()
+            this.showToast("已退出导演台精修模式", "info")
         },
         doCopyNegative() {
             if (!this.compiledNegative) return
@@ -7591,6 +7640,64 @@ export default Vue.extend({
     &:disabled {
         opacity: 0.42;
         cursor: not-allowed;
+    }
+}
+
+.director-refine-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    margin-bottom: 8px;
+    border-radius: 12px;
+    background: var(--pa-pill-sel-bg, rgba(56, 189, 248, 0.14));
+    border: 1px solid var(--pa-pill-sel-border, rgba(56, 189, 248, 0.48));
+    color: var(--pa-text-1, #e2e8f0);
+    font-size: 12px;
+
+    .drb-tag {
+        font-weight: 700;
+        color: var(--pa-accent-text, #38bdf8);
+        white-space: nowrap;
+    }
+
+    .drb-label {
+        white-space: nowrap;
+    }
+
+    .drb-origin {
+        flex: 1;
+        min-width: 140px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        opacity: 0.82;
+        font-size: 11.5px;
+    }
+
+    .drb-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+    }
+
+    .drb-btn {
+        border: 1px solid var(--pa-border-subtle, rgba(148, 163, 184, 0.3));
+        background: var(--pa-glass-pill, rgba(255, 255, 255, 0.08));
+        color: var(--pa-text-1, #e2e8f0);
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+
+        &.primary {
+            background: linear-gradient(135deg, #38bdf8, #8b5cf6);
+            border-color: transparent;
+            color: #ffffff;
+        }
     }
 }
 </style>

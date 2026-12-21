@@ -46,9 +46,9 @@ export const DIRECTOR_AGENT_PROMPTS = {
   asset_coordinator:
     "请从给定单场剧本中提取最核心的 1 个视觉道具/角色/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
   project_asset_coordinator:
-    "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含音频 voice，通常 4~8 个，严禁敷衍只返回 1 条）。所有英文生图提示词必须共享统一的影调与色彩科学。严格输出单个 JSON 对象：{\"assets\":[{\"asset_id\":\"英文下划线ID(如char_hero/scene_room/prop_item)\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"Detailed English visual prompt with unified lighting and clean composition\"}]}。",
+    "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含 voice，通常 4~8 个，严禁敷衍只返回 1 条）。构图硬规范：1) character 必须为全身三视图（full-body turnaround sheet, front/side/back views, head-to-toe，不强制限定 16:9，严禁半身像），且可为核心 hero 主角额外补出 1 张定妆细节板（asset_id 命名如 <char_id>_detail，含面部微表情/手部细节/固定角度定妆）；2) scene 必须为大广角全场景建立镜头（ultra-wide establishing vista, massive scale, atmospheric depth），禁止缩成狭小大厅；3) prop 为影棚微距清晰主体。所有英文生图词统一影调与色彩科学。严格输出 JSON：{\"assets\":[{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"Detailed English visual prompt\"}]}。",
   storyboard_director:
-    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请按本场戏剧节拍将目标场次拆解为 2~4 个可拍短镜头（禁止只敷衍输出 1 条），默认使用 Ref2VA 轨道并严格从给定的「全剧可用视觉资产字典」中挑选 ref_asset_ids（禁止编造不存在的 ID，禁止放入 voice 类型 ID）。严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt\":\"Detailed English single-shot prompt with action beat, micro-expression, camera movement, and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
+    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请结合单集目标时长（target_duration_sec）与本场戏剧节拍自由拆解可拍短镜头（不设固定镜数死限），紧承上一场尾镜（prev_clip_tail）保持视听/动作/视线连续。默认使用 Ref2VA 轨道并严格从「全剧可用视觉资产字典」选取 ref_asset_ids（禁止编造或填入 voice）。请使用呼吸感节奏混排帧数：空镜/史诗全景 141 或 175 帧，常规叙事/微表情 124 帧，强冲突动作快切 73 帧（单镜严格 <= 243 帧）。严格输出 JSON：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt\":\"Detailed English single-shot prompt with action beat, micro-expression, camera movement, and audio cues\"}]}。注意 width/height 为 32 倍数，frames 满足 (frames-5)%17==0。",
   qa_reviewer:
     "请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
 } as const;
@@ -83,6 +83,7 @@ export function buildProjectAssetUserPrompt(input: {
     `项目标题：${input.title}`,
     `体裁与画幅：${input.genre_preset} / ${aspect} / 硬件档位 ${input.hardware_tier}`,
     `创意简报：${input.creative_brief || "(无)"}`,
+    `资产构图硬要求：角色=全身三视图(full-body turnaround sheet, front/side/back, 禁半身像) + 核心主角按需补 <char_id>_detail 定妆细节板；场景=大广角全场景建立镜头(ultra-wide establishing vista)；道具=微距清晰主体。`,
     `已有资产 ID（请勿重复修改，仅补充缺失资产）：${input.existingAssetIds.join(", ") || "无"}`,
     `全剧场次清单（共 ${input.scenes.length} 场）：\n${sceneLines}`,
   ].join("\n\n");
@@ -96,6 +97,8 @@ export function buildSceneStoryboardUserPrompt(input: {
   sceneIndex: number;
   totalScenes: number;
   visualAssets: Array<{ asset_id: string; name?: string; type: string }>;
+  target_duration_sec?: number;
+  prev_clip_tail?: string | null;
 }): string {
   const isVertical =
     input.genre_preset === "short_drama" || /竖屏|9:16/.test(input.creative_brief);
@@ -106,7 +109,7 @@ export function buildSceneStoryboardUserPrompt(input: {
     : input.hardware_tier === "entry_8g"
       ? "768x448"
       : "1152x640";
-  const recFrames = input.hardware_tier === "entry_8g" ? 73 : 124;
+  const targetDuration = input.target_duration_sec || 90;
   const maxRefs = REF2VA_MAX_REFS[input.hardware_tier];
   const assetDict =
     input.visualAssets.length > 0
@@ -116,12 +119,19 @@ export function buildSceneStoryboardUserPrompt(input: {
       : "无（可使用空数组 ref_asset_ids: []）";
   const shotPrefix = `SH${String((input.sceneIndex + 1) * 10).padStart(3, "0")}`;
 
-  return [
+  const sections = [
     `当前拆解进度：第 ${input.sceneIndex + 1}/${input.totalScenes} 场（${input.scene.scene_id} · ${input.scene.title}）`,
-    `硬件档位：${input.hardware_tier}（视觉参考上限 <= ${maxRefs} 张；推荐分辨率 ${recRes}；推荐帧数 ${recFrames}；clip_id 前缀建议 ${shotPrefix}_C01, ${shotPrefix}_C02...）`,
+    `单集目标总时长：${targetDuration} 秒（按本场戏剧权重自由拆镜，混排 73f 快切 / 124f 叙事 / 141f–175f 慢呼吸空镜，单镜 <= 243f）`,
+    `硬件档位：${input.hardware_tier}（视觉参考上限 <= ${maxRefs} 张；推荐分辨率 ${recRes}；clip_id 前缀建议 ${shotPrefix}_C01, ${shotPrefix}_C02...）`,
+  ];
+  if (input.prev_clip_tail?.trim()) {
+    sections.push(`上一场尾镜衔接摘要（prev_clip_tail，请自然承接动作/视线/光影）：\n${input.prev_clip_tail.trim()}`);
+  }
+  sections.push(
     `全剧可用视觉资产字典（ref_asset_ids 只能从此列表选取，严禁编造或填入 voice）：\n${assetDict}`,
     `本场剧本正文：\n${input.scene.script}`,
-  ].join("\n\n");
+  );
+  return sections.join("\n\n");
 }
 
 export function buildAgentSystemPrompt(
@@ -231,7 +241,7 @@ export function snapToMultipleOf32(value: unknown, fallback: number): number {
 
 export function snapTo17kPlus5(value: unknown, fallback = 124): number {
   const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
-  const k = Math.max(1, Math.round((n - 5) / 17));
+  const k = Math.min(14, Math.max(1, Math.round((n - 5) / 17)));
   return k * 17 + 5;
 }
 

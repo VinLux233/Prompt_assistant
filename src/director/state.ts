@@ -100,12 +100,23 @@ export interface CoCreationSyncResult {
   skippedLockedSceneIds: string[];
 }
 
+export interface EpisodeUnit {
+  unit_id: string;
+  title: string;
+  summary: string;
+}
+
+export const TARGET_DURATION_OPTIONS = [60, 90, 120, 180] as const;
+
 export interface DirectorWorkspaceState {
   project_id: string;
   title: string;
   genre_preset: GenrePreset;
   hardware_tier: HardwareTier;
   creative_brief: string;
+  target_duration_sec: number;
+  episode_units: EpisodeUnit[];
+  active_unit_id: string | null;
   scenes: DirectorScene[];
   assets: ManifestAsset[];
   clips: DirectorClip[];
@@ -149,6 +160,9 @@ export function createDemoWorkspaceState(): DirectorWorkspaceState {
     genre_preset: "commercial_tvc",
     hardware_tier: "flagship_24g",
     creative_brief: "极简东方禅意茶室，清晨微光与轻柔茶雾，突出青瓷茶罐质感与沉稳旁白。",
+    target_duration_sec: 90,
+    episode_units: [],
+    active_unit_id: null,
     scenes: [
       {
         scene_id: "SC01",
@@ -271,6 +285,45 @@ export function toggleSceneLock(state: DirectorWorkspaceState, sceneId: string):
   const scene = state.scenes.find((s) => s.scene_id === sceneId);
   if (!scene) return;
   scene.locked = !scene.locked;
+}
+
+export function addEpisodeUnit(
+  state: DirectorWorkspaceState,
+  partial?: Partial<{ unit_id: string; title: string; summary: string }>,
+): EpisodeUnit {
+  if (!Array.isArray(state.episode_units)) {
+    state.episode_units = [];
+  }
+  const used = new Set(state.episode_units.map((u) => u.unit_id));
+  let idx = state.episode_units.length + 1;
+  let unitId = partial?.unit_id?.trim() || "";
+  if (!unitId || used.has(unitId)) {
+    while (used.has(`EP${String(idx).padStart(2, "0")}`)) {
+      idx += 1;
+    }
+    unitId = `EP${String(idx).padStart(2, "0")}`;
+  }
+  const unit: EpisodeUnit = {
+    unit_id: unitId,
+    title: partial?.title?.trim() || `第 ${idx} 集 / 单元`,
+    summary: partial?.summary?.trim() || "",
+  };
+  state.episode_units.push(unit);
+  if (!state.active_unit_id) {
+    state.active_unit_id = unit.unit_id;
+  }
+  return unit;
+}
+
+export function removeEpisodeUnit(state: DirectorWorkspaceState, unitId: string): boolean {
+  if (!Array.isArray(state.episode_units)) return false;
+  const idx = state.episode_units.findIndex((u) => u.unit_id === unitId);
+  if (idx < 0) return false;
+  state.episode_units.splice(idx, 1);
+  if (state.active_unit_id === unitId) {
+    state.active_unit_id = state.episode_units[0]?.unit_id ?? null;
+  }
+  return true;
 }
 
 export function addScene(state: DirectorWorkspaceState): DirectorScene {
@@ -919,6 +972,17 @@ export async function generateAllProjectStoryboards(
       buildLivingSpecContext(state),
       options?.customSkill,
     );
+    // Compute cross-scene continuity summary from previous scene's last clip
+    let prevClipTail: string | null = null;
+    if (sceneIndex > 0) {
+      const prevSceneId = state.scenes[sceneIndex - 1]?.scene_id;
+      const prevSceneClips = state.clips.filter((c) => c.scene_id === prevSceneId);
+      const lastPrevClip = prevSceneClips[prevSceneClips.length - 1];
+      if (lastPrevClip) {
+        prevClipTail = `[${lastPrevClip.clip_id} | ${lastPrevClip.track} | ${lastPrevClip.frames}f] ${lastPrevClip.prompt}`;
+      }
+    }
+
     const userPrompt = buildSceneStoryboardUserPrompt({
       genre_preset: state.genre_preset,
       hardware_tier: state.hardware_tier,
@@ -927,6 +991,8 @@ export async function generateAllProjectStoryboards(
       sceneIndex,
       totalScenes: state.scenes.length,
       visualAssets,
+      target_duration_sec: state.target_duration_sec || 90,
+      prev_clip_tail: prevClipTail,
     });
 
     try {
