@@ -69,6 +69,8 @@ export interface ManifestAsset {
   tier: AssetTier;
   status?: AssetStatus;
   prompt?: string;
+  prompt_zh?: string;
+  prompt_zh_dirty?: boolean;
   output_rel_path: string;
   candidate_prefix?: string;
   [key: string]: unknown;
@@ -93,6 +95,8 @@ export interface ManifestClip {
   final_rel_path: string;
   final_override?: Record<string, unknown>;
   prompt: string;
+  prompt_zh?: string;
+  prompt_zh_dirty?: boolean;
   [key: string]: unknown;
 }
 

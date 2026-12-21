@@ -30,6 +30,7 @@ export type AgentPromptKey =
   | "asset_coordinator"
   | "project_asset_coordinator"
   | "storyboard_director"
+  | "prompt_translator"
   | "qa_reviewer";
 
 export interface NormalizedClipsResult {
@@ -53,11 +54,13 @@ export const DIRECTOR_AGENT_PROMPTS = {
   scene_rewrite:
     "请严格按照用户的定向修改意见重写目标单场剧本（保持与前后场次的人物与影调连贯）。严格输出单个 JSON 对象：{\"title\":\"修改后的场次标题\",\"script\":\"重写后的可拍级中文剧本\"}。",
   asset_coordinator:
-    "请从给定单场剧本中提取最核心的 1 个视觉道具/角色/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
+    "请从给定单场剧本中提取最核心的 1 个视觉道具/角色/场景资产（不含音频），同时输出中文画面描述 prompt_zh 与完整流畅的电影级英文自然段 prompt（严禁零散逗号标签堆砌）。严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt_zh\":\"清晰可读的中文导演画面描述\",\"prompt\":\"A fluent, natural cinematic English paragraph describing the asset\"}。",
   project_asset_coordinator:
-    "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含 voice，通常 4~8 个，严禁敷衍只返回 1 条）。构图硬规范：1) character 必须为全身三视图（full-body turnaround sheet, front/side/back views, head-to-toe，不强制限定 16:9，严禁半身像），且可为核心 hero 主角额外补出 1 张定妆细节板（asset_id 命名如 <char_id>_detail，含面部微表情/手部细节/固定角度定妆）；2) scene 必须为大广角全场景建立镜头（ultra-wide establishing vista, massive scale, atmospheric depth），禁止缩成狭小大厅；3) prop 为影棚微距清晰主体。所有英文生图词统一影调与色彩科学。严格输出 JSON：{\"assets\":[{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"Detailed English visual prompt\"}]}。",
+    "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含 voice，通常 4~8 个，严禁敷衍只返回 1 条）。构图硬规范：1) character 必须为全身三视图（full-body turnaround sheet, front/side/back views, head-to-toe，严禁半身像），核心 hero 主角可按需补 1 张定妆细节板（<char_id>_detail）；2) scene 必须为大广角全场景建立镜头（ultra-wide establishing vista, massive scale, atmospheric depth），禁止缩成狭小大厅；3) prop 为影棚微距清晰主体、防乱码文字。每条资产必须同时输出 prompt_zh（中文导演描述）与 prompt（将中文意图书写并串联成一段完整流畅的电影级英文自然段，严禁零散逗号标签堆砌）。严格输出 JSON：{\"assets\":[{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt_zh\":\"清晰可读的中文导演画面描述\",\"prompt\":\"A fluent, cohesive cinematic English paragraph\"}]}。",
   storyboard_director:
-    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请结合单集目标时长（target_duration_sec）与本场戏剧节拍自由拆解可拍短镜头（不设固定镜数死限），紧承上一场尾镜（prev_clip_tail）保持视听/动作/视线连续。默认使用 Ref2VA 轨道并严格从「全剧可用视觉资产字典」选取 ref_asset_ids（禁止编造或填入 voice）。请使用呼吸感节奏混排帧数：空镜/史诗全景 141 或 175 帧，常规叙事/微表情 124 帧，强冲突动作快切 73 帧（单镜严格 <= 243 帧）。严格输出 JSON：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt\":\"Detailed English single-shot prompt with action beat, micro-expression, camera movement, and audio cues\"}]}。注意 width/height 为 32 倍数，frames 满足 (frames-5)%17==0。",
+    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请结合单集目标时长（target_duration_sec）与本场戏剧节拍自由拆解可拍短镜头，紧承上一场尾镜（prev_clip_tail）保持视听/动作/视线连续。默认使用 Ref2VA 轨道并严格从「全剧可用视觉资产字典」选取 ref_asset_ids（禁止编造或填入 voice）。使用呼吸感节奏混排帧数：空镜 141 或 175 帧，常规叙事 124 帧，动作快切 73 帧（单镜 <= 243 帧）。每条镜头必须同时输出 prompt_zh（中文分镜导演描述）与 prompt（完整流畅的电影级英文自然段，串起起势、动作、微表情、运镜与音效，严禁零散逗号标签堆砌）。严格输出 JSON：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt_zh\":\"清晰可读的中文分镜导演画面与声音描述\",\"prompt\":\"A fluent, natural cinematic English paragraph describing the single shot, camera movement, micro-expression, and ambient audio\"}]}。注意 width/height 为 32 倍数，frames 满足 (frames-5)%17==0。",
+  prompt_translator:
+    "你是影视级双语视觉提示词编译器。请将用户修改后的中文画面描述，结合项目体裁、画风设定（Living Spec）与构图硬规范（角色全身三视图/主角细节板、场景大广角建立镜头、防乱码文字），编译为一段完整、流畅、富有画面感的电影级英文自然段（严禁零散逗号标签堆砌，直接用于 AI 生图/视频模型）。严格输出单个 JSON 对象：{\"prompt\":\"A fluent, cohesive cinematic English paragraph\"}。",
   qa_reviewer:
     "请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
 } as const;
@@ -73,6 +76,7 @@ const PROMPT_KEY_STAGE_MAP: Record<AgentPromptKey, SkillStage> = {
   asset_coordinator: "visual_craft",
   project_asset_coordinator: "visual_craft",
   storyboard_director: "visual_craft",
+  prompt_translator: "visual_craft",
   qa_reviewer: "visual_craft",
 };
 
@@ -208,6 +212,34 @@ export function buildSceneStoryboardUserPrompt(input: {
     `本场剧本正文：\n${input.scene.script}`,
   );
   return sections.join("\n\n");
+}
+
+export function buildZhToEnCompilerUserPrompt(input: {
+  itemType: "asset" | "clip";
+  assetType?: string;
+  name: string;
+  promptZh: string;
+  livingSpec: LivingSpecContext;
+}): string {
+  const typeLabel =
+    input.itemType === "asset"
+      ? `视觉资产（type=${input.assetType || "prop"}）`
+      : "单镜分镜（clip）";
+  const craftHint =
+    input.itemType === "asset" && input.assetType === "character"
+      ? "构图要求：若非细节板，请确保保持全身三视图（front/side/back full-body turnaround sheet, head-to-toe），严禁退化为半身像。"
+      : input.itemType === "asset" && input.assetType === "scene"
+        ? "构图要求：保持大广角全场景建立镜头（ultra-wide establishing vista）与空间纵深比例尺。"
+        : "构图要求：保持统一影调与电影质感，严禁画面中出现乱码文字。";
+
+  return [
+    `目标类型：${typeLabel} | 名称/编号：${input.name}`,
+    `项目 Living Spec：标题=${input.livingSpec.title || "(未命名)"} | 体裁=${input.livingSpec.genre_preset} | 硬件档位=${input.livingSpec.hardware_tier}`,
+    `核心画风与世界观设定：${input.livingSpec.creative_brief || "(无)"}`,
+    craftHint,
+    `用户修改后的中文画面描述：\n${input.promptZh}`,
+    `请将其编译为一段完整流畅的电影级英文自然段，仅输出 {"prompt":"..."}。`,
+  ].join("\n\n");
 }
 
 export function buildAgentSystemPrompt(
@@ -436,6 +468,10 @@ export function normalizeClipsFromAgent(
       typeof obj.prompt === "string" && obj.prompt.trim()
         ? obj.prompt.trim()
         : `Single-shot cinematic visual for ${clipId}`;
+    const promptZh =
+      typeof obj.prompt_zh === "string" && obj.prompt_zh.trim()
+        ? obj.prompt_zh.trim()
+        : undefined;
 
     clips.push({
       clip_id: clipId,
@@ -461,6 +497,8 @@ export function normalizeClipsFromAgent(
       previz_rel_path: `03_previz/${clipId}.mp4`,
       final_rel_path: `04_final_shots/${clipId}.mp4`,
       prompt,
+      ...(promptZh ? { prompt_zh: promptZh } : {}),
+      prompt_zh_dirty: false,
     });
   });
 

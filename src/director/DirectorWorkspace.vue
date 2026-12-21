@@ -392,6 +392,28 @@
               <button type="button" class="dw-btn small" @click="onAddScene">+ 新增场次</button>
             </template>
             <template v-else-if="activeCenterTab === 'assets'">
+              <button
+                v-if="dirtyAssetZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'asset')"
+                type="button"
+                class="dw-btn small warn"
+                :disabled="Boolean(busyAgentKey) || zhSyncRunning"
+                title="批量将已修改的中文资产描述编译为完整流畅的英文自然段"
+                @click="onBatchSyncZhToEn('asset')"
+              >
+                {{
+                  zhSyncRunning && zhSyncTargetType === "asset"
+                    ? zhSyncProgressLabel || "同步中..."
+                    : `🔄 同步 ${dirtyAssetZhCount} 条中文到英文`
+                }}
+              </button>
+              <button
+                v-if="zhSyncRunning && zhSyncTargetType === 'asset'"
+                type="button"
+                class="dw-btn small danger"
+                @click="onStopBatchZhSync"
+              >
+                停止
+              </button>
               <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
               <button
                 type="button"
@@ -411,6 +433,28 @@
               </button>
             </template>
             <template v-else>
+              <button
+                v-if="dirtyClipZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'clip')"
+                type="button"
+                class="dw-btn small warn"
+                :disabled="Boolean(busyAgentKey) || zhSyncRunning"
+                title="批量将已修改的中文分镜描述编译为完整流畅的英文自然段"
+                @click="onBatchSyncZhToEn('clip')"
+              >
+                {{
+                  zhSyncRunning && zhSyncTargetType === "clip"
+                    ? zhSyncProgressLabel || "同步中..."
+                    : `🔄 同步 ${dirtyClipZhCount} 条中文到英文`
+                }}
+              </button>
+              <button
+                v-if="zhSyncRunning && zhSyncTargetType === 'clip'"
+                type="button"
+                class="dw-btn small danger"
+                @click="onStopBatchZhSync"
+              >
+                停止
+              </button>
               <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
               <button
                 type="button"
@@ -745,6 +789,20 @@
                     <option v-for="tier in assetTiers" :key="tier" :value="tier">{{ tier }}</option>
                   </select>
                   <button
+                    v-if="asset.prompt_zh_dirty || busyAgentKey === `sync_zh:asset:${asset.asset_id}`"
+                    type="button"
+                    class="dw-btn small warn"
+                    :disabled="Boolean(busyAgentKey) || zhSyncRunning"
+                    title="将修改后的中文描述编译为流畅英文自然段"
+                    @click="onSyncSingleZhToEn('asset', asset.asset_id)"
+                  >
+                    {{
+                      busyAgentKey === `sync_zh:asset:${asset.asset_id}`
+                        ? "编译中..."
+                        : "🔄 同步转英文"
+                    }}
+                  </button>
+                  <button
                     type="button"
                     class="dw-btn small ml-auto"
                     title="放大至宽屏专注编辑弹窗"
@@ -769,7 +827,7 @@
                   </button>
                 </div>
                 <div v-if="allCardsCollapsed" class="collapsed-preview">
-                  <strong>{{ asset.name || asset.asset_id }}</strong> · {{ asset.prompt }}
+                  <strong>{{ asset.name || asset.asset_id }}</strong> · {{ asset.prompt_zh || asset.prompt }}
                 </div>
                 <template v-else>
                   <div class="asset-edit-row">
@@ -783,13 +841,33 @@
                   </div>
                   <code class="rel-path">{{ asset.output_rel_path }}</code>
                   <textarea
-                    v-model="asset.prompt"
+                    :value="asset.prompt_zh || ''"
                     rows="3"
                     class="script-area comfy-area"
-                    placeholder="英文正向资产提示词..."
-                    @input="autoResizeTextarea($event)"
+                    placeholder="可在此输入中文画面描述，点击上方「🔄 同步转英文」编译为电影级英文自然段..."
+                    @input="onAssetPromptZhInput(asset, $event)"
                     @focus="autoResizeTextarea($event)"
                   />
+                  <div class="en-prompt-drawer">
+                    <button
+                      type="button"
+                      class="en-drawer-toggle"
+                      @click="toggleEnPrompt(`asset:${asset.asset_id}`, !asset.prompt_zh)"
+                    >
+                      <span>{{ isEnPromptExpanded(`asset:${asset.asset_id}`, !asset.prompt_zh) ? "▾" : "▸" }}</span>
+                      <span>英文模型提示词（发给 ComfyUI）</span>
+                      <span v-if="asset.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
+                    </button>
+                    <textarea
+                      v-if="isEnPromptExpanded(`asset:${asset.asset_id}`, !asset.prompt_zh)"
+                      v-model="asset.prompt"
+                      rows="3"
+                      class="script-area comfy-area en-prompt-area"
+                      placeholder="英文正向资产提示词..."
+                      @input="autoResizeTextarea($event)"
+                      @focus="autoResizeTextarea($event)"
+                    />
+                  </div>
                 </template>
               </div>
             </div>
@@ -843,6 +921,20 @@
                 <span v-else class="status-pill ok">synced</span>
                 <div class="inline-actions ml-auto">
                   <button
+                    v-if="clip.prompt_zh_dirty || busyAgentKey === `sync_zh:clip:${clip.clip_id}`"
+                    type="button"
+                    class="dw-btn small warn"
+                    :disabled="Boolean(busyAgentKey) || zhSyncRunning"
+                    title="将修改后的中文分镜描述编译为流畅英文自然段"
+                    @click="onSyncSingleZhToEn('clip', clip.clip_id)"
+                  >
+                    {{
+                      busyAgentKey === `sync_zh:clip:${clip.clip_id}`
+                        ? "编译中..."
+                        : "🔄 同步转英文"
+                    }}
+                  </button>
+                  <button
                     type="button"
                     class="dw-btn small"
                     :disabled="idx === 0"
@@ -887,7 +979,7 @@
               </div>
 
               <div v-if="allCardsCollapsed" class="collapsed-preview">
-                {{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f · {{ clip.prompt }}
+                {{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f · {{ clip.prompt_zh || clip.prompt }}
               </div>
               <template v-else>
               <div class="clip-params-row">
@@ -995,12 +1087,33 @@
                 <code>{{ clip.final_rel_path }}</code>
               </div>
               <textarea
-                v-model="clip.prompt"
+                :value="clip.prompt_zh || ''"
                 rows="3"
                 class="script-area comfy-area"
-                @input="autoResizeTextarea($event)"
+                placeholder="可在此输入中文分镜画面与声音描述，点击上方「🔄 同步转英文」编译为电影级英文自然段..."
+                @input="onClipPromptZhInput(clip, $event)"
                 @focus="autoResizeTextarea($event)"
               />
+              <div class="en-prompt-drawer">
+                <button
+                  type="button"
+                  class="en-drawer-toggle"
+                  @click="toggleEnPrompt(`clip:${clip.clip_id}`, !clip.prompt_zh)"
+                >
+                  <span>{{ isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh) ? "▾" : "▸" }}</span>
+                  <span>英文模型提示词（发给 ComfyUI）</span>
+                  <span v-if="clip.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
+                </button>
+                <textarea
+                  v-if="isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh)"
+                  v-model="clip.prompt"
+                  rows="3"
+                  class="script-area comfy-area en-prompt-area"
+                  placeholder="英文单镜提示词..."
+                  @input="autoResizeTextarea($event)"
+                  @focus="autoResizeTextarea($event)"
+                />
+              </div>
               </template>
             </div>
           </div>
@@ -1440,6 +1553,7 @@ import {
   addEpisodeUnit,
   addScene,
   applyHardwareTier,
+  batchSyncDirtyZhToEn,
   clearCoCreationMessages,
   expandUnitToFullScript,
   extractProjectAssets,
@@ -1452,6 +1566,7 @@ import {
   runAgentForScene,
   sendCoCreationMessage,
   syncCoCreationToEpisodeUnits,
+  syncSingleItemZhToEn,
   toggleSceneLock,
   undoLastAgentRewrite,
   updateSceneScript,
@@ -1543,6 +1658,11 @@ export default Vue.extend({
       expandRunning: false as boolean,
       expandAbortRequested: false as boolean,
       expandProgressLabel: "" as string,
+      expandedEnPrompts: {} as Record<string, boolean>,
+      zhSyncRunning: false as boolean,
+      zhSyncAbortRequested: false as boolean,
+      zhSyncTargetType: "" as "" | "asset" | "clip",
+      zhSyncProgressLabel: "" as string,
       pendingBridge: getPendingBridgePrompt() as BridgePromptPayload | null,
       bridgeTargetKey: (initial.assets[0]
         ? `asset:${initial.assets[0].asset_id}`
@@ -1665,6 +1785,12 @@ export default Vue.extend({
     },
     dirtyClipCount(): number {
       return this.state.clips.filter((c) => c.needs_update).length;
+    },
+    dirtyAssetZhCount(): number {
+      return this.state.assets.filter((a) => Boolean(a.prompt_zh_dirty) && Boolean(a.prompt_zh?.trim())).length;
+    },
+    dirtyClipZhCount(): number {
+      return this.visibleClips.filter((c) => Boolean(c.prompt_zh_dirty) && Boolean(c.prompt_zh?.trim())).length;
     },
     activeBuiltinSkills(): BuiltinSkillMeta[] {
       return getActiveBuiltinSkills(this.state.genre_preset, this.skillPreviewStage);
@@ -2329,6 +2455,88 @@ export default Vue.extend({
       if (undoLastAgentRewrite(this.state)) {
         this.exportMessage = "已撤销上次 Agent 改写";
       }
+    },
+    isEnPromptExpanded(key: string, defaultOpen: boolean): boolean {
+      if (Object.prototype.hasOwnProperty.call(this.expandedEnPrompts, key)) {
+        return Boolean(this.expandedEnPrompts[key]);
+      }
+      return defaultOpen;
+    },
+    toggleEnPrompt(key: string, defaultOpen: boolean): void {
+      const next = !this.isEnPromptExpanded(key, defaultOpen);
+      this.$set(this.expandedEnPrompts, key, next);
+    },
+    onAssetPromptZhInput(asset: ManifestAsset, event: Event): void {
+      const val = (event.target as HTMLTextAreaElement).value;
+      this.$set(asset, "prompt_zh", val);
+      this.$set(asset, "prompt_zh_dirty", true);
+      this.autoResizeTextarea(event);
+    },
+    onClipPromptZhInput(clip: DirectorClip, event: Event): void {
+      const val = (event.target as HTMLTextAreaElement).value;
+      this.$set(clip, "prompt_zh", val);
+      this.$set(clip, "prompt_zh_dirty", true);
+      this.autoResizeTextarea(event);
+    },
+    async onSyncSingleZhToEn(itemType: "asset" | "clip", itemId: string): Promise<void> {
+      if (this.busyAgentKey || this.zhSyncRunning) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.busyAgentKey = `sync_zh:${itemType}:${itemId}`;
+      this.showRawOutput = false;
+      try {
+        const res = await syncSingleItemZhToEn(
+          this.state,
+          itemType,
+          itemId,
+          this.aiConfig,
+          { customSkill: this.customSkill },
+        );
+        if (res.ok) {
+          this.exportMessage = `已同步编译 ${itemId} 为流畅英文自然段`;
+        }
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
+    async onBatchSyncZhToEn(itemType: "asset" | "clip"): Promise<void> {
+      if (this.busyAgentKey || this.zhSyncRunning) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.zhSyncRunning = true;
+      this.zhSyncAbortRequested = false;
+      this.zhSyncTargetType = itemType;
+      this.zhSyncProgressLabel = "同步中...";
+      this.showRawOutput = false;
+      try {
+        const res = await batchSyncDirtyZhToEn(this.state, this.aiConfig, {
+          itemType,
+          scope: itemType === "clip" && this.state.episode_units.length > 0 ? "active_unit" : "all",
+          customSkill: this.customSkill,
+          shouldAbort: () => this.zhSyncAbortRequested,
+          onProgress: (ev) => {
+            this.zhSyncProgressLabel = `同步中 ${ev.current}/${ev.total}`;
+          },
+        });
+        this.exportMessage = res.aborted
+          ? `已停止批量同步，已完成 ${res.syncedCount} 条`
+          : `批量中文转英文完成：成功 ${res.syncedCount} 条${res.failedIds.length > 0 ? `，失败 ${res.failedIds.length} 条` : ""}`;
+      } finally {
+        this.zhSyncRunning = false;
+        this.zhSyncAbortRequested = false;
+        this.zhSyncTargetType = "";
+        this.zhSyncProgressLabel = "";
+      }
+    },
+    onStopBatchZhSync(): void {
+      this.zhSyncAbortRequested = true;
+      this.zhSyncProgressLabel = "正在停止...";
     },
     downloadJson(): void {
       const jsonText = exportManifestJson(this.compiledManifest);
@@ -3637,6 +3845,48 @@ export default Vue.extend({
 
 .ml-auto {
   margin-left: auto;
+}
+
+.en-prompt-drawer {
+  margin-top: 6px;
+  border-top: 1px dashed var(--pa-border-subtle);
+  padding-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+
+  .en-drawer-toggle {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    padding: 2px 4px;
+    font-size: 11px;
+    color: var(--pa-text-muted);
+    cursor: pointer;
+    border-radius: 5px;
+
+    &:hover {
+      color: var(--pa-text-1);
+      background: rgba(148, 163, 184, 0.1);
+    }
+  }
+
+  .en-dirty-tag {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fbbf24;
+  }
+
+  .en-prompt-area {
+    font-size: 11.5px;
+    opacity: 0.92;
+  }
 }
 
 /* 窄屏（< 1280px）平滑降级为单栏流式布局 */

@@ -7,6 +7,7 @@ import {
   buildSceneExpanderUserPrompt,
   buildSceneStoryboardUserPrompt,
   buildUnitBeatPlannerUserPrompt,
+  buildZhToEnCompilerUserPrompt,
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
@@ -1319,6 +1320,10 @@ export async function extractAllProjectAssets(
         typeof obj.prompt === "string" && obj.prompt.trim()
           ? obj.prompt.trim()
           : `Cinematic ${assetType} visual asset for ${name}, consistent lighting`;
+      const promptZh =
+        typeof obj.prompt_zh === "string" && obj.prompt_zh.trim()
+          ? obj.prompt_zh.trim()
+          : undefined;
 
       existingIds.add(cleanId);
       state.assets.push({
@@ -1328,6 +1333,8 @@ export async function extractAllProjectAssets(
         tier,
         status: "pending",
         prompt,
+        ...(promptZh ? { prompt_zh: promptZh } : {}),
+        prompt_zh_dirty: false,
         output_rel_path: `01_assets/${cleanId}.png`,
         candidate_prefix: `01_assets/_candidates/${cleanId}`,
       });
@@ -1508,6 +1515,7 @@ export async function generateAllProjectStoryboards(
           scene_id: scene.scene_id,
           unit_id: sceneUnitId,
           needs_update: false,
+          prompt_zh_dirty: false,
         };
       });
 
@@ -1826,6 +1834,180 @@ export async function runAgentForScene(
   return state.agent_logs[0];
 }
 
+export interface SyncSingleZhToEnResult {
+  ok: boolean;
+  itemType: "asset" | "clip";
+  itemId: string;
+  prompt?: string;
+  error?: string;
+}
+
+export interface BatchZhToEnProgress {
+  current: number;
+  total: number;
+  itemType: "asset" | "clip";
+  itemId: string;
+}
+
+export interface BatchZhToEnResult {
+  syncedCount: number;
+  failedIds: string[];
+  aborted: boolean;
+}
+
+export async function syncSingleItemZhToEn(
+  state: DirectorWorkspaceState,
+  itemType: "asset" | "clip",
+  itemId: string,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    callLLM?: LLMCallFn;
+  },
+): Promise<SyncSingleZhToEnResult> {
+  state.lastAgentError = null;
+  const asset = itemType === "asset" ? state.assets.find((a) => a.asset_id === itemId) : undefined;
+  const clip = itemType === "clip" ? state.clips.find((c) => c.clip_id === itemId) : undefined;
+  const target = asset || clip;
+
+  if (!target) {
+    return { ok: false, itemType, itemId, error: `未找到目标 ${itemType}: ${itemId}` };
+  }
+
+  const promptZh = (target.prompt_zh || "").trim();
+  if (!promptZh) {
+    return { ok: false, itemType, itemId, error: "中文画面描述为空，请先填写中文内容" };
+  }
+
+  if (!isBYOKReady(aiConfig)) {
+    const msg = "请先点击右上角「配置 AI 模型」填入 API Key，再将中文描述同步编译为英文自然段。";
+    state.lastAgentError = {
+      role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      scene_id: clip?.scene_id ?? null,
+      message: msg,
+    };
+    return { ok: false, itemType, itemId, error: msg };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const livingSpec = buildLivingSpecContext(state);
+  const systemPrompt = buildAgentSystemPrompt(
+    "prompt_translator",
+    state.genre_preset,
+    livingSpec,
+    options?.customSkill,
+  );
+  const displayName = asset ? asset.name || asset.asset_id : clip!.clip_id;
+  const userPrompt = buildZhToEnCompilerUserPrompt({
+    itemType,
+    assetType: asset?.type,
+    name: displayName,
+    promptZh,
+    livingSpec,
+  });
+
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    const parsed = extractJsonPayload<{ prompt?: string }>(raw);
+    const compiled = parsed.ok && typeof parsed.data?.prompt === "string" ? parsed.data.prompt.trim() : "";
+    if (!compiled) {
+      const msg = `中文同步转英文解析失败（已保留原文）：${parsed.ok ? "缺少 prompt 字段" : parsed.error}`;
+      state.lastAgentError = {
+        role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+        scene_id: clip?.scene_id ?? null,
+        message: msg,
+        rawText: parsed.ok ? raw : parsed.rawText,
+      };
+      return { ok: false, itemType, itemId, error: msg };
+    }
+
+    target.prompt = compiled;
+    target.prompt_zh_dirty = false;
+    pushLog(
+      state,
+      itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      clip?.scene_id ?? null,
+      "byok",
+      `已将${itemType === "asset" ? "资产" : "分镜"} ${displayName} 同步编译为英文自然段`,
+    );
+    return { ok: true, itemType, itemId, prompt: compiled };
+  } catch (err) {
+    const msg = `中文同步转英文请求失败：${err instanceof Error ? err.message : String(err)}`;
+    state.lastAgentError = {
+      role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      scene_id: clip?.scene_id ?? null,
+      message: msg,
+    };
+    return { ok: false, itemType, itemId, error: msg };
+  }
+}
+
+export async function batchSyncDirtyZhToEn(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    itemType?: "asset" | "clip" | "all";
+    scope?: "active_unit" | "all";
+    customSkill?: string | null;
+    onProgress?: (ev: BatchZhToEnProgress) => void;
+    shouldAbort?: () => boolean;
+    callLLM?: LLMCallFn;
+  },
+): Promise<BatchZhToEnResult> {
+  const filterType = options?.itemType ?? "all";
+  const scope = options?.scope ?? "all";
+  const queue: Array<{ itemType: "asset" | "clip"; itemId: string }> = [];
+
+  if (filterType === "all" || filterType === "asset") {
+    for (const a of state.assets) {
+      if (a.prompt_zh_dirty && a.prompt_zh?.trim()) {
+        queue.push({ itemType: "asset", itemId: a.asset_id });
+      }
+    }
+  }
+  if (filterType === "all" || filterType === "clip") {
+    const candidateClips =
+      scope === "active_unit" ? getClipsForUnit(state, state.active_unit_id) : state.clips;
+    for (const c of candidateClips) {
+      if (c.prompt_zh_dirty && c.prompt_zh?.trim()) {
+        queue.push({ itemType: "clip", itemId: c.clip_id });
+      }
+    }
+  }
+
+  let syncedCount = 0;
+  const failedIds: string[] = [];
+  let aborted = false;
+
+  for (let i = 0; i < queue.length; i += 1) {
+    if (options?.shouldAbort?.()) {
+      aborted = true;
+      break;
+    }
+    const item = queue[i];
+    options?.onProgress?.({
+      current: i + 1,
+      total: queue.length,
+      itemType: item.itemType,
+      itemId: item.itemId,
+    });
+    const res = await syncSingleItemZhToEn(state, item.itemType, item.itemId, aiConfig, {
+      customSkill: options?.customSkill,
+      callLLM: options?.callLLM,
+    });
+    if (res.ok) {
+      syncedCount += 1;
+    } else {
+      failedIds.push(item.itemId);
+    }
+  }
+
+  return { syncedCount, failedIds, aborted };
+}
+
 export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifest {
   return {
     schema_version: SCHEMA_VERSION,
@@ -1843,29 +2025,38 @@ export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifes
         prompt: asset.prompt,
         output_rel_path: asset.output_rel_path,
       };
+      if (asset.prompt_zh && asset.prompt_zh.trim()) {
+        clean.prompt_zh = asset.prompt_zh.trim();
+      }
       if (asset.candidate_prefix) {
         clean.candidate_prefix = asset.candidate_prefix;
       }
       return clean;
     }),
-    clips: state.clips.map((clip) => ({
-      clip_id: clip.clip_id,
-      track: clip.track,
-      chain_from_prev: false,
-      width: clip.width,
-      height: clip.height,
-      frames: clip.frames,
-      accel_preset: clip.accel_preset,
-      sampler: clip.sampler,
-      steps: clip.steps,
-      residual_forecast: Boolean(clip.residual_forecast),
-      ref_asset_ids: clip.track === "FL2VA" ? [] : [...(clip.ref_asset_ids ?? [])],
-      voice_ref_asset_id: clip.voice_ref_asset_id ?? null,
-      first_frame_rel_path: clip.first_frame_rel_path ?? null,
-      last_frame_rel_path: clip.last_frame_rel_path ?? null,
-      previz_rel_path: clip.previz_rel_path,
-      final_rel_path: clip.final_rel_path,
-      prompt: clip.prompt,
-    })),
+    clips: state.clips.map((clip) => {
+      const clean: ManifestClip = {
+        clip_id: clip.clip_id,
+        track: clip.track,
+        chain_from_prev: false,
+        width: clip.width,
+        height: clip.height,
+        frames: clip.frames,
+        accel_preset: clip.accel_preset,
+        sampler: clip.sampler,
+        steps: clip.steps,
+        residual_forecast: Boolean(clip.residual_forecast),
+        ref_asset_ids: clip.track === "FL2VA" ? [] : [...(clip.ref_asset_ids ?? [])],
+        voice_ref_asset_id: clip.voice_ref_asset_id ?? null,
+        first_frame_rel_path: clip.first_frame_rel_path ?? null,
+        last_frame_rel_path: clip.last_frame_rel_path ?? null,
+        previz_rel_path: clip.previz_rel_path,
+        final_rel_path: clip.final_rel_path,
+        prompt: clip.prompt,
+      };
+      if (clip.prompt_zh && clip.prompt_zh.trim()) {
+        clean.prompt_zh = clip.prompt_zh.trim();
+      }
+      return clean;
+    }),
   };
 }
