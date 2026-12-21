@@ -268,6 +268,15 @@
                   <input v-model="u.title" type="text" class="inline-input unit-title" placeholder="单元标题" />
                   <button
                     type="button"
+                    class="dw-btn small accent"
+                    :disabled="coCreationBusy || Boolean(busyAgentKey)"
+                    title="只展开本集完整剧本（定骨架 → 逐场串行扩写）"
+                    @click="onExpandUnitScript(u.unit_id)"
+                  >
+                    展开本集剧本
+                  </button>
+                  <button
+                    type="button"
                     class="dw-btn small danger"
                     @click="onRemoveEpisodeUnit(u.unit_id)"
                   >
@@ -350,15 +359,33 @@
                 :disabled="coCreationBusy || !coCreationInput.trim()"
                 @click="onSendCoCreation"
               >
-                {{ coCreationBusy ? "思考中..." : "发送" }}
+                {{ coCreationBusy && !expandRunning ? "思考中..." : "发送" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small"
+                :disabled="coCreationBusy || expandRunning"
+                title="从共创对话提炼唯一真相设定与二级剧集/单元目录（不污染场次）"
+                @click="onSyncEpisodeUnits"
+              >
+                同步单元目录
               </button>
               <button
                 type="button"
                 class="dw-btn small accent"
-                :disabled="coCreationBusy"
-                @click="onGenerateOutline"
+                :disabled="coCreationBusy || expandRunning"
+                title="围绕当前选中单元（或单集简报）执行：定本集骨架 → 逐场串行扩写完整剧本"
+                @click="onExpandUnitScript(null)"
               >
-                {{ coCreationBusy ? "生成中..." : "一键生成/更新大纲" }}
+                {{ expandProgressLabel || "展开本集剧本" }}
+              </button>
+              <button
+                v-if="expandRunning"
+                type="button"
+                class="dw-btn small danger"
+                @click="onStopExpandScript"
+              >
+                停止
               </button>
             </div>
           </div>
@@ -1129,6 +1156,7 @@ import {
   addScene,
   applyHardwareTier,
   clearCoCreationMessages,
+  expandUnitToFullScript,
   extractAllProjectAssets,
   generateAllProjectStoryboards,
   generateOutlineFromCoCreation,
@@ -1136,6 +1164,7 @@ import {
   rewriteSingleScene,
   runAgentForScene,
   sendCoCreationMessage,
+  syncCoCreationToEpisodeUnits,
   toProjectManifest,
   toggleSceneLock,
   undoLastAgentRewrite,
@@ -1212,6 +1241,9 @@ export default Vue.extend({
       storyboardRunning: false as boolean,
       storyboardAbortRequested: false as boolean,
       storyboardProgressLabel: "" as string,
+      expandRunning: false as boolean,
+      expandAbortRequested: false as boolean,
+      expandProgressLabel: "" as string,
       pendingBridge: getPendingBridgePrompt() as BridgePromptPayload | null,
       bridgeTargetKey: (initial.assets[0]
         ? `asset:${initial.assets[0].asset_id}`
@@ -1761,6 +1793,72 @@ export default Vue.extend({
     onClearChat(): void {
       clearCoCreationMessages(this.state);
       this.syncFeedback = "";
+    },
+    async onSyncEpisodeUnits(): Promise<void> {
+      if (this.coCreationBusy || this.expandRunning) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.coCreationBusy = true;
+      this.showRawOutput = false;
+      try {
+        const res = await syncCoCreationToEpisodeUnits(this.state, this.aiConfig, {
+          customSkill: this.customSkill,
+        });
+        if (res.unitCount > 0) {
+          this.unitsCollapsed = false;
+          this.specCollapsed = false;
+          this.syncFeedback = `已同步 ${res.unitCount} 个单元（当前 ${res.activeUnitId || "EP01"}）`;
+          this.exportMessage = `已冻结唯一真相设定并同步 ${res.unitCount} 个剧集单元`;
+        }
+      } finally {
+        this.coCreationBusy = false;
+      }
+    },
+    async onExpandUnitScript(unitId: string | null): Promise<void> {
+      if (this.coCreationBusy || this.expandRunning) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.coCreationBusy = true;
+      this.expandRunning = true;
+      this.expandAbortRequested = false;
+      this.expandProgressLabel = "正在定本集骨架...";
+      this.activeCenterTab = "scenes";
+      this.showRawOutput = false;
+      try {
+        const res = await expandUnitToFullScript(this.state, unitId, this.aiConfig, {
+          customSkill: this.customSkill,
+          shouldAbort: () => this.expandAbortRequested,
+          onProgress: (ev) => {
+            if (ev.phase === "outline") {
+              this.expandProgressLabel = `正在定 ${ev.sceneId} 骨架...`;
+            } else {
+              this.expandProgressLabel = `正在逐场扩写 ${ev.current}/${ev.total} (${ev.sceneId})...`;
+            }
+          },
+        });
+        if (res.aborted) {
+          this.syncFeedback = `${res.unitId} 已停止，保留 ${res.expandedSceneIds.length} 场`;
+          this.exportMessage = `已中止扩写，保留已完成的 ${res.expandedSceneIds.length} 场完整剧本`;
+        } else if (res.expandedSceneIds.length > 0) {
+          this.syncFeedback = `${res.unitId} 已展开 ${res.expandedSceneIds.length} 场完整剧本`;
+          this.exportMessage = `${res.unitId} 剧本展开完成：共 ${res.expandedSceneIds.length} 场（支持顶部一键撤销）`;
+        }
+      } finally {
+        this.coCreationBusy = false;
+        this.expandRunning = false;
+        this.expandAbortRequested = false;
+        this.expandProgressLabel = "";
+      }
+    },
+    onStopExpandScript(): void {
+      this.expandAbortRequested = true;
+      this.expandProgressLabel = "正在停止...";
     },
     async onGenerateOutline(): Promise<void> {
       if (this.coCreationBusy) return;

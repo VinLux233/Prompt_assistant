@@ -156,6 +156,7 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
         unit_id: String(u.unit_id),
         title: String(u.title),
         summary: String(u.summary || ""),
+        ...(u.hook ? { hook: String(u.hook) } : {}),
       })),
     ),
     active_unit_id: state.active_unit_id ?? null,

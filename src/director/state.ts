@@ -2,8 +2,11 @@ import axios from "axios";
 
 import {
   buildAgentSystemPrompt,
+  buildEpisodePlannerUserPrompt,
   buildProjectAssetUserPrompt,
+  buildSceneExpanderUserPrompt,
   buildSceneStoryboardUserPrompt,
+  buildUnitBeatPlannerUserPrompt,
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
@@ -104,6 +107,7 @@ export interface EpisodeUnit {
   unit_id: string;
   title: string;
   summary: string;
+  hook?: string;
 }
 
 export const TARGET_DURATION_OPTIONS = [60, 90, 120, 180] as const;
@@ -773,6 +777,399 @@ export interface BatchStoryboardResult {
   failedScenes: string[];
   aborted: boolean;
   totalClipsGenerated: number;
+}
+
+export interface SyncEpisodeUnitsResult {
+  unitCount: number;
+  activeUnitId: string | null;
+}
+
+export interface ExpandProgressEvent {
+  phase: "outline" | "expand";
+  current: number;
+  total: number;
+  sceneId: string;
+}
+
+export interface ExpandUnitScriptResult {
+  unitId: string;
+  outlineCount: number;
+  expandedSceneIds: string[];
+  failedSceneIds: string[];
+  aborted: boolean;
+}
+
+export async function syncCoCreationToEpisodeUnits(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    callLLM?: LLMCallFn;
+  },
+): Promise<SyncEpisodeUnitsResult> {
+  state.lastAgentError = null;
+  if (!isBYOKReady(aiConfig)) {
+    state.lastAgentError = {
+      role: "co_creation",
+      scene_id: null,
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再同步单元目录。",
+    };
+    return { unitCount: state.episode_units.length, activeUnitId: state.active_unit_id };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const conversationText = state.coCreationMessages
+    .map((m) => `${m.role === "user" ? "用户" : "导演"}：${m.content}`)
+    .join("\n");
+
+  const systemPrompt = buildAgentSystemPrompt(
+    "episode_planner",
+    state.genre_preset,
+    buildLivingSpecContext(state),
+    options?.customSkill,
+  );
+  const userPrompt = buildEpisodePlannerUserPrompt({
+    title: state.title,
+    genre_preset: state.genre_preset,
+    creative_brief: state.creative_brief,
+    conversationText,
+  });
+
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    const parsed = extractJsonPayload<{
+      title?: string;
+      genre_preset?: GenrePreset;
+      creative_brief?: string;
+      episode_units?: Array<{
+        unit_id?: string;
+        title?: string;
+        summary?: string;
+        hook?: string;
+      }>;
+    }>(raw);
+
+    if (!parsed.ok || !parsed.data || typeof parsed.data !== "object") {
+      state.lastAgentError = {
+        role: "co_creation",
+        scene_id: null,
+        message: `单元目录 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少合法结构" : parsed.error}`,
+        rawText: parsed.ok ? raw : parsed.rawText,
+      };
+      return { unitCount: state.episode_units.length, activeUnitId: state.active_unit_id };
+    }
+
+    if (parsed.data.title?.trim()) {
+      state.title = parsed.data.title.trim();
+    }
+    if (
+      parsed.data.genre_preset &&
+      (GENRE_PRESETS as readonly string[]).includes(parsed.data.genre_preset)
+    ) {
+      state.genre_preset = parsed.data.genre_preset;
+    }
+    if (parsed.data.creative_brief?.trim()) {
+      state.creative_brief = parsed.data.creative_brief.trim();
+    }
+
+    const rawUnits = Array.isArray(parsed.data.episode_units) ? parsed.data.episode_units : [];
+    const nextUnits: EpisodeUnit[] = [];
+    const usedIds = new Set<string>();
+    rawUnits.forEach((u, idx) => {
+      if (!u || typeof u !== "object") return;
+      let uid = (u.unit_id || "").trim().replace(/[^A-Za-z0-9_-]+/g, "_");
+      if (!uid || usedIds.has(uid)) {
+        uid = `EP${String(idx + 1).padStart(2, "0")}`;
+      }
+      usedIds.add(uid);
+      nextUnits.push({
+        unit_id: uid,
+        title: (u.title || `第 ${idx + 1} 集`).trim(),
+        summary: (u.summary || "").trim(),
+        ...(u.hook?.trim() ? { hook: u.hook.trim() } : {}),
+      });
+    });
+
+    if (nextUnits.length > 0) {
+      state.episode_units = nextUnits;
+      state.active_unit_id = nextUnits[0].unit_id;
+    }
+
+    // Never touch state.scenes[] here!
+    pushLog(
+      state,
+      "screenwriter",
+      null,
+      "byok",
+      `已冻结唯一真相设定并同步 ${state.episode_units.length} 个剧集/单元（当前选中 ${state.active_unit_id || "单集"}）`,
+    );
+    return { unitCount: state.episode_units.length, activeUnitId: state.active_unit_id };
+  } catch (err) {
+    state.lastAgentError = {
+      role: "co_creation",
+      scene_id: null,
+      message: `同步单元目录失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+    return { unitCount: state.episode_units.length, activeUnitId: state.active_unit_id };
+  }
+}
+
+export async function expandUnitToFullScript(
+  state: DirectorWorkspaceState,
+  unitId: string | null,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    onProgress?: (ev: ExpandProgressEvent) => void;
+    shouldAbort?: () => boolean;
+    callLLM?: LLMCallFn;
+  },
+): Promise<ExpandUnitScriptResult> {
+  state.lastAgentError = null;
+  const targetUnit =
+    (unitId && state.episode_units.find((u) => u.unit_id === unitId)) ||
+    (state.active_unit_id && state.episode_units.find((u) => u.unit_id === state.active_unit_id)) ||
+    state.episode_units[0] || {
+      unit_id: "EP01",
+      title: state.title || "单集短片",
+      summary: state.creative_brief || "根据创意简报展开本集剧情",
+      hook: "",
+    };
+
+  if (state.episode_units.some((u) => u.unit_id === targetUnit.unit_id)) {
+    state.active_unit_id = targetUnit.unit_id;
+  }
+
+  if (!isBYOKReady(aiConfig)) {
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: null,
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再展开本集完整剧本。",
+    };
+    return {
+      unitId: targetUnit.unit_id,
+      outlineCount: 0,
+      expandedSceneIds: [],
+      failedSceneIds: [],
+      aborted: false,
+    };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const otherUnitsSummary = state.episode_units
+    .filter((u) => u.unit_id !== targetUnit.unit_id)
+    .map((u) => `- ${u.unit_id} ${u.title}：${u.summary}`)
+    .join("\n");
+
+  // Phase A: Beat Outline for this single unit only
+  options?.onProgress?.({
+    phase: "outline",
+    current: 1,
+    total: 1,
+    sceneId: targetUnit.unit_id,
+  });
+
+  const beatSystem = buildAgentSystemPrompt(
+    "unit_beat_planner",
+    state.genre_preset,
+    buildLivingSpecContext(state),
+    options?.customSkill,
+  );
+  const beatUser = buildUnitBeatPlannerUserPrompt({
+    title: state.title,
+    genre_preset: state.genre_preset,
+    creative_brief: state.creative_brief,
+    target_duration_sec: state.target_duration_sec || 90,
+    unit: targetUnit,
+    otherUnitsSummary: otherUnitsSummary || undefined,
+  });
+
+  let beats: Array<{ scene_id?: string; title?: string; beat_goal?: string; handoff_to_next?: string }> = [];
+  try {
+    const rawOutline = await invokeLLM(aiConfig, [
+      { role: "system", content: beatSystem },
+      { role: "user", content: beatUser },
+    ]);
+    const parsed = extractJsonPayload<{
+      beats?: Array<{ scene_id?: string; title?: string; beat_goal?: string; handoff_to_next?: string }>;
+      scenes?: Array<{ scene_id?: string; title?: string; script?: string; beat_goal?: string; handoff_to_next?: string }>;
+    }>(rawOutline);
+
+    const rawList =
+      parsed.ok && parsed.data && typeof parsed.data === "object"
+        ? Array.isArray(parsed.data.beats)
+          ? parsed.data.beats
+          : Array.isArray(parsed.data.scenes)
+            ? parsed.data.scenes.map((s) => ({
+                scene_id: s.scene_id,
+                title: s.title,
+                beat_goal: s.beat_goal || s.script || "",
+                handoff_to_next: s.handoff_to_next || "",
+              }))
+            : []
+        : [];
+
+    if (!parsed.ok || rawList.length === 0) {
+      state.lastAgentError = {
+        role: "screenwriter",
+        scene_id: null,
+        message: `本集骨架 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少 beats 数组" : parsed.error}`,
+        rawText: parsed.ok ? rawOutline : parsed.rawText,
+      };
+      return {
+        unitId: targetUnit.unit_id,
+        outlineCount: 0,
+        expandedSceneIds: [],
+        failedSceneIds: [],
+        aborted: false,
+      };
+    }
+    beats = rawList;
+  } catch (err) {
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: null,
+      message: `本集骨架生成失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+    return {
+      unitId: targetUnit.unit_id,
+      outlineCount: 0,
+      expandedSceneIds: [],
+      failedSceneIds: [],
+      aborted: false,
+    };
+  }
+
+  // Capture full undo snapshot BEFORE clearing unlocked stale scenes
+  captureOutlineSnapshot(state);
+  const lockedScenes = state.scenes.filter((s) => s.locked);
+  const usedIds = new Set(lockedScenes.map((s) => s.scene_id));
+  let seq = 1;
+
+  const beatRecords: Array<{
+    scene: DirectorScene;
+    beat_goal: string;
+    handoff_to_next: string;
+  }> = [];
+
+  for (const b of beats) {
+    const requestedId = (b.scene_id || "").trim();
+    let sid = requestedId;
+    if (!sid || usedIds.has(sid)) {
+      while (usedIds.has(`SC${String(seq).padStart(2, "0")}`)) {
+        seq += 1;
+      }
+      sid = `SC${String(seq).padStart(2, "0")}`;
+      seq += 1;
+    }
+    usedIds.add(sid);
+    const goal = (b.beat_goal || "").trim() || `推进 ${targetUnit.unit_id} 核心冲突`;
+    const sceneObj: DirectorScene = {
+      scene_id: sid,
+      title: (b.title || `场次 ${sid}`).trim(),
+      script: `[骨架待扩写] ${goal}`,
+      locked: false,
+      needs_update: false,
+    };
+    beatRecords.push({
+      scene: sceneObj,
+      beat_goal: goal,
+      handoff_to_next: (b.handoff_to_next || "").trim(),
+    });
+  }
+
+  // Replace all unlocked old scenes with clean new unit skeleton (preserving locked scenes!)
+  state.scenes = [...lockedScenes, ...beatRecords.map((r) => r.scene)];
+
+  // Phase B: Serial scene-by-scene full script expansion
+  const expandedSceneIds: string[] = [];
+  const failedSceneIds: string[] = [];
+  let aborted = false;
+
+  for (let i = 0; i < beatRecords.length; i += 1) {
+    if (options?.shouldAbort?.()) {
+      aborted = true;
+      break;
+    }
+
+    const rec = beatRecords[i];
+    options?.onProgress?.({
+      phase: "expand",
+      current: i + 1,
+      total: beatRecords.length,
+      sceneId: rec.scene.scene_id,
+    });
+
+    // Get full text of the immediately preceding scene in state.scenes
+    const posInAll = state.scenes.findIndex((s) => s.scene_id === rec.scene.scene_id);
+    const prevSceneText = posInAll > 0 ? state.scenes[posInAll - 1].script : null;
+
+    const expSystem = buildAgentSystemPrompt(
+      "scene_expander",
+      state.genre_preset,
+      buildLivingSpecContext(state),
+      options?.customSkill,
+    );
+    const expUser = buildSceneExpanderUserPrompt({
+      creative_brief: state.creative_brief,
+      unit: targetUnit,
+      scene_id: rec.scene.scene_id,
+      scene_title: rec.scene.title,
+      beat_goal: rec.beat_goal,
+      handoff_to_next: rec.handoff_to_next,
+      sceneIndex: i,
+      totalScenes: beatRecords.length,
+      prev_scene_text: prevSceneText,
+    });
+
+    try {
+      const rawScene = await invokeLLM(aiConfig, [
+        { role: "system", content: expSystem },
+        { role: "user", content: expUser },
+      ]);
+      const parsed = extractJsonPayload<{ title?: string; script?: string }>(rawScene);
+      if (parsed.ok && parsed.data?.script?.trim()) {
+        if (parsed.data.title?.trim()) {
+          rec.scene.title = parsed.data.title.trim();
+        }
+        rec.scene.script = parsed.data.script.trim();
+        expandedSceneIds.push(rec.scene.scene_id);
+      } else {
+        failedSceneIds.push(rec.scene.scene_id);
+        state.lastAgentError = {
+          role: "screenwriter",
+          scene_id: rec.scene.scene_id,
+          message: `场次 ${rec.scene.scene_id} 扩写 JSON 解析失败（已保留原文与已完成场次）：${parsed.ok ? "缺少 script 字段" : parsed.error}`,
+          rawText: parsed.ok ? rawScene : parsed.rawText,
+        };
+      }
+    } catch (err) {
+      failedSceneIds.push(rec.scene.scene_id);
+      state.lastAgentError = {
+        role: "screenwriter",
+        scene_id: rec.scene.scene_id,
+        message: `场次 ${rec.scene.scene_id} 扩写失败（已保留已完成场次）：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  pushLog(
+    state,
+    "screenwriter",
+    null,
+    "byok",
+    `${targetUnit.unit_id} 剧本展开${aborted ? "已中途停止" : "完成"}：定骨架 ${beatRecords.length} 场，成功扩写 ${expandedSceneIds.length} 场${failedSceneIds.length > 0 ? `（失败 ${failedSceneIds.join(", ")}）` : ""}`,
+  );
+  return {
+    unitId: targetUnit.unit_id,
+    outlineCount: beatRecords.length,
+    expandedSceneIds,
+    failedSceneIds,
+    aborted,
+  };
 }
 
 export async function extractAllProjectAssets(

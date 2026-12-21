@@ -22,6 +22,9 @@ export type JsonExtractResult<T = unknown> =
 export type AgentPromptKey =
   | "co_creation"
   | "co_creation_outline"
+  | "episode_planner"
+  | "unit_beat_planner"
+  | "scene_expander"
   | "screenwriter"
   | "scene_rewrite"
   | "asset_coordinator"
@@ -39,6 +42,12 @@ export const DIRECTOR_AGENT_PROMPTS = {
     "你是资深 AI 影视创意总监，正在与用户进行多轮创意共创。请用简洁清晰的中文回应用户的想法，并在需要时给出体裁建议、视觉基调与 2~4 场分场思路。保持回复精炼（150 字以内）。",
   co_creation_outline:
     "你是资深影视制片与编剧。请根据对话记录，严格输出一个 JSON 对象（不要输出任何 Markdown 解释文字）：{\"title\":\"项目标题\",\"genre_preset\":\"film|tv_series|commercial_tvc|commercial_ecom|short_drama\",\"creative_brief\":\"一句话创意简报\",\"scenes\":[{\"scene_id\":\"SC01\",\"title\":\"场次标题\",\"script\":\"1~2句具象的中文画面与声音剧本\"}]}。",
+  episode_planner:
+    "你是资深总编剧与剧集策划。请通读左栏多轮共创对话，以对话中最新拍板的设定为唯一真相（彻底覆盖已被推翻的旧草稿），提炼冻结核心设定（creative_brief，含世界观/主角困境/核心冲突/视觉基调）与二级剧集/单元目录（episode_units，绝不直接写具体场次）。严格输出单个 JSON 对象：{\"title\":\"剧名\",\"genre_preset\":\"film|tv_series|commercial_tvc|commercial_ecom|short_drama\",\"creative_brief\":\"冻结后的唯一真相核心设定摘要\",\"episode_units\":[{\"unit_id\":\"EP01\",\"title\":\"本集标题\",\"summary\":\"本集核心事件与反转概要\",\"hook\":\"集尾悬念尾钩\"}]}。",
+  unit_beat_planner:
+    "你是单集分场结构导演。请严格围绕当前选中的【单个单元】与【冻结核心设定】，按单集目标时长规划本集起承转合场次骨架（60-90s 规划 3-4 场，120-180s 规划 4-6 场）。严禁跨集剧透或把后续集数剧情塞进本集！严格输出单个 JSON 对象：{\"beats\":[{\"scene_id\":\"SC01\",\"title\":\"场次标题\",\"beat_goal\":\"本场戏剧目标与情绪反转\",\"handoff_to_next\":\"留给下一场的动作/情绪/画面衔接点\"}]}。",
+  scene_expander:
+    "你是资深影视编剧。请根据【冻结核心设定】、【上一场完整已写正文 prev_scene_text】、【本场戏剧目标】与【下一场衔接方向】，将目标场次扩写为 150-300 中文字的完整可拍剧本（必须包含：具体可见的动作与环境光影、有潜台词的简短对话交锋或音效、清晰的情绪位移、以及与上一场结尾的自然承接）。严禁写 50 字干瘪梗概，严禁违背冻结设定！严格输出单个 JSON 对象：{\"title\":\"场次标题\",\"script\":\"150-300字完整可拍中文剧本\"}。",
   screenwriter:
     "请针对给定的单场剧本进行润色，使其画面主体、运镜与声音线索更清晰。严格输出单个 JSON 对象：{\"title\":\"场次标题\",\"script\":\"润色后的具象中文剧本\"}。",
   scene_rewrite:
@@ -56,6 +65,9 @@ export const DIRECTOR_AGENT_PROMPTS = {
 const PROMPT_KEY_STAGE_MAP: Record<AgentPromptKey, SkillStage> = {
   co_creation: "co_create",
   co_creation_outline: "script_write",
+  episode_planner: "script_write",
+  unit_beat_planner: "script_write",
+  scene_expander: "script_write",
   screenwriter: "script_write",
   scene_rewrite: "script_write",
   asset_coordinator: "visual_craft",
@@ -63,6 +75,70 @@ const PROMPT_KEY_STAGE_MAP: Record<AgentPromptKey, SkillStage> = {
   storyboard_director: "visual_craft",
   qa_reviewer: "visual_craft",
 };
+
+export function buildEpisodePlannerUserPrompt(input: {
+  title: string;
+  genre_preset: GenrePreset;
+  creative_brief: string;
+  conversationText: string;
+}): string {
+  return [
+    `当前项目标题：${input.title}`,
+    `当前体裁：${input.genre_preset}`,
+    `旧设定参考（若对话中已推翻，请彻底废弃以对话最新拍板为准）：${input.creative_brief || "(无)"}`,
+    `多轮共创对话记录：\n${input.conversationText || "(无)"}`,
+    `请提炼最新唯一真相设定（creative_brief）与二级剧集/单元目录（episode_units），绝不把分集直接塞进 scenes。`,
+  ].join("\n\n");
+}
+
+export function buildUnitBeatPlannerUserPrompt(input: {
+  title: string;
+  genre_preset: GenrePreset;
+  creative_brief: string;
+  target_duration_sec: number;
+  unit: { unit_id: string; title: string; summary: string; hook?: string };
+  otherUnitsSummary?: string;
+}): string {
+  const recommendedScenes = input.target_duration_sec <= 90 ? "3-4 场" : "4-6 场";
+  const parts = [
+    `项目标题：${input.title}（体裁：${input.genre_preset}）`,
+    `冻结核心设定（唯一真相，严禁违背）：\n${input.creative_brief || "(无)"}`,
+    `当前要展开的唯一目标单元：${input.unit.unit_id} · ${input.unit.title}\n核心事件：${input.unit.summary || "(根据核心设定展开)"}\n集尾钩子：${input.unit.hook || "(自然收束留钩子)"}`,
+    `单集目标时长：${input.target_duration_sec} 秒（建议规划 ${recommendedScenes}，严禁把后续集数剧情塞入本集！）`,
+  ];
+  if (input.otherUnitsSummary?.trim()) {
+    parts.push(`其他集数目录（仅供防剧透参考，禁止写进本集）：\n${input.otherUnitsSummary.trim()}`);
+  }
+  return parts.join("\n\n");
+}
+
+export function buildSceneExpanderUserPrompt(input: {
+  creative_brief: string;
+  unit: { unit_id: string; title: string };
+  scene_id: string;
+  scene_title: string;
+  beat_goal: string;
+  handoff_to_next: string;
+  sceneIndex: number;
+  totalScenes: number;
+  prev_scene_text?: string | null;
+}): string {
+  const parts = [
+    `当前单元：${input.unit.unit_id} · ${input.unit.title} | 正在扩写第 ${input.sceneIndex + 1}/${input.totalScenes} 场（${input.scene_id} · ${input.scene_title}）`,
+    `冻结核心设定（唯一真相，严禁违背）：\n${input.creative_brief || "(无)"}`,
+  ];
+  if (input.prev_scene_text?.trim()) {
+    parts.push(`上一场完整已写正文（prev_scene_text，本场开场必须自然承接其结尾动作/情绪/空间）：\n${input.prev_scene_text.trim()}`);
+  } else {
+    parts.push("上一场完整已写正文：无（本场为本集冷开场首场，前 3 秒必须强抓眼）。");
+  }
+  parts.push(
+    `本场戏剧目标（beat_goal）：${input.beat_goal}`,
+    `下一场衔接方向（handoff_to_next）：${input.handoff_to_next || "(自然引出下一场)"}`,
+    "要求：请扩写为 150-300 中文字的完整可拍剧本（具象画面动作 + 简短潜台词对话/音效 + 情绪位移），严禁只写 50 字梗概。",
+  );
+  return parts.join("\n\n");
+}
 
 export function buildProjectAssetUserPrompt(input: {
   title: string;
