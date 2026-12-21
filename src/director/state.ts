@@ -28,6 +28,7 @@ import {
 
 export interface DirectorScene {
   scene_id: string;
+  unit_id?: string;
   title: string;
   script: string;
   locked: boolean;
@@ -36,6 +37,7 @@ export interface DirectorScene {
 
 export interface DirectorClip extends ManifestClip {
   scene_id: string;
+  unit_id?: string;
   needs_update: boolean;
 }
 
@@ -330,11 +332,49 @@ export function removeEpisodeUnit(state: DirectorWorkspaceState, unitId: string)
   return true;
 }
 
+export function resolveItemUnitId(
+  item: { unit_id?: string },
+  state: Pick<DirectorWorkspaceState, "active_unit_id" | "episode_units">,
+): string {
+  if (item.unit_id && item.unit_id.trim()) {
+    return item.unit_id.trim();
+  }
+  return state.active_unit_id || state.episode_units?.[0]?.unit_id || "EP01";
+}
+
+export function getScenesForUnit(
+  state: DirectorWorkspaceState,
+  unitId?: string | null,
+): DirectorScene[] {
+  const target = unitId || state.active_unit_id || state.episode_units?.[0]?.unit_id || "EP01";
+  return state.scenes.filter((s) => resolveItemUnitId(s, state) === target);
+}
+
+export function getClipsForUnit(
+  state: DirectorWorkspaceState,
+  unitId?: string | null,
+): DirectorClip[] {
+  const target = unitId || state.active_unit_id || state.episode_units?.[0]?.unit_id || "EP01";
+  return state.clips.filter((c) => {
+    if (c.unit_id) return c.unit_id === target;
+    const ownerScene = state.scenes.find((s) => s.scene_id === c.scene_id);
+    if (ownerScene) return resolveItemUnitId(ownerScene, state) === target;
+    return resolveItemUnitId(c, state) === target;
+  });
+}
+
 export function addScene(state: DirectorWorkspaceState): DirectorScene {
-  const nextNum = state.scenes.length + 1;
-  const sceneId = `SC${String(nextNum).padStart(2, "0")}`;
+  const activeUnit = state.active_unit_id || state.episode_units?.[0]?.unit_id || undefined;
+  const usedIds = new Set(state.scenes.map((s) => s.scene_id));
+  const prefix = state.episode_units.length > 1 && activeUnit ? `${activeUnit}_SC` : "SC";
+  let nextNum = state.scenes.length + 1;
+  while (usedIds.has(`${prefix}${String(nextNum).padStart(2, "0")}`)) {
+    nextNum += 1;
+  }
+  const sceneId = `${prefix}${String(nextNum).padStart(2, "0")}`;
   const scene: DirectorScene = {
     scene_id: sceneId,
+    ...(activeUnit ? { unit_id: activeUnit } : {}),
     title: `场次 ${nextNum}：新场次`,
     script: "请填写本场剧本动作、主体与光影描述。",
     locked: false,
@@ -1043,10 +1083,13 @@ export async function expandUnitToFullScript(
     };
   }
 
-  // Capture full undo snapshot BEFORE clearing unlocked stale scenes
+  // Capture full undo snapshot BEFORE clearing ONLY this unit's unlocked stale scenes
   captureOutlineSnapshot(state);
-  const lockedScenes = state.scenes.filter((s) => s.locked);
-  const usedIds = new Set(lockedScenes.map((s) => s.scene_id));
+  const preservedScenes = state.scenes.filter(
+    (s) => s.locked || resolveItemUnitId(s, state) !== targetUnit.unit_id,
+  );
+  const usedIds = new Set(preservedScenes.map((s) => s.scene_id));
+  const idPrefix = state.episode_units.length > 1 ? `${targetUnit.unit_id}_SC` : "SC";
   let seq = 1;
 
   const beatRecords: Array<{
@@ -1059,16 +1102,17 @@ export async function expandUnitToFullScript(
     const requestedId = (b.scene_id || "").trim();
     let sid = requestedId;
     if (!sid || usedIds.has(sid)) {
-      while (usedIds.has(`SC${String(seq).padStart(2, "0")}`)) {
+      while (usedIds.has(`${idPrefix}${String(seq).padStart(2, "0")}`)) {
         seq += 1;
       }
-      sid = `SC${String(seq).padStart(2, "0")}`;
+      sid = `${idPrefix}${String(seq).padStart(2, "0")}`;
       seq += 1;
     }
     usedIds.add(sid);
     const goal = (b.beat_goal || "").trim() || `推进 ${targetUnit.unit_id} 核心冲突`;
     const sceneObj: DirectorScene = {
       scene_id: sid,
+      unit_id: targetUnit.unit_id,
       title: (b.title || `场次 ${sid}`).trim(),
       script: `[骨架待扩写] ${goal}`,
       locked: false,
@@ -1081,8 +1125,8 @@ export async function expandUnitToFullScript(
     });
   }
 
-  // Replace all unlocked old scenes with clean new unit skeleton (preserving locked scenes!)
-  state.scenes = [...lockedScenes, ...beatRecords.map((r) => r.scene)];
+  // Keep all locked scenes and all other episodes' scenes untouched; append new unit beats cleanly
+  state.scenes = [...preservedScenes, ...beatRecords.map((r) => r.scene)];
 
   // Phase B: Serial scene-by-scene full script expansion
   const expandedSceneIds: string[] = [];
@@ -1176,18 +1220,25 @@ export async function extractAllProjectAssets(
   state: DirectorWorkspaceState,
   aiConfig: DirectorAIConfig | null = null,
   options?: {
+    scope?: "active_unit" | "all";
     customSkill?: string | null;
     callLLM?: LLMCallFn;
   },
 ): Promise<ExtractProjectAssetsResult> {
   state.lastAgentError = null;
   const countsByType = { character: 0, scene: 0, prop: 0 };
+  const scope = options?.scope ?? "all";
+  const targetScenes =
+    scope === "active_unit" ? getScenesForUnit(state, state.active_unit_id) : state.scenes;
 
-  if (state.scenes.length === 0) {
+  if (targetScenes.length === 0) {
     state.lastAgentError = {
       role: "asset_coordinator",
       scene_id: null,
-      message: "当前项目暂无剧本场次，请先完成剧本再提取全剧资产。",
+      message:
+        scope === "active_unit"
+          ? "当前集暂无剧本场次，请先展开本集剧本再提取资产。"
+          : "当前项目暂无剧本场次，请先完成剧本再提取全剧资产。",
     };
     return { addedCount: 0, skippedExistingCount: 0, countsByType };
   }
@@ -1196,7 +1247,7 @@ export async function extractAllProjectAssets(
     state.lastAgentError = {
       role: "asset_coordinator",
       scene_id: null,
-      message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键提取全剧资产。",
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再提取视觉资产。",
     };
     return { addedCount: 0, skippedExistingCount: 0, countsByType };
   }
@@ -1213,7 +1264,7 @@ export async function extractAllProjectAssets(
     genre_preset: state.genre_preset,
     hardware_tier: state.hardware_tier,
     creative_brief: state.creative_brief,
-    scenes: state.scenes,
+    scenes: targetScenes,
     existingAssetIds: state.assets.map((a) => a.asset_id),
   });
 
@@ -1302,10 +1353,13 @@ export async function extractAllProjectAssets(
   }
 }
 
+export const extractProjectAssets = extractAllProjectAssets;
+
 export async function generateAllProjectStoryboards(
   state: DirectorWorkspaceState,
   aiConfig: DirectorAIConfig | null = null,
   options?: {
+    scope?: "active_unit" | "all";
     customSkill?: string | null;
     mode?: "missing_or_dirty" | "all";
     onProgress?: (ev: BatchStoryboardProgress) => void;
@@ -1319,12 +1373,18 @@ export async function generateAllProjectStoryboards(
   const failedScenes: string[] = [];
   let aborted = false;
   let totalClipsGenerated = 0;
+  const scope = options?.scope ?? "all";
+  const candidateScenes =
+    scope === "active_unit" ? getScenesForUnit(state, state.active_unit_id) : state.scenes;
 
-  if (state.scenes.length === 0) {
+  if (candidateScenes.length === 0) {
     state.lastAgentError = {
       role: "storyboard_director",
       scene_id: null,
-      message: "当前项目暂无剧本场次，请先完成剧本再拆解分镜。",
+      message:
+        scope === "active_unit"
+          ? "当前集暂无剧本场次，请先展开本集剧本再拆解分镜。"
+          : "当前项目暂无剧本场次，请先完成剧本再拆解分镜。",
     };
     return { processedScenes, skippedScenes, failedScenes, aborted, totalClipsGenerated };
   }
@@ -1333,7 +1393,7 @@ export async function generateAllProjectStoryboards(
     state.lastAgentError = {
       role: "storyboard_director",
       scene_id: null,
-      message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键拆解全剧分镜。",
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键拆解分镜。",
     };
     return { processedScenes, skippedScenes, failedScenes, aborted, totalClipsGenerated };
   }
@@ -1344,7 +1404,7 @@ export async function generateAllProjectStoryboards(
   const validVisualIds = new Set(visualAssets.map((a) => a.asset_id));
 
   const targetScenes: Array<{ scene: DirectorScene; sceneIndex: number }> = [];
-  state.scenes.forEach((scene, idx) => {
+  candidateScenes.forEach((scene, idx) => {
     const hasClips = state.clips.some((c) => c.scene_id === scene.scene_id);
     if (mode === "missing_or_dirty" && hasClips && !scene.needs_update) {
       skippedScenes.push(scene.scene_id);
@@ -1372,7 +1432,7 @@ export async function generateAllProjectStoryboards(
     // Compute cross-scene continuity summary from previous scene's last clip
     let prevClipTail: string | null = null;
     if (sceneIndex > 0) {
-      const prevSceneId = state.scenes[sceneIndex - 1]?.scene_id;
+      const prevSceneId = candidateScenes[sceneIndex - 1]?.scene_id;
       const prevSceneClips = state.clips.filter((c) => c.scene_id === prevSceneId);
       const lastPrevClip = prevSceneClips[prevSceneClips.length - 1];
       if (lastPrevClip) {
@@ -1422,7 +1482,11 @@ export async function generateAllProjectStoryboards(
       // Ensure clip IDs do not collide with clips from other scenes
       const otherSceneClips = state.clips.filter((c) => c.scene_id !== scene.scene_id);
       const usedClipIds = new Set(otherSceneClips.map((c) => c.clip_id));
-      const shotPrefix = `SH${String((sceneIndex + 1) * 10).padStart(3, "0")}`;
+      const sceneUnitId = resolveItemUnitId(scene, state);
+      const shotPrefix =
+        state.episode_units.length > 1
+          ? `${sceneUnitId}_SH${String((sceneIndex + 1) * 10).padStart(3, "0")}`
+          : `SH${String((sceneIndex + 1) * 10).padStart(3, "0")}`;
 
       const newSceneClips: DirectorClip[] = normalized.clips.map((c, cIdx) => {
         let cid = c.clip_id;
@@ -1442,6 +1506,7 @@ export async function generateAllProjectStoryboards(
           previz_rel_path: `03_previz/${cid}.mp4`,
           final_rel_path: `04_final_shots/${cid}.mp4`,
           scene_id: scene.scene_id,
+          unit_id: sceneUnitId,
           needs_update: false,
         };
       });

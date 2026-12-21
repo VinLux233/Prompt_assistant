@@ -231,60 +231,6 @@
                 placeholder="输入核心视觉风格、节奏与产品卖点..."
               />
             </label>
-
-            <!-- 二级目录：剧集 / 单元规划（折叠区） -->
-            <div class="units-box">
-              <div class="units-head">
-                <span class="mono-tag">剧集 / 单元 ({{ state.episode_units.length }})</span>
-                <div class="inline-actions ml-auto">
-                  <button type="button" class="dw-btn small" @click="onAddEpisodeUnit">+ 单元</button>
-                  <button
-                    type="button"
-                    class="dw-btn small"
-                    @click="unitsCollapsed = !unitsCollapsed"
-                  >
-                    {{ unitsCollapsed ? "展开" : "收起" }}
-                  </button>
-                </div>
-              </div>
-              <div v-if="!unitsCollapsed" class="units-list">
-                <div v-if="state.episode_units.length === 0" class="units-empty">
-                  长剧集/系列片可在此规划 EP01/EP02 二级单元目录，再聚焦当前单元精写剧本。
-                </div>
-                <div
-                  v-for="u in state.episode_units"
-                  :key="u.unit_id"
-                  class="unit-row"
-                  :class="{ active: state.active_unit_id === u.unit_id }"
-                >
-                  <button
-                    type="button"
-                    class="unit-id-btn"
-                    :title="`切换当前精修单元为 ${u.unit_id}`"
-                    @click="state.active_unit_id = u.unit_id"
-                  >
-                    {{ u.unit_id }}
-                  </button>
-                  <input v-model="u.title" type="text" class="inline-input unit-title" placeholder="单元标题" />
-                  <button
-                    type="button"
-                    class="dw-btn small accent"
-                    :disabled="coCreationBusy || Boolean(busyAgentKey)"
-                    title="只展开本集完整剧本（定骨架 → 逐场串行扩写）"
-                    @click="onExpandUnitScript(u.unit_id)"
-                  >
-                    展开本集剧本
-                  </button>
-                  <button
-                    type="button"
-                    class="dw-btn small danger"
-                    @click="onRemoveEpisodeUnit(u.unit_id)"
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
           <div v-else class="spec-summary-line">
             <span class="mono-tag">{{ state.project_id }}</span>
@@ -424,48 +370,74 @@
             </button>
           </div>
 
-          <!-- 当前 Tab 专属动作条 -->
-          <div v-if="activeCenterTab === 'scenes'" class="inline-actions">
-            <button type="button" class="dw-btn small" @click="onAddScene">+ 新增场次</button>
-          </div>
-          <div v-else-if="activeCenterTab === 'assets'" class="inline-actions">
-            <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
+          <!-- 当前 Tab 专属动作条（含全局折叠/展开与显性撤销） -->
+          <div class="inline-actions">
             <button
-              type="button"
-              class="dw-btn small accent"
-              :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-              @click="onExtractAllAssets"
-            >
-              {{ busyAgentKey === "extract_all_assets" ? "提取全剧中..." : "提取全剧资产" }}
-            </button>
-          </div>
-          <div v-else class="inline-actions">
-            <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
-            <button
-              type="button"
-              class="dw-btn small accent"
-              :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-              @click="onGenerateAllStoryboards('missing_or_dirty')"
-            >
-              {{ storyboardProgressLabel || (state.clips.length > 0 ? "补齐缺失/脏场次" : "拆解全剧分镜") }}
-            </button>
-            <button
-              v-if="state.clips.length > 0 && !storyboardRunning"
               type="button"
               class="dw-btn small"
-              :disabled="Boolean(busyAgentKey)"
-              @click="onGenerateAllStoryboards('all')"
+              :title="allCardsCollapsed ? '展开全部卡片正文' : '折叠全部卡片以便快速扫读'"
+              @click="allCardsCollapsed = !allCardsCollapsed"
             >
-              重拆全剧
+              {{ allCardsCollapsed ? "⊞ 全部展开" : "⊟ 全部折叠" }}
             </button>
             <button
-              v-if="storyboardRunning"
+              v-if="state.lastAgentUndo"
               type="button"
-              class="dw-btn small danger"
-              @click="onStopBatchStoryboard"
+              class="dw-btn small warn"
+              @click="onUndoAgent"
             >
-              停止
+              ↩ 撤销
             </button>
+            <template v-if="activeCenterTab === 'scenes'">
+              <button type="button" class="dw-btn small" @click="onAddScene">+ 新增场次</button>
+            </template>
+            <template v-else-if="activeCenterTab === 'assets'">
+              <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
+              <button
+                type="button"
+                class="dw-btn small accent"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                @click="onExtractAssets('active_unit')"
+              >
+                {{ busyAgentKey === "extract_assets:active_unit" ? "提取本集中..." : "提取本集" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                @click="onExtractAssets('all')"
+              >
+                {{ busyAgentKey === "extract_assets:all" ? "提取全剧中..." : "提取全剧" }}
+              </button>
+            </template>
+            <template v-else>
+              <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
+              <button
+                type="button"
+                class="dw-btn small accent"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                @click="onGenerateStoryboards('active_unit', 'missing_or_dirty')"
+              >
+                {{ storyboardProgressLabel || "拆解本集" }}
+              </button>
+              <button
+                v-if="!storyboardRunning"
+                type="button"
+                class="dw-btn small"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                @click="onGenerateStoryboards('all', 'missing_or_dirty')"
+              >
+                拆解全剧
+              </button>
+              <button
+                v-if="storyboardRunning"
+                type="button"
+                class="dw-btn small danger"
+                @click="onStopBatchStoryboard"
+              >
+                停止
+              </button>
+            </template>
           </div>
         </div>
 
@@ -477,7 +449,7 @@
             :class="{ done: state.scenes.length > 0, active: activeCenterTab === 'scenes' }"
             @click="activeCenterTab = 'scenes'"
           >
-            ① 写剧本 ({{ state.scenes.length }})
+            ① 写剧本 ({{ visibleScenes.length }}/{{ state.scenes.length }})
           </button>
           <span class="flow-arrow">→</span>
           <button
@@ -493,10 +465,20 @@
             type="button"
             class="dw-btn small accent"
             :disabled="Boolean(busyAgentKey)"
-            title="通读全剧所有场次，跨场去重提取全部核心角色/场景/道具"
-            @click="onExtractAllAssets"
+            title="增量提取当前集视觉资产并入全剧共享资产池"
+            @click="onExtractAssets('active_unit')"
           >
-            {{ busyAgentKey === "extract_all_assets" ? "提取中..." : "提取全剧" }}
+            {{ busyAgentKey === "extract_assets:active_unit" ? "提取中..." : "提取本集" }}
+          </button>
+          <button
+            v-if="state.scenes.length > 0 && state.episode_units.length > 1"
+            type="button"
+            class="dw-btn small"
+            :disabled="Boolean(busyAgentKey)"
+            title="通读全剧提取全部核心角色/场景/道具"
+            @click="onExtractAssets('all')"
+          >
+            提取全剧
           </button>
           <span class="flow-arrow">→</span>
           <button
@@ -505,17 +487,27 @@
             :class="{ done: state.clips.length > 0, active: activeCenterTab === 'clips' }"
             @click="activeCenterTab = 'clips'"
           >
-            ③ 拆解分镜 ({{ state.clips.length }})
+            ③ 拆解分镜 ({{ visibleClips.length }}/{{ state.clips.length }})
           </button>
           <button
             v-if="state.scenes.length > 0"
             type="button"
             class="dw-btn small accent"
             :disabled="Boolean(busyAgentKey)"
-            title="串行遍历全剧场次，每场拆解 2–4 个可拍镜头"
-            @click="onGenerateAllStoryboards('missing_or_dirty')"
+            title="只拆解当前集分镜，不影响其他集数"
+            @click="onGenerateStoryboards('active_unit', 'missing_or_dirty')"
           >
-            {{ storyboardProgressLabel || "拆解全剧" }}
+            {{ storyboardProgressLabel || "拆解本集" }}
+          </button>
+          <button
+            v-if="state.scenes.length > 0 && state.episode_units.length > 1 && !storyboardRunning"
+            type="button"
+            class="dw-btn small"
+            :disabled="Boolean(busyAgentKey)"
+            title="串行拆解全剧所有集数分镜"
+            @click="onGenerateStoryboards('all', 'missing_or_dirty')"
+          >
+            拆解全剧
           </button>
           <button
             v-if="storyboardRunning"
@@ -527,21 +519,75 @@
           </button>
         </div>
 
+        <!-- 中栏多集切换胶囊条（在「剧本」和「分镜」Tab 下同步展示并联动） -->
+        <div
+          v-if="activeCenterTab === 'scenes' || activeCenterTab === 'clips'"
+          class="episode-bar"
+        >
+          <div class="episode-pills-scroll">
+            <button
+              v-for="u in state.episode_units"
+              :key="u.unit_id"
+              type="button"
+              class="ep-pill"
+              :class="{ active: state.active_unit_id === u.unit_id }"
+              @click="state.active_unit_id = u.unit_id"
+            >
+              <strong>{{ u.unit_id }}</strong>
+              <span>{{ u.title }}</span>
+              <span class="ep-stat">{{ formatUnitStats(u.unit_id) }}</span>
+            </button>
+            <button type="button" class="ep-pill add-pill" @click="onAddEpisodeUnit">
+              + 新增单元
+            </button>
+          </div>
+
+          <div v-if="activeUnitObj" class="episode-active-controls">
+            <input
+              v-model="activeUnitObj.title"
+              type="text"
+              class="inline-input ep-title-input"
+              placeholder="当前集标题"
+              aria-label="当前集标题"
+            />
+            <button
+              type="button"
+              class="dw-btn small danger"
+              title="删除当前单元"
+              @click="onConfirmRemoveUnit(activeUnitObj.unit_id)"
+            >
+              删单元
+            </button>
+            <button
+              type="button"
+              class="dw-btn small primary"
+              :disabled="coCreationBusy || expandRunning || Boolean(busyAgentKey)"
+              @click="onExpandUnitScript(activeUnitObj.unit_id)"
+            >
+              {{ expandProgressLabel || `展开 ${activeUnitObj.unit_id} 剧本` }}
+            </button>
+          </div>
+        </div>
+
         <!-- 中栏独立垂直滚动区 -->
         <div class="center-scroll">
-          <!-- Tab 1: 剧本场次 -->
+          <!-- Tab 1: 剧本场次（按当前集隔离展示） -->
           <div v-if="activeCenterTab === 'scenes'" class="scene-list">
             <div class="tab-tip">
-              修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次。
+              修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次或集数。
             </div>
-            <div v-if="state.scenes.length === 0" class="empty-state-box">
-              当前暂无剧本场次。在左侧创意共创台输入想法并点击「一键生成/更新大纲」，或点击右上角「+ 新增场次」手动创建。
+            <div v-if="visibleScenes.length === 0" class="empty-state-box">
+              {{
+                activeUnitObj
+                  ? `${activeUnitObj.unit_id}（${activeUnitObj.title}）尚未展开剧本。点击上方「展开 ${activeUnitObj.unit_id} 剧本」或右上角「+ 新增场次」。`
+                  : "当前暂无剧本场次。在左侧创意共创台输入想法后点击「同步单元目录」或「展开本集剧本」，也可手动新增。"
+              }}
             </div>
             <div
-              v-for="scene in state.scenes"
+              v-for="scene in visibleScenes"
               :key="scene.scene_id"
               class="glass-card scene-card"
-              :class="{ dirty: scene.needs_update }"
+              :class="{ dirty: scene.needs_update, compact: allCardsCollapsed }"
             >
               <div class="card-top">
                 <span class="mono-tag">{{ scene.scene_id }}</span>
@@ -549,6 +595,14 @@
                 <span v-if="scene.needs_update" class="status-pill danger">needs_update</span>
                 <span v-else-if="scene.locked" class="status-pill ok">已锁定</span>
                 <span v-else class="status-pill muted">草稿</span>
+                <button
+                  type="button"
+                  class="dw-btn small"
+                  title="放大至宽屏专注编辑弹窗"
+                  @click="openFocusModal('scene', scene.scene_id, `${scene.scene_id} · ${scene.title}`, scene.script)"
+                >
+                  ⤢
+                </button>
                 <button type="button" class="dw-btn small" @click="onToggleLock(scene.scene_id)">
                   {{ scene.locked ? "解锁" : "锁定" }}
                 </button>
@@ -570,30 +624,47 @@
                   {{ busyAgentKey === `storyboard_director:${scene.scene_id}` ? "拆镜中..." : "拆本场分镜" }}
                 </button>
               </div>
-              <textarea
-                :value="scene.script"
-                rows="3"
-                class="script-area"
-                @input="onScriptInput(scene.scene_id, $event)"
-              />
-              <div v-if="!scene.locked" class="scene-rewrite-bar">
-                <input
-                  v-model="sceneRewriteNotes[scene.scene_id]"
-                  type="text"
-                  class="inline-input rewrite-input"
-                  placeholder="输入本场定向修改意见（如：前3秒加悬念反转、台词更口语化）..."
-                  :disabled="Boolean(busyAgentKey)"
-                  @keyup.enter="onRewriteScene(scene.scene_id)"
+              <div v-if="allCardsCollapsed" class="collapsed-preview">{{ scene.script }}</div>
+              <template v-else>
+                <textarea
+                  :value="scene.script"
+                  rows="4"
+                  class="script-area comfy-area"
+                  @input="onScriptInputWithResize(scene.scene_id, $event)"
+                  @focus="autoResizeTextarea($event)"
                 />
-                <button
-                  type="button"
-                  class="dw-btn small accent"
-                  :disabled="Boolean(busyAgentKey) || !(sceneRewriteNotes[scene.scene_id] || '').trim()"
-                  @click="onRewriteScene(scene.scene_id)"
-                >
-                  {{ busyAgentKey === `rewrite:${scene.scene_id}` ? "改写中..." : "改写本场" }}
-                </button>
-              </div>
+                <div v-if="!scene.locked" class="scene-rewrite-wrap">
+                  <div class="quick-polish-pills">
+                    <button
+                      v-for="pill in quickPolishPills"
+                      :key="pill"
+                      type="button"
+                      class="polish-pill"
+                      @click="applyQuickPolishPill(scene.scene_id, pill)"
+                    >
+                      + {{ pill }}
+                    </button>
+                  </div>
+                  <div class="scene-rewrite-bar">
+                    <input
+                      v-model="sceneRewriteNotes[scene.scene_id]"
+                      type="text"
+                      class="inline-input rewrite-input"
+                      placeholder="输入本场定向修改意见（或点上方快捷润色胶囊）..."
+                      :disabled="Boolean(busyAgentKey)"
+                      @keyup.enter="onRewriteScene(scene.scene_id)"
+                    />
+                    <button
+                      type="button"
+                      class="dw-btn small accent"
+                      :disabled="Boolean(busyAgentKey) || !(sceneRewriteNotes[scene.scene_id] || '').trim()"
+                      @click="onRewriteScene(scene.scene_id)"
+                    >
+                      {{ busyAgentKey === `rewrite:${scene.scene_id}` ? "改写中..." : "改写本场" }}
+                    </button>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
 
@@ -622,7 +693,15 @@
                   </select>
                   <button
                     type="button"
-                    class="dw-btn small accent ml-auto"
+                    class="dw-btn small ml-auto"
+                    title="放大至宽屏专注编辑弹窗"
+                    @click="openFocusModal('asset', asset.asset_id, `资产 · ${asset.name || asset.asset_id}`, asset.prompt)"
+                  >
+                    ⤢
+                  </button>
+                  <button
+                    type="button"
+                    class="dw-btn small accent"
                     title="带入提示词助手用专业词库精修后一键回填"
                     @click="onStartRefine('asset', asset.asset_id, asset.name || asset.asset_id, asset.prompt)"
                   >
@@ -636,39 +715,50 @@
                     删除
                   </button>
                 </div>
-                <div class="asset-edit-row">
-                  <input
-                    v-model="asset.name"
-                    type="text"
-                    class="inline-input"
-                    placeholder="资产显示名称"
-                  />
-                  <span v-if="asset.type === 'voice'" class="voice-tip">跳过出图</span>
+                <div v-if="allCardsCollapsed" class="collapsed-preview">
+                  <strong>{{ asset.name || asset.asset_id }}</strong> · {{ asset.prompt }}
                 </div>
-                <code class="rel-path">{{ asset.output_rel_path }}</code>
-                <textarea
-                  v-model="asset.prompt"
-                  rows="2"
-                  class="script-area"
-                  placeholder="英文正向资产提示词..."
-                />
+                <template v-else>
+                  <div class="asset-edit-row">
+                    <input
+                      v-model="asset.name"
+                      type="text"
+                      class="inline-input"
+                      placeholder="资产显示名称"
+                    />
+                    <span v-if="asset.type === 'voice'" class="voice-tip">跳过出图</span>
+                  </div>
+                  <code class="rel-path">{{ asset.output_rel_path }}</code>
+                  <textarea
+                    v-model="asset.prompt"
+                    rows="3"
+                    class="script-area comfy-area"
+                    placeholder="英文正向资产提示词..."
+                    @input="autoResizeTextarea($event)"
+                    @focus="autoResizeTextarea($event)"
+                  />
+                </template>
               </div>
             </div>
           </div>
 
-          <!-- Tab 3: 分镜编译 -->
+          <!-- Tab 3: 分镜编译（按当前集隔离展示） -->
           <div v-else class="clip-list">
             <div class="tab-tip">
               支持 <code>↑/↓</code> 调整粗剪播放顺序、可视化勾选视觉参考图（受当前硬件档位上限保护），默认 <code>chain_from_prev: false</code>。
             </div>
-            <div v-if="state.clips.length === 0" class="empty-state-box">
-              当前暂无分镜镜头。先完成剧本与资产，再点击「分镜导演 Agent」编译，或点击右上角「+ 新增镜头」手动创建。
+            <div v-if="visibleClips.length === 0" class="empty-state-box">
+              {{
+                activeUnitObj
+                  ? `${activeUnitObj.unit_id} 当前暂无分镜镜头。点击上方「拆解本集」或右上角「+ 新增镜头」。`
+                  : "当前暂无分镜镜头。先完成剧本与资产，再点击「拆解本集」编译，或点击右上角「+ 新增镜头」手动创建。"
+              }}
             </div>
             <div
-              v-for="(clip, idx) in state.clips"
+              v-for="(clip, idx) in visibleClips"
               :key="clip.clip_id"
               class="glass-card clip-card"
-              :class="{ dirty: clip.needs_update }"
+              :class="{ dirty: clip.needs_update, compact: allCardsCollapsed }"
             >
               <div class="card-top">
                 <span class="mono-tag">#{{ idx + 1 }} {{ clip.clip_id }}</span>
@@ -719,6 +809,14 @@
                   </button>
                   <button
                     type="button"
+                    class="dw-btn small"
+                    title="放大至宽屏专注编辑弹窗"
+                    @click="openFocusModal('clip', clip.clip_id, `镜头 · ${clip.clip_id} (${clip.track})`, clip.prompt)"
+                  >
+                    ⤢
+                  </button>
+                  <button
+                    type="button"
                     class="dw-btn small accent"
                     title="带入提示词助手用专业词库精修后一键回填"
                     @click="onStartRefine('clip', clip.clip_id, clip.clip_id, clip.prompt)"
@@ -735,6 +833,10 @@
                 </div>
               </div>
 
+              <div v-if="allCardsCollapsed" class="collapsed-preview">
+                {{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f · {{ clip.prompt }}
+              </div>
+              <template v-else>
               <div class="clip-params-row">
                 <label class="param-chip">
                   <span>预设</span>
@@ -839,7 +941,14 @@
                 <code>{{ clip.previz_rel_path }}</code>
                 <code>{{ clip.final_rel_path }}</code>
               </div>
-              <textarea v-model="clip.prompt" rows="2" class="script-area" />
+              <textarea
+                v-model="clip.prompt"
+                rows="3"
+                class="script-area comfy-area"
+                @input="autoResizeTextarea($event)"
+                @focus="autoResizeTextarea($event)"
+              />
+              </template>
             </div>
           </div>
         </div>
@@ -918,6 +1027,27 @@
           <!-- 区块 C：快捷质检与导出 -->
           <div class="console-block glass-card">
             <div class="block-title">快捷质检与交付</div>
+            <div v-if="state.episode_units.length > 0" class="export-scope-row">
+              <span class="scope-label">导出范围：</span>
+              <div class="scope-switch">
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportScope === 'active_unit' }"
+                  @click="exportScope = 'active_unit'"
+                >
+                  仅当前集 ({{ state.active_unit_id || 'EP01' }})
+                </button>
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportScope === 'all' }"
+                  @click="exportScope = 'all'"
+                >
+                  全剧工程
+                </button>
+              </div>
+            </div>
             <div class="vertical-btns">
               <button
                 type="button"
@@ -1085,6 +1215,27 @@
         </div>
       </div>
     </div>
+
+    <!-- 宽屏专注编辑弹窗（支持实时字数统计与 Esc 关闭） -->
+    <div v-if="focusModal" class="dw-modal-backdrop" @click.self="closeFocusModal">
+      <div class="dw-modal wide glass-island">
+        <div class="modal-head">
+          <h3>⤢ 专注编辑 · {{ focusModal.title }}</h3>
+          <span class="mono-tag">{{ focusModal.value.length }} 字</span>
+          <button type="button" class="dw-btn small ml-auto" @click="closeFocusModal">
+            完成 (Esc)
+          </button>
+        </div>
+        <div class="modal-body">
+          <textarea
+            v-model="focusModal.value"
+            rows="14"
+            class="script-area focus-textarea"
+            @input="syncFocusModalValue"
+          />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1097,7 +1248,12 @@ import {
   loadAIConfig,
   saveAIConfig,
 } from "../services/nlEngineService";
-import { exportManifestJson, exportProjectZip } from "./exporter";
+import {
+  buildScopedManifest,
+  exportManifestJson,
+  exportProjectZip,
+  type ExportScope,
+} from "./exporter";
 import { lintManifest } from "./linter";
 import {
   COMMON_RESOLUTION_PRESETS,
@@ -1157,22 +1313,25 @@ import {
   applyHardwareTier,
   clearCoCreationMessages,
   expandUnitToFullScript,
-  extractAllProjectAssets,
+  extractProjectAssets,
   generateAllProjectStoryboards,
   generateOutlineFromCoCreation,
+  getClipsForUnit,
+  getScenesForUnit,
   removeEpisodeUnit,
   rewriteSingleScene,
   runAgentForScene,
   sendCoCreationMessage,
   syncCoCreationToEpisodeUnits,
-  toProjectManifest,
   toggleSceneLock,
   undoLastAgentRewrite,
   updateSceneScript,
   type DirectorAIConfig,
   type DirectorAgentRole,
   type DirectorClip,
+  type DirectorScene,
   type DirectorWorkspaceState,
+  type EpisodeUnit,
 } from "./state";
 import {
   createBlankProject,
@@ -1209,7 +1368,15 @@ export default Vue.extend({
       projects: listProjects() as ProjectSummary[],
       activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
       specCollapsed: false as boolean,
-      unitsCollapsed: true as boolean,
+      allCardsCollapsed: false as boolean,
+      exportScope: (initial.episode_units && initial.episode_units.length > 0 ? "active_unit" : "all") as ExportScope,
+      quickPolishPills: ["丰富动作细节", "加强冲突反转", "台词更口语", "补情绪留白"] as string[],
+      focusModal: null as {
+        kind: "scene" | "asset" | "clip";
+        id: string;
+        title: string;
+        value: string;
+      } | null,
       targetDurationOptions: TARGET_DURATION_OPTIONS,
       activeSceneId: initial.scenes[0]?.scene_id || "SC01",
       busyAgentKey: "" as string,
@@ -1282,6 +1449,7 @@ export default Vue.extend({
         if (consumed) this.handleCommittedRefine(consumed);
       }
     });
+    window.addEventListener("keydown", this.onGlobalKeydown);
   },
   watch: {
     state: {
@@ -1305,13 +1473,36 @@ export default Vue.extend({
       this.unsubscribeCommittedRefine();
       this.unsubscribeCommittedRefine = null;
     }
+    window.removeEventListener("keydown", this.onGlobalKeydown);
   },
   computed: {
     byokEnabled(): boolean {
       return isAIConfigured(this.aiConfig);
     },
+    activeUnitObj(): EpisodeUnit | null {
+      if (!this.state.episode_units || this.state.episode_units.length === 0) return null;
+      return (
+        this.state.episode_units.find((u) => u.unit_id === this.state.active_unit_id) ||
+        this.state.episode_units[0] ||
+        null
+      );
+    },
+    visibleScenes(): DirectorScene[] {
+      if (!this.state.episode_units || this.state.episode_units.length === 0) {
+        return this.state.scenes;
+      }
+      return getScenesForUnit(this.state, this.state.active_unit_id);
+    },
+    visibleClips(): DirectorClip[] {
+      if (!this.state.episode_units || this.state.episode_units.length === 0) {
+        return this.state.clips;
+      }
+      return getClipsForUnit(this.state, this.state.active_unit_id);
+    },
     compiledManifest() {
-      return toProjectManifest(this.state);
+      const scope: ExportScope =
+        this.state.episode_units.length > 0 ? this.exportScope : "all";
+      return buildScopedManifest(this.state, scope);
     },
     lintResult(): LintResult {
       return lintManifest(this.compiledManifest);
@@ -1476,12 +1667,65 @@ export default Vue.extend({
       const val = (event.target as HTMLSelectElement).value as HardwareTier;
       applyHardwareTier(this.state, val);
     },
+    onGlobalKeydown(event: KeyboardEvent): void {
+      if (event.key === "Escape" && this.focusModal) {
+        this.closeFocusModal();
+      }
+    },
+    autoResizeTextarea(event: Event): void {
+      const el = event.target as HTMLTextAreaElement | null;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.min(460, Math.max(84, el.scrollHeight + 2))}px`;
+    },
+    onScriptInputWithResize(sceneId: string, event: Event): void {
+      this.onScriptInput(sceneId, event);
+      this.autoResizeTextarea(event);
+    },
+    openFocusModal(
+      kind: "scene" | "asset" | "clip",
+      id: string,
+      title: string,
+      value: string,
+    ): void {
+      this.focusModal = { kind, id, title, value: value || "" };
+    },
+    syncFocusModalValue(): void {
+      if (!this.focusModal) return;
+      const { kind, id, value } = this.focusModal;
+      if (kind === "scene") {
+        updateSceneScript(this.state, id, value);
+      } else if (kind === "asset") {
+        const target = this.state.assets.find((a) => a.asset_id === id);
+        if (target) target.prompt = value;
+      } else if (kind === "clip") {
+        const target = this.state.clips.find((c) => c.clip_id === id);
+        if (target) target.prompt = value;
+      }
+    },
+    closeFocusModal(): void {
+      this.syncFocusModalValue();
+      this.focusModal = null;
+    },
+    applyQuickPolishPill(sceneId: string, pill: string): void {
+      const prev = (this.sceneRewriteNotes[sceneId] || "").trim();
+      const next = prev ? `${prev}；${pill}` : pill;
+      this.$set(this.sceneRewriteNotes, sceneId, next);
+    },
+    formatUnitStats(unitId: string): string {
+      const scCount = getScenesForUnit(this.state, unitId).length;
+      const clCount = getClipsForUnit(this.state, unitId).length;
+      if (scCount === 0 && clCount === 0) return "待展开";
+      return `${scCount}场/${clCount}镜`;
+    },
     onAddEpisodeUnit(): void {
       const created = addEpisodeUnit(this.state);
-      this.unitsCollapsed = false;
+      this.state.active_unit_id = created.unit_id;
       this.exportMessage = `已新增剧集单元 ${created.unit_id}`;
     },
-    onRemoveEpisodeUnit(unitId: string): void {
+    onConfirmRemoveUnit(unitId: string): void {
+      const confirmed = window.confirm(`确定要删除剧集单元「${unitId}」吗？`);
+      if (!confirmed) return;
       removeEpisodeUnit(this.state, unitId);
     },
     onStartRefine(
@@ -1686,28 +1930,33 @@ export default Vue.extend({
         this.showRawOutput = true;
       }
     },
-    async onExtractAllAssets(): Promise<void> {
+    async onExtractAssets(scope: "active_unit" | "all"): Promise<void> {
       if (this.busyAgentKey || this.state.scenes.length === 0) return;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
       if (!isAIConfigured(this.aiConfig)) {
         this.openByokModal();
         return;
       }
-      this.busyAgentKey = "extract_all_assets";
+      this.busyAgentKey = `extract_assets:${scope}`;
       this.activeCenterTab = "assets";
       this.showRawOutput = false;
       try {
-        const res = await extractAllProjectAssets(this.state, this.aiConfig, {
+        const res = await extractProjectAssets(this.state, this.aiConfig, {
+          scope,
           customSkill: this.customSkill,
         });
         if (res.addedCount > 0 || res.skippedExistingCount > 0) {
-          this.exportMessage = `全剧资产提取完成：新增 ${res.addedCount} 个（角色 ${res.countsByType.character} / 场景 ${res.countsByType.scene} / 道具 ${res.countsByType.prop}），保留已有 ${res.skippedExistingCount} 个`;
+          const scopeLabel = scope === "active_unit" ? `本集(${this.state.active_unit_id || "EP01"})` : "全剧";
+          this.exportMessage = `${scopeLabel}资产提取完成：新增 ${res.addedCount} 个（角色 ${res.countsByType.character} / 场景 ${res.countsByType.scene} / 道具 ${res.countsByType.prop}），保留已有 ${res.skippedExistingCount} 个`;
         }
       } finally {
         this.busyAgentKey = "";
       }
     },
-    async onGenerateAllStoryboards(mode: "missing_or_dirty" | "all"): Promise<void> {
+    async onGenerateStoryboards(
+      scope: "active_unit" | "all",
+      mode: "missing_or_dirty" | "all",
+    ): Promise<void> {
       if (this.busyAgentKey || this.state.scenes.length === 0) return;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
       if (!isAIConfigured(this.aiConfig)) {
@@ -1722,6 +1971,7 @@ export default Vue.extend({
       this.showRawOutput = false;
       try {
         const res = await generateAllProjectStoryboards(this.state, this.aiConfig, {
+          scope,
           customSkill: this.customSkill,
           mode,
           shouldAbort: () => this.storyboardAbortRequested,
@@ -1729,12 +1979,13 @@ export default Vue.extend({
             this.storyboardProgressLabel = `拆解中 ${current}/${total} (${sceneId})...`;
           },
         });
+        const scopeLabel = scope === "active_unit" ? `本集(${this.state.active_unit_id || "EP01"})` : "全剧";
         if (res.aborted) {
-          this.exportMessage = `已停止拆镜，已保留完成的 ${res.processedScenes.length} 场（共 ${res.totalClipsGenerated} 条镜头）`;
+          this.exportMessage = `已停止${scopeLabel}拆镜，已保留完成的 ${res.processedScenes.length} 场（共 ${res.totalClipsGenerated} 条镜头）`;
         } else if (res.processedScenes.length === 0 && res.skippedScenes.length > 0) {
-          this.exportMessage = `全部 ${res.skippedScenes.length} 场已有分镜且无脏标记；如需全部重拆请点「重拆全剧」`;
+          this.exportMessage = `${scopeLabel}全部 ${res.skippedScenes.length} 场已有分镜且无脏标记`;
         } else {
-          this.exportMessage = `全剧拆镜完成：处理 ${res.processedScenes.length} 场、跳过 ${res.skippedScenes.length} 场，共生成 ${res.totalClipsGenerated} 条镜头`;
+          this.exportMessage = `${scopeLabel}拆镜完成：处理 ${res.processedScenes.length} 场、跳过 ${res.skippedScenes.length} 场，共生成 ${res.totalClipsGenerated} 条镜头`;
         }
       } finally {
         this.busyAgentKey = "";
@@ -1808,8 +2059,7 @@ export default Vue.extend({
           customSkill: this.customSkill,
         });
         if (res.unitCount > 0) {
-          this.unitsCollapsed = false;
-          this.specCollapsed = false;
+          this.exportScope = "active_unit";
           this.syncFeedback = `已同步 ${res.unitCount} 个单元（当前 ${res.activeUnitId || "EP01"}）`;
           this.exportMessage = `已冻结唯一真相设定并同步 ${res.unitCount} 个剧集单元`;
         }
@@ -2364,60 +2614,154 @@ export default Vue.extend({
   }
 }
 
-.units-box {
+.episode-bar {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--pa-border-subtle);
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--pa-glass-card);
+  border: 1px solid var(--pa-border-subtle);
 
-  .units-head {
+  .episode-pills-scroll {
     display: flex;
     align-items: center;
     gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
   }
 
-  .units-list {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    max-height: 110px;
-    overflow-y: auto;
-  }
-
-  .units-empty {
-    font-size: 11px;
-    color: var(--pa-text-muted);
-    line-height: 1.4;
-  }
-
-  .unit-row {
-    display: flex;
+  .ep-pill {
+    flex: none;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--pa-border-subtle);
+    background: var(--pa-glass-pill);
+    color: var(--pa-text-2);
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: all 0.16s ease;
 
-    &.active .unit-id-btn {
+    &.active {
       background: var(--pa-pill-sel-bg);
       border-color: var(--pa-pill-sel-border);
       color: var(--pa-pill-sel-text);
     }
+
+    &.add-pill {
+      border-style: dashed;
+      color: var(--pa-text-muted);
+    }
+
+    .ep-stat {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      opacity: 0.78;
+    }
   }
 
-  .unit-id-btn {
+  .episode-active-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+
+    .ep-title-input {
+      flex: 1;
+      min-width: 140px;
+    }
+  }
+}
+
+.comfy-area {
+  line-height: 1.65;
+  min-height: 84px;
+}
+
+.focus-textarea {
+  line-height: 1.7;
+  font-size: 13px;
+  min-height: 320px;
+}
+
+.collapsed-preview {
+  font-size: 12px;
+  color: var(--pa-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-rewrite-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.quick-polish-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.polish-pill {
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-2);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+
+  &:hover {
+    border-color: var(--pa-pill-sel-border);
+    background: var(--pa-pill-sel-bg);
+    color: var(--pa-pill-sel-text);
+  }
+}
+
+.export-scope-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+
+  .scope-label {
+    font-size: 11px;
+    color: var(--pa-text-muted);
+  }
+
+  .scope-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--pa-glass-input);
     border: 1px solid var(--pa-border-subtle);
-    background: var(--pa-glass-pill);
-    color: var(--pa-text-2);
-    font-family: "JetBrains Mono", monospace;
-    font-size: 10.5px;
-    padding: 3px 6px;
-    border-radius: 6px;
-    cursor: pointer;
-    flex: none;
   }
 
-  .unit-title {
-    flex: 1;
-    min-width: 0;
+  .scope-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pa-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+
+    &.active {
+      background: var(--pa-pill-sel-bg);
+      border-color: var(--pa-pill-sel-border);
+      color: var(--pa-pill-sel-text);
+    }
   }
 }
 

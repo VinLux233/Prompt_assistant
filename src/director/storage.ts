@@ -163,6 +163,7 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
     scenes: deepClone(
       (state.scenes || []).map((s) => ({
         scene_id: String(s.scene_id),
+        ...(s.unit_id ? { unit_id: String(s.unit_id) } : {}),
         title: String(s.title),
         script: String(s.script),
         locked: Boolean(s.locked),

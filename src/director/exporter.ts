@@ -1,5 +1,36 @@
 import { isSafeRelativePath, lintManifest } from "./linter";
 import type { ProjectManifest } from "./schema";
+import {
+  getClipsForUnit,
+  toProjectManifest,
+  type DirectorWorkspaceState,
+} from "./state";
+
+export type ExportScope = "active_unit" | "all";
+
+export function buildScopedManifest(
+  state: DirectorWorkspaceState,
+  scope: ExportScope = "all",
+): ProjectManifest {
+  const full = toProjectManifest(state);
+  if (scope === "all") {
+    return full;
+  }
+
+  const activeUnitId = state.active_unit_id || state.episode_units?.[0]?.unit_id || "EP01";
+  const unitClips = getClipsForUnit(state, activeUnitId);
+  const unitClipIds = new Set(unitClips.map((c) => c.clip_id));
+  const scopedClips = full.clips.filter((c) => unitClipIds.has(c.clip_id));
+  const unitMeta = state.episode_units.find((u) => u.unit_id === activeUnitId);
+
+  return {
+    ...full,
+    title: unitMeta
+      ? `${full.title || full.project_id} · ${unitMeta.unit_id} ${unitMeta.title}`
+      : full.title,
+    clips: scopedClips,
+  };
+}
 
 const TEXT_ENCODER = new TextEncoder();
 
