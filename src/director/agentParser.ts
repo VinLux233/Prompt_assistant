@@ -5,13 +5,28 @@ import {
   REF2VA_MAX_REFS,
   type AccelPreset,
   type ClipTrack,
+  type GenrePreset,
   type HardwareTier,
   type ManifestClip,
 } from "./schema";
+import {
+  composeDirectorSystemPrompt,
+  type LivingSpecContext,
+  type SkillStage,
+} from "./skills";
 
 export type JsonExtractResult<T = unknown> =
   | { ok: true; data: T }
-  | { ok: false; error: string; rawPreview: string };
+  | { ok: false; error: string; rawPreview: string; rawText: string };
+
+export type AgentPromptKey =
+  | "co_creation"
+  | "co_creation_outline"
+  | "screenwriter"
+  | "scene_rewrite"
+  | "asset_coordinator"
+  | "storyboard_director"
+  | "qa_reviewer";
 
 export interface NormalizedClipsResult {
   clips: ManifestClip[];
@@ -24,14 +39,44 @@ export const DIRECTOR_AGENT_PROMPTS = {
   co_creation_outline:
     "你是资深影视制片与编剧。请根据对话记录，严格输出一个 JSON 对象（不要输出任何 Markdown 解释文字）：{\"title\":\"项目标题\",\"genre_preset\":\"film|tv_series|commercial_tvc|commercial_ecom|short_drama\",\"creative_brief\":\"一句话创意简报\",\"scenes\":[{\"scene_id\":\"SC01\",\"title\":\"场次标题\",\"script\":\"1~2句具象的中文画面与声音剧本\"}]}。",
   screenwriter:
-    "你是 AI 影视创意编剧。请针对给定的单场剧本进行润色，使其画面主体、运镜与声音线索更清晰。严格输出单个 JSON 对象：{\"title\":\"场次标题\",\"script\":\"润色后的1~2句中文剧本\"}。",
+    "请针对给定的单场剧本进行润色，使其画面主体、运镜与声音线索更清晰。严格输出单个 JSON 对象：{\"title\":\"场次标题\",\"script\":\"润色后的具象中文剧本\"}。",
+  scene_rewrite:
+    "请严格按照用户的定向修改意见重写目标单场剧本（保持与前后场次的人物与影调连贯）。严格输出单个 JSON 对象：{\"title\":\"修改后的场次标题\",\"script\":\"重写后的可拍级中文剧本\"}。",
   asset_coordinator:
-    "你是影视资产统筹专家。请从给定单场剧本中提取最核心的 1 个视觉道具/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
+    "请从给定单场剧本中提取最核心的 1 个视觉道具/角色/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
   storyboard_director:
-    "你是 MiniMax-H3 分镜导演（单镜 single 模式，禁止拆成多镜）。请将给定单场剧本编译为 1 条符合 H3 v1.1 规范的镜头，严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[],\"prompt\":\"Detailed English single-shot prompt with visual and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
+    "请将给定单场剧本编译为 1 条符合 MiniMax-H3 v1.1 规范的单镜（chain_from_prev=false），严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[],\"prompt\":\"Detailed English single-shot prompt with visual and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
   qa_reviewer:
-    "你是影视工业化质检校对专家。请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
+    "请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
 } as const;
+
+const PROMPT_KEY_STAGE_MAP: Record<AgentPromptKey, SkillStage> = {
+  co_creation: "co_create",
+  co_creation_outline: "script_write",
+  screenwriter: "script_write",
+  scene_rewrite: "script_write",
+  asset_coordinator: "visual_craft",
+  storyboard_director: "visual_craft",
+  qa_reviewer: "visual_craft",
+};
+
+export function buildAgentSystemPrompt(
+  promptKey: AgentPromptKey,
+  genre: GenrePreset,
+  livingSpec?: LivingSpecContext | null,
+  customSkill?: string | null,
+): string {
+  const stage = PROMPT_KEY_STAGE_MAP[promptKey];
+  const schemaInstruction =
+    promptKey === "co_creation" ? undefined : DIRECTOR_AGENT_PROMPTS[promptKey];
+  return composeDirectorSystemPrompt({
+    genre,
+    stage,
+    livingSpec,
+    customSkill,
+    schemaInstruction,
+  });
+}
 
 function findBalancedJsonSpan(text: string): string | null {
   const startIdx = text.search(/[{[]/);
@@ -74,7 +119,7 @@ export function extractJsonPayload<T = unknown>(rawText: string): JsonExtractRes
   const trimmed = (rawText || "").trim();
   const rawPreview = trimmed.slice(0, 120);
   if (!trimmed) {
-    return { ok: false, error: "模型返回内容为空，无法解析 JSON", rawPreview };
+    return { ok: false, error: "模型返回内容为空，无法解析 JSON", rawPreview, rawText: rawText || "" };
   }
 
   const candidates: string[] = [];
@@ -111,6 +156,7 @@ export function extractJsonPayload<T = unknown>(rawText: string): JsonExtractRes
     ok: false,
     error: `JSON 解析失败：${lastError}`,
     rawPreview,
+    rawText: rawText || "",
   };
 }
 

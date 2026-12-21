@@ -1,10 +1,11 @@
 import axios from "axios";
 
 import {
-  DIRECTOR_AGENT_PROMPTS,
+  buildAgentSystemPrompt,
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
+import type { LivingSpecContext } from "./skills";
 import { lintManifest } from "./linter";
 import {
   ASSET_TYPES,
@@ -69,12 +70,15 @@ export interface SceneUndoSnapshot {
   scene_script: string;
   scene_needs_update: boolean;
   scene_clips: DirectorClip[];
+  all_scenes?: DirectorScene[];
+  all_clips?: DirectorClip[];
 }
 
 export interface DirectorAgentError {
   role: DirectorAgentRole | "co_creation";
   scene_id: string | null;
   message: string;
+  rawText?: string;
 }
 
 export interface CoCreationSyncPayload {
@@ -365,9 +369,45 @@ function captureSceneSnapshot(
   };
 }
 
+function buildLivingSpecContext(state: DirectorWorkspaceState): LivingSpecContext {
+  const locked = state.scenes.filter((s) => s.locked);
+  const lockedSummary = locked
+    .map((s) => `[${s.scene_id}] ${s.title}: ${s.script}`)
+    .join("\n");
+  return {
+    title: state.title,
+    genre_preset: state.genre_preset,
+    hardware_tier: state.hardware_tier,
+    creative_brief: state.creative_brief,
+    lockedScenesSummary: lockedSummary || undefined,
+  };
+}
+
+function captureOutlineSnapshot(state: DirectorWorkspaceState): void {
+  state.lastAgentUndo = {
+    role: "screenwriter",
+    scene_id: "OUTLINE",
+    scene_title: state.title,
+    scene_script: state.creative_brief,
+    scene_needs_update: false,
+    scene_clips: [],
+    all_scenes: state.scenes.map((s) => ({ ...s })),
+    all_clips: state.clips.map((c) => ({ ...c, ref_asset_ids: [...(c.ref_asset_ids ?? [])] })),
+  };
+}
+
 export function undoLastAgentRewrite(state: DirectorWorkspaceState): boolean {
   const snap = state.lastAgentUndo;
   if (!snap) return false;
+
+  if (snap.all_scenes) {
+    state.scenes = snap.all_scenes.map((s) => ({ ...s }));
+    if (snap.all_clips) {
+      state.clips = snap.all_clips.map((c) => ({ ...c, ref_asset_ids: [...(c.ref_asset_ids ?? [])] }));
+    }
+    state.lastAgentUndo = null;
+    return true;
+  }
 
   const scene = state.scenes.find((s) => s.scene_id === snap.scene_id);
   if (scene) {
@@ -391,6 +431,7 @@ export async function sendCoCreationMessage(
   state: DirectorWorkspaceState,
   userText: string,
   aiConfig: DirectorAIConfig | null = null,
+  customSkill?: string | null,
 ): Promise<CoCreationMessage> {
   const cleaned = userText.trim();
   if (!cleaned) {
@@ -405,7 +446,7 @@ export async function sendCoCreationMessage(
     timestamp: nowTime(),
   });
 
-  let reply = `收到你的方向：「${cleaned}」。建议按 ${state.genre_preset} 节奏拆为 2~3 场单镜：首场用特写建立核心主体质感，次场用中景展现空间光影与情绪旁白。点击「同步共创结论至大纲」即可安全更新未锁定场次。`;
+  let reply = `建议按 ${state.genre_preset} 节奏切入：1) 开场用强冲突或视觉奇观建立悬念；2) 中段聚焦核心道具/人物微表情推进反转。请配置 AI 模型 API Key 以启用完整多轮编剧共创。`;
   let engine: "mock" | "byok" = "mock";
 
   if (isBYOKReady(aiConfig)) {
@@ -414,8 +455,14 @@ export async function sendCoCreationMessage(
         role: m.role,
         content: m.content,
       }));
+      const systemPrompt = buildAgentSystemPrompt(
+        "co_creation",
+        state.genre_preset,
+        buildLivingSpecContext(state),
+        customSkill,
+      );
       reply = await callBYOKMessages(aiConfig, [
-        { role: "system", content: DIRECTOR_AGENT_PROMPTS.co_creation },
+        { role: "system", content: systemPrompt },
         ...history,
       ]);
       engine = "byok";
@@ -424,7 +471,7 @@ export async function sendCoCreationMessage(
       state.lastAgentError = {
         role: "co_creation",
         scene_id: null,
-        message: `BYOK 共创请求失败（已降级离线建议）：${errMsg}`,
+        message: `BYOK 共创请求失败：${errMsg}`,
       };
     }
   }
@@ -444,6 +491,8 @@ export function syncCoCreationToSpecAndScenes(
   state: DirectorWorkspaceState,
   payload: CoCreationSyncPayload,
 ): CoCreationSyncResult {
+  captureOutlineSnapshot(state);
+
   if (payload.title && payload.title.trim()) {
     state.title = payload.title.trim();
   }
@@ -457,40 +506,60 @@ export function syncCoCreationToSpecAndScenes(
     state.creative_brief = payload.creative_brief.trim();
   }
 
+  const lockedScenes = state.scenes.filter((s) => s.locked);
+  const lockedIds = new Set(lockedScenes.map((s) => s.scene_id));
+  const prevUnlockedIds = new Set(state.scenes.filter((s) => !s.locked).map((s) => s.scene_id));
+
   const updatedSceneIds: string[] = [];
   const addedSceneIds: string[] = [];
   const skippedLockedSceneIds: string[] = [];
 
-  for (const incoming of payload.scenes ?? []) {
+  const incomingScenes = payload.scenes ?? [];
+  if (incomingScenes.length === 0) {
+    return { updatedSceneIds, addedSceneIds, skippedLockedSceneIds };
+  }
+
+  const nextUnlocked: DirectorScene[] = [];
+  const usedIds = new Set<string>(lockedIds);
+  let seq = 1;
+
+  for (const incoming of incomingScenes) {
     const script = (incoming.script || "").trim();
     if (!script) continue;
 
-    const targetId =
-      incoming.scene_id?.trim() || `SC${String(state.scenes.length + 1).padStart(2, "0")}`;
-    const existing = state.scenes.find((s) => s.scene_id === targetId);
+    const requestedId = incoming.scene_id?.trim() || "";
+    if (requestedId && lockedIds.has(requestedId)) {
+      skippedLockedSceneIds.push(requestedId);
+      continue;
+    }
 
-    if (existing) {
-      // Strictly protect locked scenes from silent overwrite
-      if (existing.locked) {
-        skippedLockedSceneIds.push(existing.scene_id);
-        continue;
+    let targetId = requestedId;
+    if (!targetId || usedIds.has(targetId)) {
+      while (usedIds.has(`SC${String(seq).padStart(2, "0")}`)) {
+        seq += 1;
       }
-      if (incoming.title?.trim()) {
-        existing.title = incoming.title.trim();
-      }
-      existing.script = script;
-      updatedSceneIds.push(existing.scene_id);
+      targetId = `SC${String(seq).padStart(2, "0")}`;
+      seq += 1;
+    }
+    usedIds.add(targetId);
+
+    nextUnlocked.push({
+      scene_id: targetId,
+      title: incoming.title?.trim() || `场次 ${targetId}`,
+      script,
+      locked: false,
+      needs_update: false,
+    });
+
+    if (prevUnlockedIds.has(targetId)) {
+      updatedSceneIds.push(targetId);
     } else {
-      state.scenes.push({
-        scene_id: targetId,
-        title: incoming.title?.trim() || `场次 ${state.scenes.length + 1}`,
-        script,
-        locked: false,
-        needs_update: false,
-      });
       addedSceneIds.push(targetId);
     }
   }
+
+  // Strictly keep all locked scenes untouched and replace all unlocked scenes as a whole
+  state.scenes = [...lockedScenes, ...nextUnlocked];
 
   return { updatedSceneIds, addedSceneIds, skippedLockedSceneIds };
 }
@@ -498,29 +567,23 @@ export function syncCoCreationToSpecAndScenes(
 export async function generateOutlineFromCoCreation(
   state: DirectorWorkspaceState,
   aiConfig: DirectorAIConfig | null = null,
+  customSkill?: string | null,
 ): Promise<CoCreationSyncResult> {
   state.lastAgentError = null;
   const recentChat = state.coCreationMessages
     .map((m) => `${m.role === "user" ? "用户" : "导演"}：${m.content}`)
     .join("\n");
 
-  const fallbackPayload: CoCreationSyncPayload = {
-    creative_brief:
-      state.coCreationMessages.filter((m) => m.role === "user").slice(-1)[0]?.content ||
-      state.creative_brief,
-    scenes: [
-      {
-        scene_id: `SC${String(state.scenes.length + 1).padStart(2, "0")}`,
-        title: `场次 ${state.scenes.length + 1}：共创新增场次`,
-        script: `基于共创方向（${state.creative_brief.slice(0, 40)}），中景缓缓推进展现核心主体与光影层次。`,
-      },
-    ],
-  };
-
   if (isBYOKReady(aiConfig)) {
     try {
+      const systemPrompt = buildAgentSystemPrompt(
+        "co_creation_outline",
+        state.genre_preset,
+        buildLivingSpecContext(state),
+        customSkill,
+      );
       const raw = await callBYOKMessages(aiConfig, [
-        { role: "system", content: DIRECTOR_AGENT_PROMPTS.co_creation_outline },
+        { role: "system", content: systemPrompt },
         {
           role: "user",
           content: `当前项目：${state.title}\n当前简报：${state.creative_brief}\n共创对话：\n${recentChat || "(无)"}`,
@@ -533,19 +596,103 @@ export async function generateOutlineFromCoCreation(
       state.lastAgentError = {
         role: "co_creation",
         scene_id: null,
-        message: `大纲 JSON 解析失败，已回退离线生成：${parsed.ok ? "" : parsed.error}`,
+        message: `大纲 JSON 解析失败（已保留模型原文，未覆盖现有剧本）：${parsed.ok ? "" : parsed.error}`,
+        rawText: parsed.ok ? undefined : parsed.rawText,
       };
+      return { updatedSceneIds: [], addedSceneIds: [], skippedLockedSceneIds: [] };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       state.lastAgentError = {
         role: "co_creation",
         scene_id: null,
-        message: `BYOK 大纲生成失败，已回退离线生成：${errMsg}`,
+        message: `BYOK 大纲生成失败：${errMsg}`,
       };
+      return { updatedSceneIds: [], addedSceneIds: [], skippedLockedSceneIds: [] };
     }
   }
 
-  return syncCoCreationToSpecAndScenes(state, fallbackPayload);
+  state.lastAgentError = {
+    role: "co_creation",
+    scene_id: null,
+    message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键生成大纲。",
+  };
+  return { updatedSceneIds: [], addedSceneIds: [], skippedLockedSceneIds: [] };
+}
+
+export async function rewriteSingleScene(
+  state: DirectorWorkspaceState,
+  sceneId: string,
+  instruction: string,
+  aiConfig: DirectorAIConfig | null = null,
+  customSkill?: string | null,
+): Promise<boolean> {
+  const scene = state.scenes.find((s) => s.scene_id === sceneId);
+  if (!scene) {
+    throw new Error(`Scene ${sceneId} not found`);
+  }
+  if (scene.locked) {
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: sceneId,
+      message: `场次 ${sceneId} 已锁定，请先解锁再执行定向改写。`,
+    };
+    return false;
+  }
+
+  const cleanedInstruction = instruction.trim();
+  if (!cleanedInstruction) {
+    return false;
+  }
+
+  state.lastAgentError = null;
+  if (!isBYOKReady(aiConfig)) {
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: sceneId,
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再执行单场定向改写。",
+    };
+    return false;
+  }
+
+  captureSceneSnapshot(state, "screenwriter", scene);
+  try {
+    const systemPrompt = buildAgentSystemPrompt(
+      "scene_rewrite",
+      state.genre_preset,
+      buildLivingSpecContext(state),
+      customSkill,
+    );
+    const raw = await callBYOKMessages(aiConfig, [
+      { role: "system", content: systemPrompt },
+      {
+        role: "user",
+        content: `目标场次：${scene.scene_id} (${scene.title})\n当前剧本：\n${scene.script}\n\n用户定向修改意见：\n${cleanedInstruction}`,
+      },
+    ]);
+    const parsed = extractJsonPayload<{ title?: string; script?: string }>(raw);
+    if (parsed.ok && parsed.data?.script?.trim()) {
+      if (parsed.data.title?.trim()) {
+        scene.title = parsed.data.title.trim();
+      }
+      updateSceneScript(state, scene.scene_id, parsed.data.script.trim());
+      pushLog(state, "screenwriter", scene.scene_id, "byok", `已按意见定向改写 ${scene.scene_id}`);
+      return true;
+    }
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: sceneId,
+      message: `单场改写 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少 script 字段" : parsed.error}`,
+      rawText: parsed.ok ? raw : parsed.rawText,
+    };
+    return false;
+  } catch (err) {
+    state.lastAgentError = {
+      role: "screenwriter",
+      scene_id: sceneId,
+      message: `BYOK 单场改写失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+    return false;
+  }
 }
 
 export async function runAgentForScene(
@@ -553,6 +700,7 @@ export async function runAgentForScene(
   role: DirectorAgentRole,
   sceneId: string,
   aiConfig: DirectorAIConfig | null = null,
+  customSkill?: string | null,
 ): Promise<DirectorAgentLog> {
   const scene = state.scenes.find((s) => s.scene_id === sceneId);
   if (!scene && role !== "qa_reviewer") {
@@ -561,6 +709,7 @@ export async function runAgentForScene(
 
   state.lastAgentError = null;
   let engine: "mock" | "byok" = "mock";
+  const livingSpec = buildLivingSpecContext(state);
 
   if (role === "screenwriter" && scene) {
     captureSceneSnapshot(state, role, scene);
@@ -568,7 +717,10 @@ export async function runAgentForScene(
     if (isBYOKReady(aiConfig)) {
       try {
         const raw = await callBYOKMessages(aiConfig, [
-          { role: "system", content: DIRECTOR_AGENT_PROMPTS.screenwriter },
+          {
+            role: "system",
+            content: buildAgentSystemPrompt("screenwriter", state.genre_preset, livingSpec, customSkill),
+          },
           {
             role: "user",
             content: `体裁：${state.genre_preset}\n创意简报：${state.creative_brief}\n当前场次(${scene.scene_id})：${scene.script}`,
@@ -585,14 +737,16 @@ export async function runAgentForScene(
           state.lastAgentError = {
             role,
             scene_id: scene.scene_id,
-            message: `编剧输出解析失败，已使用本地润色：${parsed.ok ? "缺少 script 字段" : parsed.error}`,
+            message: `编剧输出 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少 script 字段" : parsed.error}`,
+            rawText: parsed.ok ? raw : parsed.rawText,
           };
+          return state.agent_logs[0] || { role, scene_id: scene.scene_id, engine: "byok", summary: "解析失败", timestamp: nowTime() };
         }
       } catch (err) {
         state.lastAgentError = {
           role,
           scene_id: scene.scene_id,
-          message: `BYOK 编剧请求失败，已回退离线演示：${err instanceof Error ? err.message : String(err)}`,
+          message: `BYOK 编剧请求失败：${err instanceof Error ? err.message : String(err)}`,
         };
       }
     }
@@ -611,7 +765,10 @@ export async function runAgentForScene(
     if (isBYOKReady(aiConfig)) {
       try {
         const raw = await callBYOKMessages(aiConfig, [
-          { role: "system", content: DIRECTOR_AGENT_PROMPTS.asset_coordinator },
+          {
+            role: "system",
+            content: buildAgentSystemPrompt("asset_coordinator", state.genre_preset, livingSpec, customSkill),
+          },
           { role: "user", content: `场次(${scene.scene_id})剧本：${scene.script}` },
         ]);
         const parsed = extractJsonPayload<{
@@ -642,7 +799,8 @@ export async function runAgentForScene(
           state.lastAgentError = {
             role,
             scene_id: scene.scene_id,
-            message: `资产统筹 JSON 解析失败，已使用离线兜底：${parsed.ok ? "缺少 prompt" : parsed.error}`,
+            message: `资产统筹 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少 prompt" : parsed.error}`,
+            rawText: parsed.ok ? raw : parsed.rawText,
           };
         }
       } catch (err) {
@@ -687,7 +845,10 @@ export async function runAgentForScene(
     if (isBYOKReady(aiConfig)) {
       try {
         const raw = await callBYOKMessages(aiConfig, [
-          { role: "system", content: DIRECTOR_AGENT_PROMPTS.storyboard_director },
+          {
+            role: "system",
+            content: buildAgentSystemPrompt("storyboard_director", state.genre_preset, livingSpec, customSkill),
+          },
           {
             role: "user",
             content: `硬件档位：${state.hardware_tier}\n可用视觉资产 ID：${[...validVisualIds].join(", ") || "无"}\n场次(${scene.scene_id})剧本：${scene.script}`,
@@ -709,7 +870,8 @@ export async function runAgentForScene(
           state.lastAgentError = {
             role,
             scene_id: scene.scene_id,
-            message: `分镜 JSON 解析失败，已回退离线编译：${parsed.ok ? "缺少 clips 数组" : parsed.error}`,
+            message: `分镜 JSON 解析失败（已保留模型原文）：${parsed.ok ? "缺少 clips 数组" : parsed.error}`,
+            rawText: parsed.ok ? raw : parsed.rawText,
           };
         }
       } catch (err) {
@@ -783,7 +945,10 @@ export async function runAgentForScene(
   if (isBYOKReady(aiConfig)) {
     try {
       const raw = await callBYOKMessages(aiConfig, [
-        { role: "system", content: DIRECTOR_AGENT_PROMPTS.qa_reviewer },
+        {
+          role: "system",
+          content: buildAgentSystemPrompt("qa_reviewer", state.genre_preset, livingSpec, customSkill),
+        },
         {
           role: "user",
           content: `项目：${manifest.project_id} (${manifest.genre_preset} / ${manifest.hardware_tier})\n资产数：${manifest.assets.length}，镜头数：${manifest.clips.length}\nLinter 错误：${result.errors.map((e) => e.message).join("; ") || "无"}\nLinter 预警：${result.warnings.map((w) => w.message).join("; ") || "无"}`,

@@ -30,13 +30,24 @@
       </div>
 
       <div class="topbar-right">
-        <span
-          class="dw-engine-pill"
-          :class="{ active: byokEnabled }"
-          :title="byokEnabled ? `已连接 BYOK 模型：${aiConfig.model}` : '未配置 API Key，自动使用离线演示模式'"
+        <button
+          type="button"
+          class="dw-btn small"
+          :class="customSkill ? 'accent' : ''"
+          title="查看内置三层编剧 Skill 或上传自定义 .md 规则"
+          @click="openSkillModal"
         >
-          {{ byokEnabled ? `BYOK · ${aiConfig.model}` : "离线演示" }}
-        </span>
+          📜 编剧 Skill{{ customSkill ? " (已叠加)" : "" }}
+        </button>
+        <button
+          type="button"
+          class="dw-engine-btn"
+          :class="{ active: byokEnabled }"
+          :title="byokEnabled ? `点击修改 AI 模型配置（当前：${aiConfig.model}）` : '点击配置 BYOK API Key 以启用真实 AI 共创与分镜'"
+          @click="openByokModal"
+        >
+          {{ byokEnabled ? `✓ AI 已连接 · ${aiConfig.model}` : "⚙ 配置 AI 模型（未连接）" }}
+        </button>
         <button
           v-if="state.lastAgentUndo"
           type="button"
@@ -128,11 +139,36 @@
     </div>
 
     <div v-if="state.lastAgentError" class="dw-float-banner danger glass-island">
-      <span>⚠ {{ state.lastAgentError.message }}</span>
-      <div class="inline-actions">
-        <button type="button" class="dw-btn small accent" @click="retryLastAgent">重试</button>
-        <button type="button" class="dw-btn small" @click="state.lastAgentError = null">关闭</button>
+      <div class="err-main">
+        <span>⚠ {{ state.lastAgentError.message }}</span>
+        <div class="inline-actions">
+          <button
+            v-if="state.lastAgentError.rawText"
+            type="button"
+            class="dw-btn small warn"
+            @click="showRawOutput = !showRawOutput"
+          >
+            {{ showRawOutput ? "收起原始输出" : "查看模型原始输出" }}
+          </button>
+          <button
+            v-if="state.lastAgentError.rawText"
+            type="button"
+            class="dw-btn small"
+            @click="copyRawOutput"
+          >
+            复制原文
+          </button>
+          <button type="button" class="dw-btn small accent" @click="retryLastAgent">重试</button>
+          <button
+            type="button"
+            class="dw-btn small"
+            @click="state.lastAgentError = null; showRawOutput = false"
+          >
+            关闭
+          </button>
+        </div>
       </div>
+      <pre v-if="showRawOutput && state.lastAgentError.rawText" class="raw-output-box">{{ state.lastAgentError.rawText }}</pre>
     </div>
 
     <!-- 主工作区：一屏三栏 IDE Grid -->
@@ -207,6 +243,16 @@
               @click="onClearChat"
             >
               清空
+            </button>
+          </div>
+
+          <div v-if="!byokEnabled" class="byok-guide-card">
+            <div class="byok-guide-title">未连接 AI 模型</div>
+            <p class="byok-guide-desc">
+              请先配置 BYOK API Key（支持 DeepSeek / 硅基流动 / 本地 Ollama，仅存浏览器本地），即可激活三层编剧 Skill 进行真实多轮共创与成稿。
+            </p>
+            <button type="button" class="dw-btn small primary" @click="openByokModal">
+              ⚙ 立即配置 AI 模型
             </button>
           </div>
 
@@ -336,6 +382,56 @@
           </div>
         </div>
 
+        <!-- 轻量三步流程引导条 -->
+        <div class="flow-stepper">
+          <button
+            type="button"
+            class="flow-step"
+            :class="{ done: state.scenes.length > 0, active: activeCenterTab === 'scenes' }"
+            @click="activeCenterTab = 'scenes'"
+          >
+            ① 写剧本 ({{ state.scenes.length }})
+          </button>
+          <span class="flow-arrow">→</span>
+          <button
+            type="button"
+            class="flow-step"
+            :class="{ done: state.assets.length > 0, active: activeCenterTab === 'assets' }"
+            @click="activeCenterTab = 'assets'"
+          >
+            ② 提取资产 ({{ state.assets.length }})
+          </button>
+          <button
+            v-if="state.scenes.length > 0"
+            type="button"
+            class="dw-btn small accent"
+            :disabled="Boolean(busyAgentKey)"
+            title="从当前场次一键提取视觉资产"
+            @click="quickRunStageAgent('asset_coordinator')"
+          >
+            提取
+          </button>
+          <span class="flow-arrow">→</span>
+          <button
+            type="button"
+            class="flow-step"
+            :class="{ done: state.clips.length > 0, active: activeCenterTab === 'clips' }"
+            @click="activeCenterTab = 'clips'"
+          >
+            ③ 拆解分镜 ({{ state.clips.length }})
+          </button>
+          <button
+            v-if="state.scenes.length > 0"
+            type="button"
+            class="dw-btn small accent"
+            :disabled="Boolean(busyAgentKey)"
+            title="将当前场次一键拆解为 H3 分镜"
+            @click="quickRunStageAgent('storyboard_director')"
+          >
+            拆镜
+          </button>
+        </div>
+
         <!-- 中栏独立垂直滚动区 -->
         <div class="center-scroll">
           <!-- Tab 1: 剧本场次 -->
@@ -376,6 +472,24 @@
                 class="script-area"
                 @input="onScriptInput(scene.scene_id, $event)"
               />
+              <div v-if="!scene.locked" class="scene-rewrite-bar">
+                <input
+                  v-model="sceneRewriteNotes[scene.scene_id]"
+                  type="text"
+                  class="inline-input rewrite-input"
+                  placeholder="输入本场定向修改意见（如：前3秒加悬念反转、台词更口语化）..."
+                  :disabled="Boolean(busyAgentKey)"
+                  @keyup.enter="onRewriteScene(scene.scene_id)"
+                />
+                <button
+                  type="button"
+                  class="dw-btn small accent"
+                  :disabled="Boolean(busyAgentKey) || !(sceneRewriteNotes[scene.scene_id] || '').trim()"
+                  @click="onRewriteScene(scene.scene_id)"
+                >
+                  {{ busyAgentKey === `rewrite:${scene.scene_id}` ? "改写中..." : "改写本场" }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -733,13 +847,136 @@
         </div>
       </aside>
     </div>
+
+    <!-- BYOK AI 模型配置弹窗（与提示词助手共用 pa_ai_config） -->
+    <div v-if="showByokModal" class="dw-modal-backdrop" @click.self="showByokModal = false">
+      <div class="dw-modal glass-island">
+        <div class="modal-head">
+          <h3>⚙ 配置 AI 模型（BYOK · 仅存浏览器本地）</h3>
+          <button type="button" class="dw-btn small" @click="showByokModal = false">关闭</button>
+        </div>
+        <div class="modal-body">
+          <div class="preset-row">
+            <span class="preset-label">快捷预设：</span>
+            <button
+              v-for="p in aiPresets"
+              :key="p.id"
+              type="button"
+              class="dw-btn small"
+              @click="applyAiPreset(p)"
+            >
+              {{ p.name }}
+            </button>
+          </div>
+          <label class="field">
+            <span>API Base URL（OpenAI 兼容接口）</span>
+            <input v-model="byokDraft.baseUrl" type="text" placeholder="https://api.deepseek.com/v1" />
+          </label>
+          <label class="field">
+            <span>模型名称（Model）</span>
+            <input v-model="byokDraft.model" type="text" placeholder="deepseek-chat" />
+          </label>
+          <label class="field">
+            <span>API Key（本地 Ollama 可留空；绝不写入导出 JSON/ZIP）</span>
+            <input v-model="byokDraft.apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+          </label>
+          <label class="checkbox-row">
+            <input v-model="byokDraft.enabled" type="checkbox" />
+            <span>启用 BYOK AI 模型（与「提示词助手」共用配置）</span>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="dw-btn small" @click="showByokModal = false">取消</button>
+          <button type="button" class="dw-btn small primary" @click="saveByokModal">保存并连接</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三层编剧 Skill 查看与自定义 .md 槽位弹窗 -->
+    <div v-if="showSkillModal" class="dw-modal-backdrop" @click.self="showSkillModal = false">
+      <div class="dw-modal wide glass-island">
+        <div class="modal-head">
+          <h3>📜 三层内置编剧 Skill &amp; 自定义 .md 槽位</h3>
+          <button type="button" class="dw-btn small" @click="showSkillModal = false">关闭</button>
+        </div>
+        <div class="modal-body">
+          <div class="skill-stage-bar">
+            <span class="preset-label">预览当前激活组合（{{ state.genre_preset }}）：</span>
+            <button
+              v-for="st in skillStages"
+              :key="st"
+              type="button"
+              class="dw-btn small"
+              :class="{ accent: skillPreviewStage === st }"
+              @click="skillPreviewStage = st"
+            >
+              {{ st }}
+            </button>
+          </div>
+          <div class="builtin-skill-list">
+            <div v-for="sk in activeBuiltinSkills" :key="sk.id" class="glass-card skill-card">
+              <div class="skill-card-head">
+                <span class="mono-tag">{{ sk.layer.toUpperCase() }}</span>
+                <strong>{{ sk.label }}</strong>
+              </div>
+              <pre class="skill-pre">{{ sk.content }}</pre>
+            </div>
+          </div>
+
+          <div class="custom-skill-section">
+            <div class="skill-card-head">
+              <strong>用户自定义叠加 Skill（.md，仅存浏览器 localStorage）</strong>
+              <div class="inline-actions ml-auto">
+                <button type="button" class="dw-btn small accent" @click="triggerCustomSkillUpload">
+                  上传本地 .md 文件
+                </button>
+                <input
+                  ref="customSkillInput"
+                  type="file"
+                  accept=".md,.txt,text/markdown"
+                  style="display: none"
+                  @change="onCustomSkillFileSelected"
+                />
+                <button type="button" class="dw-btn small danger" @click="onClearCustomSkill">
+                  清空
+                </button>
+              </div>
+            </div>
+            <textarea
+              v-model="customSkillDraft"
+              rows="5"
+              class="script-area"
+              placeholder="在此粘贴或上传自定义编剧规范（如个人文风、品牌禁用词、特殊镜头节奏），将作为高优先级规则追加到所有编剧/分镜 Prompt 尾部..."
+            />
+          </div>
+
+          <div class="skill-attributions">
+            <span>内置方法论致谢（MIT）：</span>
+            <span v-for="att in skillAttributions" :key="att.project" class="mono-tag">
+              {{ att.project }}
+            </span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="dw-btn small" @click="showSkillModal = false">取消</button>
+          <button type="button" class="dw-btn small primary" @click="onSaveCustomSkill">
+            保存自定义 Skill
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
 import Vue from "vue";
 
-import { isAIConfigured, loadAIConfig } from "../services/nlEngineService";
+import {
+  AI_PRESETS,
+  isAIConfigured,
+  loadAIConfig,
+  saveAIConfig,
+} from "../services/nlEngineService";
 import { exportManifestJson, exportProjectZip } from "./exporter";
 import { lintManifest } from "./linter";
 import {
@@ -780,12 +1017,20 @@ import {
   type ManifestAsset,
 } from "./schema";
 import {
+  BUILTIN_SKILL_ATTRIBUTIONS,
+  SKILL_STAGES,
+  getActiveBuiltinSkills,
+  type BuiltinSkillMeta,
+  type SkillStage,
+} from "./skills";
+import {
   GENRE_LABELS,
   HARDWARE_LABELS,
   addScene,
   applyHardwareTier,
   clearCoCreationMessages,
   generateOutlineFromCoCreation,
+  rewriteSingleScene,
   runAgentForScene,
   sendCoCreationMessage,
   toProjectManifest,
@@ -803,8 +1048,10 @@ import {
   duplicateProject,
   importManifestToWorkspaceState,
   listProjects,
+  loadCustomSkill,
   loadInitialWorkspaceState,
   loadProjectSnapshot,
+  saveCustomSkill,
   saveProjectSnapshot,
   type ProjectSummary,
 } from "./storage";
@@ -846,6 +1093,17 @@ export default Vue.extend({
         suggestedCopyId: string;
       } | null,
       aiConfig,
+      aiPresets: AI_PRESETS,
+      showByokModal: false as boolean,
+      byokDraft: { ...aiConfig } as DirectorAIConfig,
+      customSkill: loadCustomSkill() as string,
+      customSkillDraft: loadCustomSkill() as string,
+      showSkillModal: false as boolean,
+      skillStages: SKILL_STAGES,
+      skillPreviewStage: "co_create" as SkillStage,
+      skillAttributions: BUILTIN_SKILL_ATTRIBUTIONS,
+      sceneRewriteNotes: {} as Record<string, string>,
+      showRawOutput: false as boolean,
       pendingBridge: getPendingBridgePrompt() as BridgePromptPayload | null,
       bridgeTargetKey: (initial.assets[0]
         ? `asset:${initial.assets[0].asset_id}`
@@ -920,6 +1178,9 @@ export default Vue.extend({
     },
     dirtyClipCount(): number {
       return this.state.clips.filter((c) => c.needs_update).length;
+    },
+    activeBuiltinSkills(): BuiltinSkillMeta[] {
+      return getActiveBuiltinSkills(this.state.genre_preset, this.skillPreviewStage);
     },
   },
   methods: {
@@ -1171,14 +1432,122 @@ export default Vue.extend({
         this.exportMessage = `已撤销「${label}」`;
       }
     },
+    openByokModal(): void {
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.byokDraft = {
+        enabled: true,
+        baseUrl: this.aiConfig.baseUrl || "https://api.deepseek.com/v1",
+        apiKey: this.aiConfig.apiKey || "",
+        model: this.aiConfig.model || "deepseek-chat",
+      };
+      this.showByokModal = true;
+    },
+    applyAiPreset(preset: { baseUrl: string; model: string }): void {
+      this.byokDraft.baseUrl = preset.baseUrl;
+      this.byokDraft.model = preset.model;
+      this.byokDraft.enabled = true;
+    },
+    saveByokModal(): void {
+      const nextCfg: DirectorAIConfig = {
+        enabled: Boolean(this.byokDraft.enabled),
+        baseUrl: (this.byokDraft.baseUrl || "").trim(),
+        apiKey: (this.byokDraft.apiKey || "").trim(),
+        model: (this.byokDraft.model || "").trim(),
+      };
+      saveAIConfig(nextCfg);
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.showByokModal = false;
+      this.exportMessage = isAIConfigured(this.aiConfig)
+        ? `已连接 AI 模型：${this.aiConfig.model}`
+        : "已保存配置（尚未启用或缺少 API Key）";
+    },
+    openSkillModal(): void {
+      this.customSkillDraft = this.customSkill;
+      this.showSkillModal = true;
+    },
+    triggerCustomSkillUpload(): void {
+      const input = this.$refs.customSkillInput as HTMLInputElement | undefined;
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    },
+    async onCustomSkillFileSelected(event: Event): Promise<void> {
+      const input = event.target as HTMLInputElement;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      this.customSkillDraft = await file.text();
+    },
+    onSaveCustomSkill(): void {
+      saveCustomSkill(this.customSkillDraft);
+      this.customSkill = loadCustomSkill();
+      this.showSkillModal = false;
+      this.exportMessage = this.customSkill
+        ? "已保存自定义编剧 Skill（仅存浏览器本地）"
+        : "已清空自定义编剧 Skill";
+    },
+    onClearCustomSkill(): void {
+      this.customSkillDraft = "";
+      saveCustomSkill("");
+      this.customSkill = "";
+      this.exportMessage = "已清空自定义编剧 Skill";
+    },
+    async copyRawOutput(): Promise<void> {
+      const raw = this.state.lastAgentError?.rawText;
+      if (!raw) return;
+      try {
+        await navigator.clipboard.writeText(raw);
+        this.exportMessage = "已复制模型原始输出到剪贴板";
+      } catch {
+        this.showRawOutput = true;
+      }
+    },
+    async quickRunStageAgent(role: "asset_coordinator" | "storyboard_director"): Promise<void> {
+      const targetScene = this.activeSceneId || this.state.scenes[0]?.scene_id;
+      if (!targetScene) return;
+      this.activeSceneId = targetScene;
+      this.activeCenterTab = role === "asset_coordinator" ? "assets" : "clips";
+      await this.triggerAgent(role, targetScene);
+    },
+    async onRewriteScene(sceneId: string): Promise<void> {
+      const note = (this.sceneRewriteNotes[sceneId] || "").trim();
+      if (!note || this.busyAgentKey) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.busyAgentKey = `rewrite:${sceneId}`;
+      this.showRawOutput = false;
+      try {
+        const ok = await rewriteSingleScene(
+          this.state,
+          sceneId,
+          note,
+          this.aiConfig,
+          this.customSkill,
+        );
+        if (ok) {
+          this.$set(this.sceneRewriteNotes, sceneId, "");
+          this.exportMessage = `已定向改写 ${sceneId}（可点击顶部撤销恢复）`;
+        }
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
     async onSendCoCreation(): Promise<void> {
       const text = this.coCreationInput.trim();
       if (!text || this.coCreationBusy) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
       this.coCreationInput = "";
       this.coCreationBusy = true;
-      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.showRawOutput = false;
       try {
-        await sendCoCreationMessage(this.state, text, this.aiConfig);
+        await sendCoCreationMessage(this.state, text, this.aiConfig, this.customSkill);
       } finally {
         this.coCreationBusy = false;
       }
@@ -1189,10 +1558,19 @@ export default Vue.extend({
     },
     async onGenerateOutline(): Promise<void> {
       if (this.coCreationBusy) return;
-      this.coCreationBusy = true;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.coCreationBusy = true;
+      this.showRawOutput = false;
       try {
-        const res = await generateOutlineFromCoCreation(this.state, this.aiConfig);
+        const res = await generateOutlineFromCoCreation(
+          this.state,
+          this.aiConfig,
+          this.customSkill,
+        );
         const parts: string[] = [];
         if (res.addedSceneIds.length > 0) parts.push(`新增 ${res.addedSceneIds.join(", ")}`);
         if (res.updatedSceneIds.length > 0) parts.push(`更新 ${res.updatedSceneIds.join(", ")}`);
@@ -1207,8 +1585,9 @@ export default Vue.extend({
     async triggerAgent(role: DirectorAgentRole, sceneId: string): Promise<void> {
       this.busyAgentKey = `${role}:${sceneId}`;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.showRawOutput = false;
       try {
-        await runAgentForScene(this.state, role, sceneId, this.aiConfig);
+        await runAgentForScene(this.state, role, sceneId, this.aiConfig, this.customSkill);
       } finally {
         this.busyAgentKey = "";
       }
@@ -1334,19 +1713,232 @@ export default Vue.extend({
   white-space: nowrap;
 }
 
-.dw-engine-pill {
-  font-size: 11px;
-  padding: 3px 9px;
+.dw-engine-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: var(--pa-glass-pill);
-  border: 1px solid var(--pa-border-subtle);
-  color: var(--pa-text-muted);
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fbbf24;
   white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.16s ease;
+
+  &:hover {
+    filter: brightness(1.08);
+  }
 
   &.active {
+    background: rgba(16, 185, 129, 0.16);
     color: #34d399;
-    border-color: rgba(52, 211, 153, 0.45);
+    border-color: rgba(52, 211, 153, 0.5);
   }
+}
+
+.err-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.raw-output-box {
+  width: 100%;
+  max-height: 180px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--pa-text-1);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.byok-guide-card {
+  flex: none;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .byok-guide-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+
+  .byok-guide-desc {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--pa-text-2);
+  }
+}
+
+.flow-stepper {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--pa-glass-card);
+  border: 1px solid var(--pa-border-subtle);
+
+  .flow-step {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pa-text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+
+    &.done {
+      color: #34d399;
+    }
+
+    &.active {
+      background: var(--pa-pill-sel-bg);
+      border-color: var(--pa-pill-sel-border);
+      color: var(--pa-pill-sel-text);
+    }
+  }
+
+  .flow-arrow {
+    font-size: 11px;
+    color: var(--pa-text-muted);
+  }
+}
+
+.scene-rewrite-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+
+  .rewrite-input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.dw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(10, 14, 24, 0.62);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dw-modal {
+  width: min(520px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px;
+  gap: 12px;
+
+  &.wide {
+    width: min(760px, 100%);
+  }
+
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+
+    h3 {
+      margin: 0;
+      font-size: 14px;
+      color: var(--pa-text-1);
+    }
+  }
+
+  .modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 4px;
+  }
+
+  .modal-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}
+
+.preset-row,
+.skill-stage-bar,
+.skill-attributions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--pa-text-muted);
+}
+
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pa-text-1);
+  cursor: pointer;
+}
+
+.builtin-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skill-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--pa-text-1);
+}
+
+.skill-pre {
+  margin: 0;
+  max-height: 150px;
+  overflow-y: auto;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--pa-text-2);
+  white-space: pre-wrap;
+}
+
+.custom-skill-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* 轻量化浮条 */

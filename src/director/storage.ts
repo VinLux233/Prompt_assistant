@@ -16,6 +16,7 @@ import {
 
 export const STORAGE_KEY = "prompt_assistant_director_projects_v1";
 export const ACTIVE_PROJECT_KEY = "prompt_assistant_director_active_project_v1";
+export const CUSTOM_SKILL_STORAGE_KEY = "director_custom_skill_v1";
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -221,6 +222,35 @@ export function setActiveProjectId(projectId: string, storage?: StorageLike): vo
     target.setItem(ACTIVE_PROJECT_KEY, projectId);
   } catch {
     // Ignore storage errors
+  }
+}
+
+export function loadCustomSkill(storage?: StorageLike): string {
+  const target = resolveStorage(storage);
+  if (!target) return "";
+  try {
+    return target.getItem(CUSTOM_SKILL_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveCustomSkill(content: string, storage?: StorageLike): void {
+  const target = resolveStorage(storage);
+  if (!target) return;
+  try {
+    const cleaned = String(content || "").trim();
+    if (!cleaned) {
+      if (typeof target.removeItem === "function") {
+        target.removeItem(CUSTOM_SKILL_STORAGE_KEY);
+      } else {
+        target.setItem(CUSTOM_SKILL_STORAGE_KEY, "");
+      }
+    } else {
+      target.setItem(CUSTOM_SKILL_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
