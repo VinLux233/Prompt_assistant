@@ -2,6 +2,8 @@ import axios from "axios";
 
 import {
   buildAgentSystemPrompt,
+  buildProjectAssetUserPrompt,
+  buildSceneStoryboardUserPrompt,
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
@@ -693,6 +695,330 @@ export async function rewriteSingleScene(
     };
     return false;
   }
+}
+
+export type LLMCallFn = (
+  aiConfig: DirectorAIConfig,
+  messages: Array<{ role: string; content: string }>,
+) => Promise<string>;
+
+export interface ExtractProjectAssetsResult {
+  addedCount: number;
+  skippedExistingCount: number;
+  countsByType: { character: number; scene: number; prop: number };
+}
+
+export interface BatchStoryboardProgress {
+  current: number;
+  total: number;
+  sceneId: string;
+}
+
+export interface BatchStoryboardResult {
+  processedScenes: string[];
+  skippedScenes: string[];
+  failedScenes: string[];
+  aborted: boolean;
+  totalClipsGenerated: number;
+}
+
+export async function extractAllProjectAssets(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    callLLM?: LLMCallFn;
+  },
+): Promise<ExtractProjectAssetsResult> {
+  state.lastAgentError = null;
+  const countsByType = { character: 0, scene: 0, prop: 0 };
+
+  if (state.scenes.length === 0) {
+    state.lastAgentError = {
+      role: "asset_coordinator",
+      scene_id: null,
+      message: "当前项目暂无剧本场次，请先完成剧本再提取全剧资产。",
+    };
+    return { addedCount: 0, skippedExistingCount: 0, countsByType };
+  }
+
+  if (!isBYOKReady(aiConfig)) {
+    state.lastAgentError = {
+      role: "asset_coordinator",
+      scene_id: null,
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键提取全剧资产。",
+    };
+    return { addedCount: 0, skippedExistingCount: 0, countsByType };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const systemPrompt = buildAgentSystemPrompt(
+    "project_asset_coordinator",
+    state.genre_preset,
+    buildLivingSpecContext(state),
+    options?.customSkill,
+  );
+  const userPrompt = buildProjectAssetUserPrompt({
+    title: state.title,
+    genre_preset: state.genre_preset,
+    hardware_tier: state.hardware_tier,
+    creative_brief: state.creative_brief,
+    scenes: state.scenes,
+    existingAssetIds: state.assets.map((a) => a.asset_id),
+  });
+
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    const parsed = extractJsonPayload<{ assets?: unknown[]; asset_id?: string }>(raw);
+    const rawList: unknown[] =
+      parsed.ok && parsed.data && typeof parsed.data === "object"
+        ? Array.isArray(parsed.data.assets)
+          ? parsed.data.assets
+          : parsed.data.asset_id
+            ? [parsed.data]
+            : []
+        : [];
+
+    if (!parsed.ok || rawList.length === 0) {
+      state.lastAgentError = {
+        role: "asset_coordinator",
+        scene_id: null,
+        message: `全剧资产 JSON 解析失败（已保留模型原文）：${parsed.ok ? "未返回 assets 数组" : parsed.error}`,
+        rawText: parsed.ok ? raw : parsed.rawText,
+      };
+      return { addedCount: 0, skippedExistingCount: 0, countsByType };
+    }
+
+    const existingIds = new Set(state.assets.map((a) => a.asset_id));
+    let addedCount = 0;
+    let skippedExistingCount = 0;
+
+    rawList.forEach((item, idx) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return;
+      const obj = item as Record<string, unknown>;
+      const rawType = typeof obj.type === "string" ? obj.type.trim() : "prop";
+      if (rawType === "voice") return;
+      const assetType: AssetType =
+        rawType === "character" || rawType === "scene" || rawType === "prop" ? rawType : "prop";
+
+      const rawId = typeof obj.asset_id === "string" ? obj.asset_id.trim() : "";
+      const cleanId = rawId.replace(/[^A-Za-z0-9_-]+/g, "_") || `${assetType}_${String(idx + 1).padStart(2, "0")}`;
+
+      if (existingIds.has(cleanId)) {
+        skippedExistingCount += 1;
+        return;
+      }
+
+      const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : cleanId;
+      const tier: "hero" | "transient" = obj.tier === "transient" ? "transient" : "hero";
+      const prompt =
+        typeof obj.prompt === "string" && obj.prompt.trim()
+          ? obj.prompt.trim()
+          : `Cinematic ${assetType} visual asset for ${name}, consistent lighting`;
+
+      existingIds.add(cleanId);
+      state.assets.push({
+        asset_id: cleanId,
+        name,
+        type: assetType,
+        tier,
+        status: "pending",
+        prompt,
+        output_rel_path: `01_assets/${cleanId}.png`,
+        candidate_prefix: `01_assets/_candidates/${cleanId}`,
+      });
+      addedCount += 1;
+      countsByType[assetType] += 1;
+    });
+
+    pushLog(
+      state,
+      "asset_coordinator",
+      null,
+      "byok",
+      `已从全剧 ${state.scenes.length} 场提取并合并 ${addedCount} 个核心资产（角色 ${countsByType.character} / 场景 ${countsByType.scene} / 道具 ${countsByType.prop}，保留已有 ${skippedExistingCount} 个）`,
+    );
+    return { addedCount, skippedExistingCount, countsByType };
+  } catch (err) {
+    state.lastAgentError = {
+      role: "asset_coordinator",
+      scene_id: null,
+      message: `全剧资产提取请求失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+    return { addedCount: 0, skippedExistingCount: 0, countsByType };
+  }
+}
+
+export async function generateAllProjectStoryboards(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    mode?: "missing_or_dirty" | "all";
+    onProgress?: (ev: BatchStoryboardProgress) => void;
+    shouldAbort?: () => boolean;
+    callLLM?: LLMCallFn;
+  },
+): Promise<BatchStoryboardResult> {
+  state.lastAgentError = null;
+  const processedScenes: string[] = [];
+  const skippedScenes: string[] = [];
+  const failedScenes: string[] = [];
+  let aborted = false;
+  let totalClipsGenerated = 0;
+
+  if (state.scenes.length === 0) {
+    state.lastAgentError = {
+      role: "storyboard_director",
+      scene_id: null,
+      message: "当前项目暂无剧本场次，请先完成剧本再拆解分镜。",
+    };
+    return { processedScenes, skippedScenes, failedScenes, aborted, totalClipsGenerated };
+  }
+
+  if (!isBYOKReady(aiConfig)) {
+    state.lastAgentError = {
+      role: "storyboard_director",
+      scene_id: null,
+      message: "请先点击右上角「配置 AI 模型」填入 API Key，再一键拆解全剧分镜。",
+    };
+    return { processedScenes, skippedScenes, failedScenes, aborted, totalClipsGenerated };
+  }
+
+  const mode = options?.mode ?? "missing_or_dirty";
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const visualAssets = state.assets.filter((a) => a.type !== "voice");
+  const validVisualIds = new Set(visualAssets.map((a) => a.asset_id));
+
+  const targetScenes: Array<{ scene: DirectorScene; sceneIndex: number }> = [];
+  state.scenes.forEach((scene, idx) => {
+    const hasClips = state.clips.some((c) => c.scene_id === scene.scene_id);
+    if (mode === "missing_or_dirty" && hasClips && !scene.needs_update) {
+      skippedScenes.push(scene.scene_id);
+    } else {
+      targetScenes.push({ scene, sceneIndex: idx });
+    }
+  });
+
+  const total = targetScenes.length;
+  for (let i = 0; i < targetScenes.length; i += 1) {
+    if (options?.shouldAbort?.()) {
+      aborted = true;
+      break;
+    }
+
+    const { scene, sceneIndex } = targetScenes[i];
+    options?.onProgress?.({ current: i + 1, total, sceneId: scene.scene_id });
+
+    const systemPrompt = buildAgentSystemPrompt(
+      "storyboard_director",
+      state.genre_preset,
+      buildLivingSpecContext(state),
+      options?.customSkill,
+    );
+    const userPrompt = buildSceneStoryboardUserPrompt({
+      genre_preset: state.genre_preset,
+      hardware_tier: state.hardware_tier,
+      creative_brief: state.creative_brief,
+      scene,
+      sceneIndex,
+      totalScenes: state.scenes.length,
+      visualAssets,
+    });
+
+    try {
+      const raw = await invokeLLM(aiConfig, [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ]);
+      const parsed = extractJsonPayload<{ clips?: unknown[] }>(raw);
+      if (!parsed.ok || !Array.isArray(parsed.data?.clips) || parsed.data.clips.length === 0) {
+        failedScenes.push(scene.scene_id);
+        state.lastAgentError = {
+          role: "storyboard_director",
+          scene_id: scene.scene_id,
+          message: `场次 ${scene.scene_id} 分镜 JSON 解析失败（已保留模型原文并保留已完成场次）：${parsed.ok ? "缺少 clips 数组" : parsed.error}`,
+          rawText: parsed.ok ? raw : parsed.rawText,
+        };
+        continue;
+      }
+
+      const normalized = normalizeClipsFromAgent(
+        parsed.data.clips,
+        state.hardware_tier,
+        validVisualIds,
+      );
+      if (normalized.clips.length === 0) {
+        failedScenes.push(scene.scene_id);
+        continue;
+      }
+
+      // Ensure clip IDs do not collide with clips from other scenes
+      const otherSceneClips = state.clips.filter((c) => c.scene_id !== scene.scene_id);
+      const usedClipIds = new Set(otherSceneClips.map((c) => c.clip_id));
+      const shotPrefix = `SH${String((sceneIndex + 1) * 10).padStart(3, "0")}`;
+
+      const newSceneClips: DirectorClip[] = normalized.clips.map((c, cIdx) => {
+        let cid = c.clip_id;
+        if (!cid || usedClipIds.has(cid)) {
+          let sub = cIdx + 1;
+          while (usedClipIds.has(`${shotPrefix}_C${String(sub).padStart(2, "0")}`)) {
+            sub += 1;
+          }
+          cid = `${shotPrefix}_C${String(sub).padStart(2, "0")}`;
+        }
+        usedClipIds.add(cid);
+        return {
+          ...c,
+          clip_id: cid,
+          chain_from_prev: false,
+          voice_ref_asset_id: null,
+          previz_rel_path: `03_previz/${cid}.mp4`,
+          final_rel_path: `04_final_shots/${cid}.mp4`,
+          scene_id: scene.scene_id,
+          needs_update: false,
+        };
+      });
+
+      // Keep clips ordered by state.scenes sequence
+      const clipsByScene = new Map<string, DirectorClip[]>();
+      for (const existing of otherSceneClips) {
+        const arr = clipsByScene.get(existing.scene_id) ?? [];
+        arr.push(existing);
+        clipsByScene.set(existing.scene_id, arr);
+      }
+      clipsByScene.set(scene.scene_id, newSceneClips);
+
+      const orderedClips: DirectorClip[] = [];
+      for (const s of state.scenes) {
+        const list = clipsByScene.get(s.scene_id);
+        if (list) orderedClips.push(...list);
+      }
+      state.clips = orderedClips;
+      scene.needs_update = false;
+      processedScenes.push(scene.scene_id);
+      totalClipsGenerated += newSceneClips.length;
+    } catch (err) {
+      failedScenes.push(scene.scene_id);
+      state.lastAgentError = {
+        role: "storyboard_director",
+        scene_id: scene.scene_id,
+        message: `场次 ${scene.scene_id} 拆镜请求失败（已保留已完成场次）：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  pushLog(
+    state,
+    "storyboard_director",
+    null,
+    "byok",
+    `全剧拆镜${aborted ? "已中途停止" : "完成"}：处理 ${processedScenes.length} 场、跳过 ${skippedScenes.length} 场、共生成 ${totalClipsGenerated} 条镜头${failedScenes.length > 0 ? `（失败 ${failedScenes.join(", ")}）` : ""}`,
+  );
+  return { processedScenes, skippedScenes, failedScenes, aborted, totalClipsGenerated };
 }
 
 export async function runAgentForScene(

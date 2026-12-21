@@ -350,34 +350,41 @@
           </div>
           <div v-else-if="activeCenterTab === 'assets'" class="inline-actions">
             <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
-            <select v-model="activeSceneId" class="mini-select" aria-label="按场触发资产提取">
-              <option v-for="s in state.scenes" :key="s.scene_id" :value="s.scene_id">
-                {{ s.scene_id }}
-              </option>
-            </select>
             <button
               type="button"
               class="dw-btn small accent"
-              :disabled="Boolean(busyAgentKey)"
-              @click="triggerAgent('asset_coordinator', activeSceneId)"
+              :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+              @click="onExtractAllAssets"
             >
-              {{ busyAgentKey === `asset_coordinator:${activeSceneId}` ? "提取中..." : "资产统筹 Agent" }}
+              {{ busyAgentKey === "extract_all_assets" ? "提取全剧中..." : "提取全剧资产" }}
             </button>
           </div>
           <div v-else class="inline-actions">
             <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
-            <select v-model="activeSceneId" class="mini-select" aria-label="按场编译分镜">
-              <option v-for="s in state.scenes" :key="s.scene_id" :value="s.scene_id">
-                {{ s.scene_id }}
-              </option>
-            </select>
             <button
               type="button"
               class="dw-btn small accent"
-              :disabled="Boolean(busyAgentKey)"
-              @click="triggerAgent('storyboard_director', activeSceneId)"
+              :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+              @click="onGenerateAllStoryboards('missing_or_dirty')"
             >
-              {{ busyAgentKey === `storyboard_director:${activeSceneId}` ? "编译中..." : "分镜导演 Agent" }}
+              {{ storyboardProgressLabel || (state.clips.length > 0 ? "补齐缺失/脏场次" : "拆解全剧分镜") }}
+            </button>
+            <button
+              v-if="state.clips.length > 0 && !storyboardRunning"
+              type="button"
+              class="dw-btn small"
+              :disabled="Boolean(busyAgentKey)"
+              @click="onGenerateAllStoryboards('all')"
+            >
+              重拆全剧
+            </button>
+            <button
+              v-if="storyboardRunning"
+              type="button"
+              class="dw-btn small danger"
+              @click="onStopBatchStoryboard"
+            >
+              停止
             </button>
           </div>
         </div>
@@ -406,10 +413,10 @@
             type="button"
             class="dw-btn small accent"
             :disabled="Boolean(busyAgentKey)"
-            title="从当前场次一键提取视觉资产"
-            @click="quickRunStageAgent('asset_coordinator')"
+            title="通读全剧所有场次，跨场去重提取全部核心角色/场景/道具"
+            @click="onExtractAllAssets"
           >
-            提取
+            {{ busyAgentKey === "extract_all_assets" ? "提取中..." : "提取全剧" }}
           </button>
           <span class="flow-arrow">→</span>
           <button
@@ -425,10 +432,18 @@
             type="button"
             class="dw-btn small accent"
             :disabled="Boolean(busyAgentKey)"
-            title="将当前场次一键拆解为 H3 分镜"
-            @click="quickRunStageAgent('storyboard_director')"
+            title="串行遍历全剧场次，每场拆解 2–4 个可拍镜头"
+            @click="onGenerateAllStoryboards('missing_or_dirty')"
           >
-            拆镜
+            {{ storyboardProgressLabel || "拆解全剧" }}
+          </button>
+          <button
+            v-if="storyboardRunning"
+            type="button"
+            class="dw-btn small danger"
+            @click="onStopBatchStoryboard"
+          >
+            停止
           </button>
         </div>
 
@@ -464,6 +479,15 @@
                   @click="triggerAgent('screenwriter', scene.scene_id)"
                 >
                   {{ busyAgentKey === `screenwriter:${scene.scene_id}` ? "润色中..." : "创意编剧 Agent" }}
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small"
+                  :disabled="Boolean(busyAgentKey)"
+                  title="仅重拆本场分镜"
+                  @click="triggerAgent('storyboard_director', scene.scene_id)"
+                >
+                  {{ busyAgentKey === `storyboard_director:${scene.scene_id}` ? "拆镜中..." : "拆本场分镜" }}
                 </button>
               </div>
               <textarea
@@ -1029,6 +1053,8 @@ import {
   addScene,
   applyHardwareTier,
   clearCoCreationMessages,
+  extractAllProjectAssets,
+  generateAllProjectStoryboards,
   generateOutlineFromCoCreation,
   rewriteSingleScene,
   runAgentForScene,
@@ -1104,6 +1130,9 @@ export default Vue.extend({
       skillAttributions: BUILTIN_SKILL_ATTRIBUTIONS,
       sceneRewriteNotes: {} as Record<string, string>,
       showRawOutput: false as boolean,
+      storyboardRunning: false as boolean,
+      storyboardAbortRequested: false as boolean,
+      storyboardProgressLabel: "" as string,
       pendingBridge: getPendingBridgePrompt() as BridgePromptPayload | null,
       bridgeTargetKey: (initial.assets[0]
         ? `asset:${initial.assets[0].asset_id}`
@@ -1502,12 +1531,66 @@ export default Vue.extend({
         this.showRawOutput = true;
       }
     },
-    async quickRunStageAgent(role: "asset_coordinator" | "storyboard_director"): Promise<void> {
-      const targetScene = this.activeSceneId || this.state.scenes[0]?.scene_id;
-      if (!targetScene) return;
-      this.activeSceneId = targetScene;
-      this.activeCenterTab = role === "asset_coordinator" ? "assets" : "clips";
-      await this.triggerAgent(role, targetScene);
+    async onExtractAllAssets(): Promise<void> {
+      if (this.busyAgentKey || this.state.scenes.length === 0) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.busyAgentKey = "extract_all_assets";
+      this.activeCenterTab = "assets";
+      this.showRawOutput = false;
+      try {
+        const res = await extractAllProjectAssets(this.state, this.aiConfig, {
+          customSkill: this.customSkill,
+        });
+        if (res.addedCount > 0 || res.skippedExistingCount > 0) {
+          this.exportMessage = `全剧资产提取完成：新增 ${res.addedCount} 个（角色 ${res.countsByType.character} / 场景 ${res.countsByType.scene} / 道具 ${res.countsByType.prop}），保留已有 ${res.skippedExistingCount} 个`;
+        }
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
+    async onGenerateAllStoryboards(mode: "missing_or_dirty" | "all"): Promise<void> {
+      if (this.busyAgentKey || this.state.scenes.length === 0) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.busyAgentKey = "batch_storyboard";
+      this.storyboardRunning = true;
+      this.storyboardAbortRequested = false;
+      this.storyboardProgressLabel = "准备拆解...";
+      this.activeCenterTab = "clips";
+      this.showRawOutput = false;
+      try {
+        const res = await generateAllProjectStoryboards(this.state, this.aiConfig, {
+          customSkill: this.customSkill,
+          mode,
+          shouldAbort: () => this.storyboardAbortRequested,
+          onProgress: ({ current, total, sceneId }) => {
+            this.storyboardProgressLabel = `拆解中 ${current}/${total} (${sceneId})...`;
+          },
+        });
+        if (res.aborted) {
+          this.exportMessage = `已停止拆镜，已保留完成的 ${res.processedScenes.length} 场（共 ${res.totalClipsGenerated} 条镜头）`;
+        } else if (res.processedScenes.length === 0 && res.skippedScenes.length > 0) {
+          this.exportMessage = `全部 ${res.skippedScenes.length} 场已有分镜且无脏标记；如需全部重拆请点「重拆全剧」`;
+        } else {
+          this.exportMessage = `全剧拆镜完成：处理 ${res.processedScenes.length} 场、跳过 ${res.skippedScenes.length} 场，共生成 ${res.totalClipsGenerated} 条镜头`;
+        }
+      } finally {
+        this.busyAgentKey = "";
+        this.storyboardRunning = false;
+        this.storyboardAbortRequested = false;
+        this.storyboardProgressLabel = "";
+      }
+    },
+    onStopBatchStoryboard(): void {
+      this.storyboardAbortRequested = true;
+      this.storyboardProgressLabel = "正在停止...";
     },
     async onRewriteScene(sceneId: string): Promise<void> {
       const note = (this.sceneRewriteNotes[sceneId] || "").trim();

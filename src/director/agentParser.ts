@@ -25,6 +25,7 @@ export type AgentPromptKey =
   | "screenwriter"
   | "scene_rewrite"
   | "asset_coordinator"
+  | "project_asset_coordinator"
   | "storyboard_director"
   | "qa_reviewer";
 
@@ -44,8 +45,10 @@ export const DIRECTOR_AGENT_PROMPTS = {
     "请严格按照用户的定向修改意见重写目标单场剧本（保持与前后场次的人物与影调连贯）。严格输出单个 JSON 对象：{\"title\":\"修改后的场次标题\",\"script\":\"重写后的可拍级中文剧本\"}。",
   asset_coordinator:
     "请从给定单场剧本中提取最核心的 1 个视觉道具/角色/场景资产（不含音频），严格输出单个 JSON 对象：{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"详细的英文视觉提示词\"}。",
+  project_asset_coordinator:
+    "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含音频 voice，通常 4~8 个，严禁敷衍只返回 1 条）。所有英文生图提示词必须共享统一的影调与色彩科学。严格输出单个 JSON 对象：{\"assets\":[{\"asset_id\":\"英文下划线ID(如char_hero/scene_room/prop_item)\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt\":\"Detailed English visual prompt with unified lighting and clean composition\"}]}。",
   storyboard_director:
-    "请将给定单场剧本编译为 1 条符合 MiniMax-H3 v1.1 规范的单镜（chain_from_prev=false），严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[],\"prompt\":\"Detailed English single-shot prompt with visual and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
+    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请按本场戏剧节拍将目标场次拆解为 2~4 个可拍短镜头（禁止只敷衍输出 1 条），默认使用 Ref2VA 轨道并严格从给定的「全剧可用视觉资产字典」中挑选 ref_asset_ids（禁止编造不存在的 ID，禁止放入 voice 类型 ID）。严格输出 JSON 对象：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt\":\"Detailed English single-shot prompt with action beat, micro-expression, camera movement, and audio cues\"}]}。注意 width/height 必须为 32 的倍数，frames 必须满足 (frames-5)%17==0。",
   qa_reviewer:
     "请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
 } as const;
@@ -56,9 +59,70 @@ const PROMPT_KEY_STAGE_MAP: Record<AgentPromptKey, SkillStage> = {
   screenwriter: "script_write",
   scene_rewrite: "script_write",
   asset_coordinator: "visual_craft",
+  project_asset_coordinator: "visual_craft",
   storyboard_director: "visual_craft",
   qa_reviewer: "visual_craft",
 };
+
+export function buildProjectAssetUserPrompt(input: {
+  title: string;
+  genre_preset: GenrePreset;
+  hardware_tier: HardwareTier;
+  creative_brief: string;
+  scenes: Array<{ scene_id: string; title: string; script: string }>;
+  existingAssetIds: string[];
+}): string {
+  const aspect =
+    input.genre_preset === "short_drama" || /竖屏|9:16/.test(input.creative_brief)
+      ? "9:16 竖屏"
+      : "16:9 横屏";
+  const sceneLines = input.scenes
+    .map((s) => `### ${s.scene_id} · ${s.title}\n${s.script}`)
+    .join("\n\n");
+  return [
+    `项目标题：${input.title}`,
+    `体裁与画幅：${input.genre_preset} / ${aspect} / 硬件档位 ${input.hardware_tier}`,
+    `创意简报：${input.creative_brief || "(无)"}`,
+    `已有资产 ID（请勿重复修改，仅补充缺失资产）：${input.existingAssetIds.join(", ") || "无"}`,
+    `全剧场次清单（共 ${input.scenes.length} 场）：\n${sceneLines}`,
+  ].join("\n\n");
+}
+
+export function buildSceneStoryboardUserPrompt(input: {
+  genre_preset: GenrePreset;
+  hardware_tier: HardwareTier;
+  creative_brief: string;
+  scene: { scene_id: string; title: string; script: string };
+  sceneIndex: number;
+  totalScenes: number;
+  visualAssets: Array<{ asset_id: string; name?: string; type: string }>;
+}): string {
+  const isVertical =
+    input.genre_preset === "short_drama" || /竖屏|9:16/.test(input.creative_brief);
+  const recRes = isVertical
+    ? input.hardware_tier === "entry_8g"
+      ? "512x896"
+      : "576x1024"
+    : input.hardware_tier === "entry_8g"
+      ? "768x448"
+      : "1152x640";
+  const recFrames = input.hardware_tier === "entry_8g" ? 73 : 124;
+  const maxRefs = REF2VA_MAX_REFS[input.hardware_tier];
+  const assetDict =
+    input.visualAssets.length > 0
+      ? input.visualAssets
+          .map((a) => `- ${a.asset_id}（${a.name || a.asset_id} / ${a.type}）`)
+          .join("\n")
+      : "无（可使用空数组 ref_asset_ids: []）";
+  const shotPrefix = `SH${String((input.sceneIndex + 1) * 10).padStart(3, "0")}`;
+
+  return [
+    `当前拆解进度：第 ${input.sceneIndex + 1}/${input.totalScenes} 场（${input.scene.scene_id} · ${input.scene.title}）`,
+    `硬件档位：${input.hardware_tier}（视觉参考上限 <= ${maxRefs} 张；推荐分辨率 ${recRes}；推荐帧数 ${recFrames}；clip_id 前缀建议 ${shotPrefix}_C01, ${shotPrefix}_C02...）`,
+    `全剧可用视觉资产字典（ref_asset_ids 只能从此列表选取，严禁编造或填入 voice）：\n${assetDict}`,
+    `本场剧本正文：\n${input.scene.script}`,
+  ].join("\n\n");
+}
 
 export function buildAgentSystemPrompt(
   promptKey: AgentPromptKey,
