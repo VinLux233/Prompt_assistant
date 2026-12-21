@@ -519,52 +519,105 @@
           </button>
         </div>
 
-        <!-- 中栏多集切换胶囊条（在「剧本」和「分镜」Tab 下同步展示并联动） -->
+        <!-- 中栏紧凑 1 行步进选集条（在「剧本」和「分镜」Tab 下同步展示并联动） -->
         <div
           v-if="activeCenterTab === 'scenes' || activeCenterTab === 'clips'"
-          class="episode-bar"
+          class="episode-stepper-wrap"
         >
-          <div class="episode-pills-scroll">
-            <button
-              v-for="u in state.episode_units"
-              :key="u.unit_id"
-              type="button"
-              class="ep-pill"
-              :class="{ active: state.active_unit_id === u.unit_id }"
-              @click="state.active_unit_id = u.unit_id"
-            >
-              <strong>{{ u.unit_id }}</strong>
-              <span>{{ u.title }}</span>
-              <span class="ep-stat">{{ formatUnitStats(u.unit_id) }}</span>
-            </button>
-            <button type="button" class="ep-pill add-pill" @click="onAddEpisodeUnit">
-              + 新增单元
-            </button>
+          <div class="episode-stepper-row">
+            <div class="stepper-left">
+              <button
+                type="button"
+                class="dw-btn small step-arrow-btn"
+                :disabled="!prevUnitId"
+                title="上一集"
+                @click="onStepUnit(-1)"
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                class="ep-main-trigger"
+                :title="activeUnitObj ? '点击打开多列选集网格' : '点击新增或选择剧集单元'"
+                @click="openEpisodeGrid"
+              >
+                <span
+                  v-if="activeUnitObj"
+                  class="unit-dot"
+                  :class="getUnitStatus(activeUnitObj.unit_id)"
+                />
+                <template v-if="activeUnitObj">
+                  <strong>{{ activeUnitObj.unit_id }}</strong>
+                  <span class="ep-main-title">{{ activeUnitObj.title }}</span>
+                  <span class="ep-stat">({{ formatUnitStats(activeUnitObj.unit_id) }})</span>
+                </template>
+                <template v-else>
+                  <span>未建剧集单元（单集模式）</span>
+                </template>
+                <span class="ep-caret">▾</span>
+              </button>
+              <button
+                type="button"
+                class="dw-btn small step-arrow-btn"
+                :disabled="!nextUnitId"
+                title="下一集"
+                @click="onStepUnit(1)"
+              >
+                ▶
+              </button>
+            </div>
+
+            <div class="stepper-right">
+              <button
+                type="button"
+                class="dw-btn small"
+                title="打开多列悬浮选集网格"
+                @click="openEpisodeGrid"
+              >
+                选集 ({{ state.episode_units.length }})
+              </button>
+              <button
+                v-if="activeUnitObj"
+                type="button"
+                class="dw-btn small"
+                :class="{ accent: editingActiveUnit }"
+                title="编辑当前集标题或删除单元"
+                @click="editingActiveUnit = !editingActiveUnit"
+              >
+                ✎
+              </button>
+              <button type="button" class="dw-btn small" @click="onAddEpisodeUnit">+ 单元</button>
+              <button
+                v-if="activeUnitObj"
+                type="button"
+                class="dw-btn small primary"
+                :disabled="coCreationBusy || expandRunning || Boolean(busyAgentKey)"
+                @click="onExpandUnitScript(activeUnitObj.unit_id)"
+              >
+                {{ expandProgressLabel || `展开 ${activeUnitObj.unit_id} 剧本` }}
+              </button>
+            </div>
           </div>
 
-          <div v-if="activeUnitObj" class="episode-active-controls">
+          <!-- 点击 ✎ 后按需展开的当前集改名与删除轻量条 -->
+          <div v-if="editingActiveUnit && activeUnitObj" class="episode-edit-inline">
+            <span class="mono-tag">{{ activeUnitObj.unit_id }}</span>
             <input
               v-model="activeUnitObj.title"
               type="text"
               class="inline-input ep-title-input"
-              placeholder="当前集标题"
+              placeholder="修改当前集标题..."
               aria-label="当前集标题"
             />
             <button
               type="button"
               class="dw-btn small danger"
-              title="删除当前单元"
               @click="onConfirmRemoveUnit(activeUnitObj.unit_id)"
             >
-              删单元
+              删除单元
             </button>
-            <button
-              type="button"
-              class="dw-btn small primary"
-              :disabled="coCreationBusy || expandRunning || Boolean(busyAgentKey)"
-              @click="onExpandUnitScript(activeUnitObj.unit_id)"
-            >
-              {{ expandProgressLabel || `展开 ${activeUnitObj.unit_id} 剧本` }}
+            <button type="button" class="dw-btn small" @click="editingActiveUnit = false">
+              完成
             </button>
           </div>
         </div>
@@ -1216,6 +1269,76 @@
       </div>
     </div>
 
+    <!-- 多列悬浮选集网格弹窗（根级 fixed + 高 z-index，不被父容器裁切，支持 Esc 与遮罩关闭） -->
+    <div v-if="showEpisodeGrid" class="dw-modal-backdrop ep-grid-backdrop" @click.self="closeEpisodeGrid">
+      <div class="dw-modal wide glass-island ep-grid-modal">
+        <div class="modal-head">
+          <h3>🎬 剧集 / 单元总览（共 {{ state.episode_units.length }} 集）</h3>
+          <div class="ep-legend">
+            <span><i class="unit-dot ready" /> 已拆镜</span>
+            <span><i class="unit-dot scripted" /> 已写剧本</span>
+            <span><i class="unit-dot empty" /> 待展开</span>
+          </div>
+          <button type="button" class="dw-btn small ml-auto" @click="closeEpisodeGrid">
+            关闭 (Esc)
+          </button>
+        </div>
+        <div v-if="state.episode_units.length >= 6" class="ep-search-row">
+          <input
+            v-model="episodeSearchQuery"
+            type="text"
+            class="inline-input ep-search-input"
+            placeholder="搜集号或标题...（如 EP08 / 08 / 点火）"
+            aria-label="搜索剧集单元"
+          />
+          <button
+            v-if="episodeSearchQuery"
+            type="button"
+            class="dw-btn small"
+            @click="episodeSearchQuery = ''"
+          >
+            清空
+          </button>
+        </div>
+        <div class="ep-grid-scroll">
+          <div v-if="filteredEpisodeUnits.length === 0" class="empty-state-box">
+            {{
+              state.episode_units.length === 0
+                ? "当前暂无剧集单元，点击下方「+ 新增单元」或在左栏共创后点击「同步单元目录」。"
+                : `未找到匹配「${episodeSearchQuery}」的剧集单元。`
+            }}
+          </div>
+          <div v-else class="ep-grid-cards">
+            <button
+              v-for="u in filteredEpisodeUnits"
+              :key="u.unit_id"
+              type="button"
+              class="ep-grid-cell"
+              :class="{ active: state.active_unit_id === u.unit_id }"
+              @click="selectUnitFromGrid(u.unit_id)"
+            >
+              <div class="ep-cell-top">
+                <span class="unit-dot" :class="getUnitStatus(u.unit_id)" />
+                <strong>{{ u.unit_id }}</strong>
+                <span class="ep-cell-stat">{{ formatUnitStats(u.unit_id) }}</span>
+              </div>
+              <div class="ep-cell-title" :title="u.title">{{ u.title }}</div>
+            </button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button
+            type="button"
+            class="dw-btn small accent"
+            @click="onAddEpisodeUnit(); closeEpisodeGrid()"
+          >
+            + 新增单元
+          </button>
+          <button type="button" class="dw-btn small" @click="closeEpisodeGrid">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 宽屏专注编辑弹窗（支持实时字数统计与 Esc 关闭） -->
     <div v-if="focusModal" class="dw-modal-backdrop" @click.self="closeFocusModal">
       <div class="dw-modal wide glass-island">
@@ -1248,6 +1371,12 @@ import {
   loadAIConfig,
   saveAIConfig,
 } from "../services/nlEngineService";
+import {
+  filterEpisodeUnits,
+  getAdjacentUnitId,
+  getUnitProgressStatus,
+  type UnitProgressStatus,
+} from "./episodeNav";
 import {
   buildScopedManifest,
   exportManifestJson,
@@ -1369,6 +1498,9 @@ export default Vue.extend({
       activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
+      showEpisodeGrid: false as boolean,
+      episodeSearchQuery: "" as string,
+      editingActiveUnit: false as boolean,
       exportScope: (initial.episode_units && initial.episode_units.length > 0 ? "active_unit" : "all") as ExportScope,
       quickPolishPills: ["丰富动作细节", "加强冲突反转", "台词更口语", "补情绪留白"] as string[],
       focusModal: null as {
@@ -1486,6 +1618,15 @@ export default Vue.extend({
         this.state.episode_units[0] ||
         null
       );
+    },
+    prevUnitId(): string | null {
+      return getAdjacentUnitId(this.state.episode_units, this.activeUnitObj?.unit_id, -1);
+    },
+    nextUnitId(): string | null {
+      return getAdjacentUnitId(this.state.episode_units, this.activeUnitObj?.unit_id, 1);
+    },
+    filteredEpisodeUnits(): EpisodeUnit[] {
+      return filterEpisodeUnits(this.state.episode_units, this.episodeSearchQuery);
     },
     visibleScenes(): DirectorScene[] {
       if (!this.state.episode_units || this.state.episode_units.length === 0) {
@@ -1668,9 +1809,37 @@ export default Vue.extend({
       applyHardwareTier(this.state, val);
     },
     onGlobalKeydown(event: KeyboardEvent): void {
-      if (event.key === "Escape" && this.focusModal) {
-        this.closeFocusModal();
+      if (event.key === "Escape") {
+        if (this.showEpisodeGrid) {
+          this.closeEpisodeGrid();
+        } else if (this.focusModal) {
+          this.closeFocusModal();
+        }
       }
+    },
+    getUnitStatus(unitId: string): UnitProgressStatus {
+      const scCount = getScenesForUnit(this.state, unitId).length;
+      const clCount = getClipsForUnit(this.state, unitId).length;
+      return getUnitProgressStatus(scCount, clCount);
+    },
+    onStepUnit(delta: -1 | 1): void {
+      const nextId = getAdjacentUnitId(this.state.episode_units, this.activeUnitObj?.unit_id, delta);
+      if (nextId) {
+        this.state.active_unit_id = nextId;
+        this.editingActiveUnit = false;
+      }
+    },
+    openEpisodeGrid(): void {
+      this.episodeSearchQuery = "";
+      this.showEpisodeGrid = true;
+    },
+    closeEpisodeGrid(): void {
+      this.showEpisodeGrid = false;
+    },
+    selectUnitFromGrid(unitId: string): void {
+      this.state.active_unit_id = unitId;
+      this.editingActiveUnit = false;
+      this.showEpisodeGrid = false;
     },
     autoResizeTextarea(event: Event): void {
       const el = event.target as HTMLTextAreaElement | null;
@@ -1727,6 +1896,7 @@ export default Vue.extend({
       const confirmed = window.confirm(`确定要删除剧集单元「${unitId}」吗？`);
       if (!confirmed) return;
       removeEpisodeUnit(this.state, unitId);
+      this.editingActiveUnit = false;
     },
     onStartRefine(
       targetType: RefineTargetType,
@@ -2614,65 +2784,196 @@ export default Vue.extend({
   }
 }
 
-.episode-bar {
+.episode-stepper-wrap {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-radius: 10px;
   background: var(--pa-glass-card);
   border: 1px solid var(--pa-border-subtle);
+}
 
-  .episode-pills-scroll {
+.episode-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stepper-left,
+.stepper-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.step-arrow-btn {
+  padding: 4px 8px;
+}
+
+.ep-main-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--pa-pill-sel-border);
+  background: var(--pa-pill-sel-bg);
+  color: var(--pa-pill-sel-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+
+  &:hover {
+    filter: brightness(1.08);
+  }
+
+  .ep-main-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ep-stat {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10.5px;
+    opacity: 0.82;
+    white-space: nowrap;
+  }
+
+  .ep-caret {
+    font-size: 11px;
+    opacity: 0.8;
+  }
+}
+
+.episode-edit-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--pa-border-subtle);
+
+  .ep-title-input {
+    flex: 1;
+    min-width: 140px;
+  }
+}
+
+.unit-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+
+  &.ready {
+    background: #34d399;
+    box-shadow: 0 0 6px rgba(52, 211, 153, 0.65);
+  }
+
+  &.scripted {
+    background: #38bdf8;
+    box-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
+  }
+
+  &.empty {
+    background: rgba(148, 163, 184, 0.55);
+  }
+}
+
+.ep-grid-backdrop {
+  z-index: 1300;
+}
+
+.ep-grid-modal {
+  .ep-legend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--pa-text-muted);
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+  }
+
+  .ep-search-row {
     display: flex;
     align-items: center;
     gap: 6px;
-    overflow-x: auto;
-    padding-bottom: 2px;
+
+    .ep-search-input {
+      flex: 1;
+    }
   }
 
-  .ep-pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
+  .ep-grid-scroll {
+    max-height: 60vh;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .ep-grid-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 8px;
+  }
+
+  .ep-grid-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 10px;
+    border-radius: 10px;
     border: 1px solid var(--pa-border-subtle);
-    background: var(--pa-glass-pill);
-    color: var(--pa-text-2);
-    font-size: 11.5px;
+    background: var(--pa-glass-card);
+    color: var(--pa-text-1);
+    text-align: left;
     cursor: pointer;
-    transition: all 0.16s ease;
+    transition: all 0.14s ease;
+
+    &:hover {
+      border-color: var(--pa-pill-sel-border);
+      background: var(--pa-glass-pill);
+    }
 
     &.active {
-      background: var(--pa-pill-sel-bg);
       border-color: var(--pa-pill-sel-border);
+      background: var(--pa-pill-sel-bg);
       color: var(--pa-pill-sel-text);
+      box-shadow: 0 0 0 1px var(--pa-pill-sel-border);
     }
 
-    &.add-pill {
-      border-style: dashed;
-      color: var(--pa-text-muted);
+    .ep-cell-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
     }
 
-    .ep-stat {
+    .ep-cell-stat {
+      margin-left: auto;
       font-family: "JetBrains Mono", monospace;
       font-size: 10.5px;
       opacity: 0.78;
     }
-  }
 
-  .episode-active-controls {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-
-    .ep-title-input {
-      flex: 1;
-      min-width: 140px;
+    .ep-cell-title {
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0.92;
     }
   }
 }
