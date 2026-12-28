@@ -1,0 +1,1265 @@
+<template>
+  <div class="DirectorCanvasBoard">
+    <!-- 顶部画布控制浮栏 -->
+    <div class="cb-toolbar glass-island">
+      <div class="cb-toolbar-left">
+        <span
+          class="cb-conn-pill"
+          :class="bridgeOnline ? 'online' : 'offline'"
+          :title="bridgeStatusDetail"
+          @click="refreshBridgePing"
+        >
+          <span class="cb-dot" />
+          {{ bridgeOnline ? `本机 ComfyUI 已连接` : "离线策划模式（仅预览与导出）" }}
+        </span>
+
+        <label class="cb-root-field">
+          <span class="cb-root-label">HDD 项目目录</span>
+          <input
+            v-model="projectRoot"
+            type="text"
+            class="cb-root-input"
+            placeholder="输入本机 HDD 项目文件夹路径（仅存本机浏览器）"
+            @change="onProjectRootChange"
+          />
+        </label>
+
+        <button
+          type="button"
+          class="cb-btn accent"
+          :disabled="!bridgeOnline || !projectRoot.trim() || scanning"
+          @click="onScanProject"
+        >
+          {{ scanning ? "扫描中..." : "🔄 同步磁盘" }}
+        </button>
+
+        <button
+          type="button"
+          class="cb-btn"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || missingVisualAssets.length === 0"
+          :title="missingVisualAssets.length ? `串行生成 ${missingVisualAssets.length} 个未出图资产（M_A）` : '全部视觉资产均已出图'"
+          @click="onBatchGenerateAssets"
+        >
+          🎨 补全资产 ({{ missingVisualAssets.length }})
+        </button>
+
+        <button
+          type="button"
+          class="cb-btn"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || missingClips.length === 0"
+          :title="missingClips.length ? `串行生成 ${missingClips.length} 个未出片分镜（Ref2VA）` : '全部分镜均已出片'"
+          @click="onBatchGenerateClips"
+        >
+          🎬 补全分镜 ({{ missingClips.length }})
+        </button>
+
+        <button
+          v-if="batchRunning"
+          type="button"
+          class="cb-btn danger"
+          @click="onAbortQueue"
+        >
+          ⏹ 停止队列 ({{ batchProgressText }})
+        </button>
+      </div>
+
+      <div class="cb-toolbar-right">
+        <select v-model="renderStage" class="cb-stage-select" aria-label="视频生成阶段">
+          <option value="previz">预览轨 (03_previz)</option>
+          <option value="final">精修轨 (04_final_shots)</option>
+        </select>
+        <button type="button" class="cb-btn" @click="onAutoArrange">⊞ 一键整理</button>
+        <button type="button" class="cb-btn" @click="onFitView">⊡ 适应画布</button>
+        <div class="cb-zoom-group">
+          <button type="button" class="cb-btn icon" @click="adjustZoom(-0.15)">−</button>
+          <span class="cb-zoom-val">{{ Math.round(layout.viewport.zoom * 100) }}%</span>
+          <button type="button" class="cb-btn icon" @click="adjustZoom(0.15)">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="noticeText" class="cb-notice" :class="noticeKind">
+      <span>{{ noticeText }}</span>
+      <button type="button" class="cb-notice-close" @click="noticeText = ''">✕</button>
+    </div>
+
+    <!-- 无限画布视口 -->
+    <div
+      ref="viewportEl"
+      class="cb-viewport"
+      :class="{ panning: isPanning }"
+      @pointerdown="onViewportPointerDown"
+      @wheel.prevent="onViewportWheel"
+    >
+      <div class="cb-grid-bg" :style="gridStyle" />
+
+      <div class="cb-stage" :style="stageTransformStyle">
+        <!-- SVG 贝塞尔引用曲线层 -->
+        <svg class="cb-wires-svg" width="8000" height="6000" viewBox="0 0 8000 6000">
+          <path
+            v-for="wire in wires"
+            :key="wire.id"
+            :d="wire.path"
+            :class="['cb-wire', wire.kind]"
+          />
+        </svg>
+
+        <!-- 卡片 1：风格设定卡 (Living Spec) -->
+        <section
+          v-if="layout.cards.spec"
+          class="cb-card cb-card-spec glass-card"
+          :style="cardStyle('spec', 290)"
+        >
+          <header class="cb-card-head" @pointerdown.stop="startCardDrag('spec', $event)">
+            <span class="cb-card-badge spec">风格设定</span>
+            <strong class="cb-card-title">{{ state.title || state.project_id }}</strong>
+          </header>
+          <div class="cb-card-body">
+            <div class="cb-meta-chips">
+              <span class="cb-chip">{{ state.genre_preset }}</span>
+              <span class="cb-chip">{{ state.hardware_tier }}</span>
+              <span class="cb-chip">{{ activeUnitId || "全剧" }}</span>
+            </div>
+            <p class="cb-brief-text">
+              {{ state.creative_brief || "尚未填写创意简述，可在「列表工作台」左侧共创台补充。" }}
+            </p>
+          </div>
+        </section>
+
+        <!-- 卡片 2：分镜脚本表卡 -->
+        <section
+          v-if="layout.cards.script"
+          class="cb-card cb-card-script glass-card"
+          :style="cardStyle('script', 380)"
+        >
+          <header class="cb-card-head" @pointerdown.stop="startCardDrag('script', $event)">
+            <span class="cb-card-badge script">分镜脚本</span>
+            <strong class="cb-card-title">场次 {{ activeScenes.length }} · 镜头 {{ activeClips.length }}</strong>
+          </header>
+          <div class="cb-card-body cb-script-list">
+            <div v-if="activeScenes.length === 0" class="cb-empty-hint">
+              当前暂无场次剧本，可切回「列表工作台」生成或新增。
+            </div>
+            <div v-for="sc in activeScenes" :key="sc.scene_id" class="cb-scene-row">
+              <div class="cb-scene-head">
+                <span class="cb-mono">{{ sc.scene_id }}</span>
+                <span class="cb-scene-title">{{ sc.title }}</span>
+                <span v-if="sc.locked" class="cb-lock-tag">🔒</span>
+              </div>
+              <p class="cb-scene-snippet">{{ (sc.script || "").slice(0, 96) }}{{ (sc.script || "").length > 96 ? "…" : "" }}</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 卡片 3：资产墙（图片 / 候选图切换 / 音色播放器） -->
+        <section
+          v-for="asset in activeAssets"
+          :key="`asset:${asset.asset_id}`"
+          class="cb-card cb-card-asset glass-card"
+          :class="{ busy: runningCardId === `asset:${asset.asset_id}` }"
+          :style="cardStyle(`asset:${asset.asset_id}`, 280)"
+        >
+          <header
+            class="cb-card-head"
+            @pointerdown.stop="startCardDrag(`asset:${asset.asset_id}`, $event)"
+          >
+            <span class="cb-card-badge" :class="`type-${asset.type}`">{{ asset.type }}</span>
+            <strong class="cb-card-title" :title="asset.asset_id">{{ asset.name || asset.asset_id }}</strong>
+            <span v-if="assetHasApproved(asset.asset_id)" class="cb-ok-dot" title="磁盘已定版">✓</span>
+          </header>
+
+          <div class="cb-card-body">
+            <!-- 音色资产 -->
+            <div v-if="asset.type === 'voice'" class="cb-media-box voice">
+              <audio
+                v-if="assetPreviewUrl(asset.asset_id)"
+                :src="assetPreviewUrl(asset.asset_id)"
+                controls
+                class="cb-audio"
+              />
+              <div v-else class="cb-placeholder">
+                🎙 尚未放入音频文件<br />
+                <code>{{ asset.output_rel_path }}</code>
+              </div>
+            </div>
+
+            <!-- 视觉资产 -->
+            <div v-else class="cb-media-box">
+              <img
+                v-if="assetPreviewUrl(asset.asset_id)"
+                :src="assetPreviewUrl(asset.asset_id)"
+                :alt="asset.name || asset.asset_id"
+                class="cb-thumb"
+                draggable="false"
+              />
+              <div v-else class="cb-placeholder">
+                <span>尚未出图</span>
+                <code>{{ asset.output_rel_path }}</code>
+              </div>
+
+              <div v-if="assetCandidates(asset.asset_id).length > 1" class="cb-cand-bar">
+                <button
+                  type="button"
+                  class="cb-mini-btn"
+                  @click="cycleCandidate(asset.asset_id, -1)"
+                >
+                  ◀
+                </button>
+                <span class="cb-cand-label">
+                  候选 {{ (selectedCandidateIdx[asset.asset_id] || 0) + 1 }}/{{ assetCandidates(asset.asset_id).length }}
+                </span>
+                <button
+                  type="button"
+                  class="cb-mini-btn"
+                  @click="cycleCandidate(asset.asset_id, 1)"
+                >
+                  ▶
+                </button>
+              </div>
+            </div>
+
+            <p class="cb-prompt-preview" :title="asset.prompt_zh || asset.prompt">
+              {{ (asset.prompt_zh || asset.prompt || "").slice(0, 72) }}
+            </p>
+
+            <div class="cb-card-actions">
+              <button
+                v-if="asset.type !== 'voice'"
+                type="button"
+                class="cb-mini-btn primary"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                @click="onGenerateSingleAsset(asset)"
+              >
+                {{ runningCardId === `asset:${asset.asset_id}` ? "生成中..." : "✨ 生成/重抽" }}
+              </button>
+              <button
+                v-if="asset.type !== 'voice' && activeCandidateRelPath(asset.asset_id)"
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                @click="onApproveAsset(asset.asset_id)"
+              >
+                ✓ 设为定版
+              </button>
+              <button
+                type="button"
+                class="cb-mini-btn"
+                @click="$emit('edit-asset-prompt', asset.asset_id)"
+              >
+                编辑词
+              </button>
+            </div>
+          </div>
+          <span class="cb-port cb-port-out" />
+        </section>
+
+        <!-- 卡片 4：分镜视频墙 -->
+        <section
+          v-for="clip in activeClips"
+          :key="`clip:${clip.clip_id}`"
+          class="cb-card cb-card-clip glass-card"
+          :class="{ busy: runningCardId === `clip:${clip.clip_id}` }"
+          :style="cardStyle(`clip:${clip.clip_id}`, 320)"
+        >
+          <span class="cb-port cb-port-in" />
+          <header
+            class="cb-card-head"
+            @pointerdown.stop="startCardDrag(`clip:${clip.clip_id}`, $event)"
+          >
+            <span class="cb-card-badge clip">{{ clip.track }}</span>
+            <strong class="cb-card-title">{{ clip.clip_id }}</strong>
+            <span class="cb-spec-tag">{{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f</span>
+          </header>
+
+          <div class="cb-card-body">
+            <div class="cb-media-box video">
+              <video
+                v-if="clipVideoUrl(clip.clip_id)"
+                :src="clipVideoUrl(clip.clip_id)"
+                controls
+                preload="metadata"
+                class="cb-video"
+              />
+              <div v-else class="cb-placeholder">
+                <span>尚未生成视频 ({{ renderStage }})</span>
+                <span v-if="missingRefIdsForClip(clip).length > 0" class="cb-warn-text">
+                  缺定版参考图：{{ missingRefIdsForClip(clip).join(", ") }}
+                </span>
+              </div>
+            </div>
+
+            <p class="cb-prompt-preview" :title="clip.prompt_zh || clip.prompt">
+              {{ (clip.prompt_zh || clip.prompt || "").slice(0, 78) }}
+            </p>
+
+            <div class="cb-card-actions">
+              <button
+                type="button"
+                class="cb-mini-btn primary"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                @click="onGenerateSingleClip(clip)"
+              >
+                {{ runningCardId === `clip:${clip.clip_id}` ? "渲染中..." : "▶ 生成视频" }}
+              </button>
+              <button
+                type="button"
+                class="cb-mini-btn"
+                @click="$emit('edit-clip-prompt', clip.clip_id)"
+              >
+                编辑词
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import Vue, { type PropType } from "vue";
+
+import {
+  buildAutoCanvasLayout,
+  clampZoom,
+  computeFitViewport,
+  computeReferenceWires,
+  mergeCanvasLayout,
+  type CanvasLayoutState,
+  type CanvasWire,
+} from "./canvasLayout";
+import {
+  DEFAULT_COMFY_BRIDGE_URL,
+  buildMediaUrl,
+  loadSavedProjectRoot,
+  pingBridge,
+  pollJobUntilDone,
+  requestApproveAsset,
+  requestGenerateAsset,
+  requestGenerateClip,
+  runSerialQueue,
+  saveProjectRoot,
+  scanProjectMedia,
+  type ProjectMediaScan,
+} from "./comfyBridge";
+import type { ManifestAsset } from "./schema";
+import type { DirectorClip, DirectorScene, DirectorWorkspaceState } from "./state";
+
+export default Vue.extend({
+  name: "DirectorCanvasBoard",
+  props: {
+    state: {
+      type: Object as PropType<DirectorWorkspaceState>,
+      required: true,
+    },
+    activeUnitId: {
+      type: String as PropType<string | null>,
+      default: null,
+    },
+    activeAssets: {
+      type: Array as PropType<ManifestAsset[]>,
+      required: true,
+    },
+    activeClips: {
+      type: Array as PropType<DirectorClip[]>,
+      required: true,
+    },
+    activeScenes: {
+      type: Array as PropType<DirectorScene[]>,
+      required: true,
+    },
+  },
+  data() {
+    return {
+      layout: mergeCanvasLayout(
+        this.state.canvas_layout,
+        this.activeAssets,
+        this.activeClips,
+      ) as CanvasLayoutState,
+      bridgeUrl: DEFAULT_COMFY_BRIDGE_URL,
+      bridgeOnline: false as boolean,
+      bridgeStatusDetail: "点击重新检测本机 ComfyUI (127.0.0.1:8188)" as string,
+      projectRoot: loadSavedProjectRoot(this.state.project_id) as string,
+      mediaScan: { project_root: "", assets: {}, clips: {} } as ProjectMediaScan,
+      mediaCacheBust: Date.now() as number,
+      selectedCandidateIdx: {} as Record<string, number>,
+      renderStage: "previz" as "previz" | "final",
+      scanning: false as boolean,
+      runningCardId: "" as string,
+      batchRunning: false as boolean,
+      batchAbortRequested: false as boolean,
+      batchProgressText: "" as string,
+      noticeText: "" as string,
+      noticeKind: "info" as "info" | "ok" | "warn" | "danger",
+      isPanning: false as boolean,
+      panOrigin: { x: 0, y: 0, vpX: 0, vpY: 0 },
+      draggingCardId: "" as string,
+      dragOrigin: { x: 0, y: 0, cardX: 0, cardY: 0 },
+    };
+  },
+  computed: {
+    wires(): CanvasWire[] {
+      return computeReferenceWires(this.layout.cards, this.activeAssets, this.activeClips);
+    },
+    stageTransformStyle(): Record<string, string> {
+      const { x, y, zoom } = this.layout.viewport;
+      return {
+        transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) scale(${zoom})`,
+      };
+    },
+    gridStyle(): Record<string, string> {
+      const { x, y, zoom } = this.layout.viewport;
+      const step = Math.max(12, Math.round(28 * zoom));
+      return {
+        backgroundSize: `${step}px ${step}px`,
+        backgroundPosition: `${Math.round(x)}px ${Math.round(y)}px`,
+      };
+    },
+    missingVisualAssets(): ManifestAsset[] {
+      return this.activeAssets.filter(
+        (a) => a.type !== "voice" && !this.assetHasApproved(a.asset_id),
+      );
+    },
+    missingClips(): DirectorClip[] {
+      return this.activeClips.filter((c) => !this.clipVideoRelPath(c.clip_id));
+    },
+  },
+  watch: {
+    "state.project_id"(newId: string) {
+      this.projectRoot = loadSavedProjectRoot(newId);
+      this.mediaScan = { project_root: "", assets: {}, clips: {} };
+      this.syncLayoutFromProps();
+      if (this.bridgeOnline && this.projectRoot.trim()) {
+        this.onScanProject();
+      }
+    },
+    activeAssets() {
+      this.syncLayoutFromProps();
+    },
+    activeClips() {
+      this.syncLayoutFromProps();
+    },
+  },
+  mounted(): void {
+    window.addEventListener("pointermove", this.onGlobalPointerMove);
+    window.addEventListener("pointerup", this.onGlobalPointerUp);
+    this.refreshBridgePing();
+  },
+  beforeDestroy(): void {
+    window.removeEventListener("pointermove", this.onGlobalPointerMove);
+    window.removeEventListener("pointerup", this.onGlobalPointerUp);
+  },
+  methods: {
+    setNotice(text: string, kind: "info" | "ok" | "warn" | "danger" = "info"): void {
+      this.noticeText = text;
+      this.noticeKind = kind;
+    },
+    syncLayoutFromProps(): void {
+      this.layout = mergeCanvasLayout(
+        this.state.canvas_layout || this.layout,
+        this.activeAssets,
+        this.activeClips,
+      );
+    },
+    emitLayout(): void {
+      this.$emit("update-layout", JSON.parse(JSON.stringify(this.layout)) as CanvasLayoutState);
+    },
+    cardStyle(cardId: string, width: number): Record<string, string> {
+      const pos = this.layout.cards[cardId] || { x: 40, y: 60 };
+      return {
+        transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`,
+        width: `${width}px`,
+      };
+    },
+    onViewportPointerDown(event: PointerEvent): void {
+      if (event.button !== 0 && event.button !== 1) return;
+      this.isPanning = true;
+      this.panOrigin = {
+        x: event.clientX,
+        y: event.clientY,
+        vpX: this.layout.viewport.x,
+        vpY: this.layout.viewport.y,
+      };
+    },
+    startCardDrag(cardId: string, event: PointerEvent): void {
+      if (event.button !== 0) return;
+      const pos = this.layout.cards[cardId] || { x: 0, y: 0 };
+      this.draggingCardId = cardId;
+      this.dragOrigin = {
+        x: event.clientX,
+        y: event.clientY,
+        cardX: pos.x,
+        cardY: pos.y,
+      };
+    },
+    onGlobalPointerMove(event: PointerEvent): void {
+      if (this.draggingCardId) {
+        const dx = (event.clientX - this.dragOrigin.x) / this.layout.viewport.zoom;
+        const dy = (event.clientY - this.dragOrigin.y) / this.layout.viewport.zoom;
+        this.$set(this.layout.cards, this.draggingCardId, {
+          x: Math.round(this.dragOrigin.cardX + dx),
+          y: Math.round(this.dragOrigin.cardY + dy),
+        });
+        return;
+      }
+      if (this.isPanning) {
+        this.layout.viewport.x = Math.round(this.panOrigin.vpX + (event.clientX - this.panOrigin.x));
+        this.layout.viewport.y = Math.round(this.panOrigin.vpY + (event.clientY - this.panOrigin.y));
+      }
+    },
+    onGlobalPointerUp(): void {
+      if (this.draggingCardId || this.isPanning) {
+        this.draggingCardId = "";
+        this.isPanning = false;
+        this.emitLayout();
+      }
+    },
+    onViewportWheel(event: WheelEvent): void {
+      const el = this.$refs.viewportEl as HTMLElement | undefined;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cursorX = event.clientX - rect.left;
+      const cursorY = event.clientY - rect.top;
+      const oldZoom = this.layout.viewport.zoom;
+      const factor = event.deltaY < 0 ? 1.1 : 0.9;
+      const newZoom = clampZoom(oldZoom * factor);
+      if (newZoom === oldZoom) return;
+
+      const stageX = (cursorX - this.layout.viewport.x) / oldZoom;
+      const stageY = (cursorY - this.layout.viewport.y) / oldZoom;
+      this.layout.viewport = {
+        zoom: newZoom,
+        x: Math.round(cursorX - stageX * newZoom),
+        y: Math.round(cursorY - stageY * newZoom),
+      };
+      this.emitLayout();
+    },
+    adjustZoom(delta: number): void {
+      this.layout.viewport.zoom = clampZoom(this.layout.viewport.zoom + delta);
+      this.emitLayout();
+    },
+    onAutoArrange(): void {
+      this.layout.cards = buildAutoCanvasLayout(this.activeAssets, this.activeClips);
+      this.onFitView();
+    },
+    onFitView(): void {
+      const el = this.$refs.viewportEl as HTMLElement | undefined;
+      const width = el?.clientWidth || 1280;
+      const height = el?.clientHeight || 720;
+      this.layout.viewport = computeFitViewport(this.layout.cards, width, height);
+      this.emitLayout();
+    },
+    onProjectRootChange(): void {
+      saveProjectRoot(this.state.project_id, this.projectRoot);
+      if (this.bridgeOnline && this.projectRoot.trim()) {
+        this.onScanProject();
+      }
+    },
+    async refreshBridgePing(): Promise<void> {
+      const res = await pingBridge(this.bridgeUrl);
+      this.bridgeOnline = res.online;
+      if (res.online) {
+        this.bridgeStatusDetail = `Bridge v${res.version || "1.0"} · 引擎: ${(res.engines || []).join(", ")} · 运行中 ${res.queueRunning || 0} / 排队 ${res.queuePending || 0}`;
+        if (this.projectRoot.trim()) {
+          await this.onScanProject();
+        }
+      } else {
+        this.bridgeStatusDetail = `未检测到本机 ComfyUI (${res.error || "离线"})，请启动 ComfyUI 并确认已挂载 director_json_parser`;
+      }
+    },
+    async onScanProject(): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.scanning = true;
+      try {
+        this.mediaScan = await scanProjectMedia(this.projectRoot.trim(), this.bridgeUrl);
+        this.mediaCacheBust = Date.now();
+        this.setNotice(
+          `已同步磁盘：${Object.keys(this.mediaScan.assets).length} 个资产，${Object.keys(this.mediaScan.clips).length} 个视频`,
+          "ok",
+        );
+      } catch (err) {
+        this.setNotice(`扫描项目目录失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.scanning = false;
+      }
+    },
+    assetHasApproved(assetId: string): boolean {
+      return Boolean(this.mediaScan.assets?.[assetId]?.approved);
+    },
+    assetCandidates(assetId: string): string[] {
+      return this.mediaScan.assets?.[assetId]?.candidates || [];
+    },
+    activeCandidateRelPath(assetId: string): string | null {
+      const list = this.assetCandidates(assetId);
+      if (list.length === 0) return null;
+      const idx = Math.max(0, Math.min(list.length - 1, this.selectedCandidateIdx[assetId] || 0));
+      return list[idx] || null;
+    },
+    cycleCandidate(assetId: string, delta: number): void {
+      const list = this.assetCandidates(assetId);
+      if (list.length === 0) return;
+      const curr = this.selectedCandidateIdx[assetId] || 0;
+      const next = (curr + delta + list.length) % list.length;
+      this.$set(this.selectedCandidateIdx, assetId, next);
+    },
+    assetPreviewUrl(assetId: string): string {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return "";
+      const entry = this.mediaScan.assets?.[assetId];
+      if (!entry) return "";
+      const chosen =
+        this.selectedCandidateIdx[assetId] !== undefined
+          ? this.activeCandidateRelPath(assetId)
+          : entry.approved || this.activeCandidateRelPath(assetId);
+      if (!chosen) return "";
+      return buildMediaUrl(this.projectRoot.trim(), chosen, this.bridgeUrl, this.mediaCacheBust);
+    },
+    clipVideoRelPath(clipId: string): string | null {
+      const entry = this.mediaScan.clips?.[clipId];
+      if (!entry) return null;
+      return this.renderStage === "final" ? entry.final || entry.previz : entry.previz || entry.final;
+    },
+    clipVideoUrl(clipId: string): string {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return "";
+      const rel = this.clipVideoRelPath(clipId);
+      if (!rel) return "";
+      return buildMediaUrl(this.projectRoot.trim(), rel, this.bridgeUrl, this.mediaCacheBust);
+    },
+    missingRefIdsForClip(clip: DirectorClip): string[] {
+      return (clip.ref_asset_ids || []).filter((id) => !this.assetHasApproved(id));
+    },
+    async onGenerateSingleAsset(asset: ManifestAsset): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `asset:${asset.asset_id}`;
+      try {
+        const promptText = (asset.prompt || asset.prompt_zh || "").trim();
+        if (!promptText) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
+        const submitted = await requestGenerateAsset(
+          {
+            project_root: this.projectRoot.trim(),
+            asset_id: asset.asset_id,
+            prompt: promptText,
+            width: 1280,
+            height: 720,
+            auto_approve: !this.assetHasApproved(asset.asset_id),
+          },
+          this.bridgeUrl,
+        );
+        this.setNotice(`已提交资产 ${asset.asset_id}（M_A），等待本机 3090 Ti 完成...`, "info");
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: this.bridgeUrl,
+          shouldAbort: () => this.batchAbortRequested,
+        });
+        if (job.status === "error") {
+          throw new Error(job.error || "ComfyUI 生成失败");
+        }
+        await this.onScanProject();
+        const cands = this.assetCandidates(asset.asset_id);
+        if (cands.length > 0) {
+          this.$set(this.selectedCandidateIdx, asset.asset_id, cands.length - 1);
+        }
+        this.setNotice(`资产 ${asset.asset_id} 已完成并同步画布`, "ok");
+      } catch (err) {
+        this.setNotice(`资产生成失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+        throw err;
+      } finally {
+        this.runningCardId = "";
+      }
+    },
+    async onApproveAsset(assetId: string): Promise<void> {
+      const candidate = this.activeCandidateRelPath(assetId);
+      if (!candidate || !this.projectRoot.trim()) return;
+      try {
+        await requestApproveAsset(
+          {
+            project_root: this.projectRoot.trim(),
+            asset_id: assetId,
+            candidate_rel_path: candidate,
+          },
+          this.bridgeUrl,
+        );
+        await this.onScanProject();
+        this.setNotice(`已将 ${assetId} 设为定版资产`, "ok");
+      } catch (err) {
+        this.setNotice(`定版失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      }
+    },
+    async onGenerateSingleClip(clip: DirectorClip): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `clip:${clip.clip_id}`;
+      try {
+        const promptText = (clip.prompt || clip.prompt_zh || "").trim();
+        if (!promptText) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
+        const refRelPaths = (clip.ref_asset_ids || [])
+          .map((id) => this.mediaScan.assets?.[id]?.approved)
+          .filter((p): p is string => Boolean(p));
+        if (refRelPaths.length === 0) {
+          throw new Error(`分镜 ${clip.clip_id} 缺少已定版的视觉参考图，请先生成并定版关联资产`);
+        }
+        const voiceRel = clip.voice_ref_asset_id
+          ? this.mediaScan.assets?.[clip.voice_ref_asset_id]?.approved || null
+          : null;
+        const submitted = await requestGenerateClip(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_id: clip.clip_id,
+            prompt: promptText,
+            width: clip.width,
+            height: clip.height,
+            frames: clip.frames,
+            ref_rel_paths: refRelPaths,
+            voice_rel_path: voiceRel,
+            render_stage: this.renderStage,
+          },
+          this.bridgeUrl,
+        );
+        this.setNotice(`已提交分镜 ${clip.clip_id}（Ref2VA PDD 8步），渲染中...`, "info");
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: this.bridgeUrl,
+          shouldAbort: () => this.batchAbortRequested,
+        });
+        if (job.status === "error") {
+          throw new Error(job.error || "ComfyUI 视频渲染失败");
+        }
+        await this.onScanProject();
+        this.setNotice(`分镜 ${clip.clip_id} 渲染完成`, "ok");
+      } catch (err) {
+        this.setNotice(`分镜渲染失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+        throw err;
+      } finally {
+        this.runningCardId = "";
+      }
+    },
+    async onBatchGenerateAssets(): Promise<void> {
+      const targets = [...this.missingVisualAssets];
+      if (targets.length === 0) return;
+      this.batchRunning = true;
+      this.batchAbortRequested = false;
+      const res = await runSerialQueue(
+        targets,
+        async (asset) => {
+          await this.onGenerateSingleAsset(asset);
+        },
+        {
+          shouldAbort: () => this.batchAbortRequested,
+          onProgress: ({ current, total }) => {
+            this.batchProgressText = `${current}/${total}`;
+          },
+        },
+      );
+      this.batchRunning = false;
+      this.batchProgressText = "";
+      if (res.aborted) {
+        this.setNotice(`已停止资产批跑，已完成 ${res.completed} 项`, "warn");
+      } else if (res.failedIndex !== null) {
+        this.setNotice(`资产批跑在第 ${res.failedIndex + 1} 项中止：${res.error}`, "danger");
+      } else {
+        this.setNotice(`全部 ${res.completed} 项缺失资产已生成并定版`, "ok");
+      }
+    },
+    async onBatchGenerateClips(): Promise<void> {
+      const targets = [...this.missingClips];
+      if (targets.length === 0) return;
+      this.batchRunning = true;
+      this.batchAbortRequested = false;
+      const res = await runSerialQueue(
+        targets,
+        async (clip) => {
+          await this.onGenerateSingleClip(clip);
+        },
+        {
+          shouldAbort: () => this.batchAbortRequested,
+          onProgress: ({ current, total }) => {
+            this.batchProgressText = `${current}/${total}`;
+          },
+        },
+      );
+      this.batchRunning = false;
+      this.batchProgressText = "";
+      if (res.aborted) {
+        this.setNotice(`已停止分镜批跑，已完成 ${res.completed} 镜`, "warn");
+      } else if (res.failedIndex !== null) {
+        this.setNotice(`分镜批跑在第 ${res.failedIndex + 1} 镜中止：${res.error}`, "danger");
+      } else {
+        this.setNotice(`全部 ${res.completed} 镜已渲染完成`, "ok");
+      }
+    },
+    onAbortQueue(): void {
+      this.batchAbortRequested = true;
+      this.setNotice("正在停止队列，当前步骤结束后将不再提交后续任务...", "warn");
+    },
+  },
+});
+</script>
+
+<style scoped>
+.DirectorCanvasBoard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+
+.cb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  z-index: 5;
+}
+
+.cb-toolbar-left,
+.cb-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cb-conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.cb-conn-pill.online {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.cb-conn-pill.offline {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-muted, #94a3b8);
+}
+.cb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.cb-root-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.cb-root-label {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.cb-root-input {
+  width: 240px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.28);
+  color: inherit;
+  font-size: 12px;
+}
+
+.cb-stage-select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.35);
+  color: inherit;
+  font-size: 12px;
+}
+
+.cb-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cb-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.cb-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.cb-btn.accent {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+}
+.cb-btn.danger {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+.cb-btn.icon {
+  padding: 3px 8px;
+  font-weight: 700;
+}
+
+.cb-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cb-zoom-val {
+  min-width: 40px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.cb-notice.info {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.cb-notice.ok {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.cb-notice.warn {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.cb-notice.danger {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.cb-notice-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cb-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 520px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(10, 14, 24, 0.42);
+  cursor: grab;
+  user-select: none;
+}
+.cb-viewport.panning {
+  cursor: grabbing;
+}
+
+.cb-grid-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+}
+
+.cb-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.cb-wires-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.cb-wire {
+  fill: none;
+  stroke-width: 2;
+  opacity: 0.72;
+}
+.cb-wire.visual {
+  stroke: #38bdf8;
+}
+.cb-wire.voice {
+  stroke: #fbbf24;
+  stroke-dasharray: 6 4;
+}
+
+.cb-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.76);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+.cb-card.busy {
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.cb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  cursor: move;
+}
+
+.cb-card-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  background: rgba(148, 163, 184, 0.22);
+}
+.cb-card-badge.spec {
+  background: rgba(139, 92, 246, 0.26);
+  color: #c4b5fd;
+}
+.cb-card-badge.script {
+  background: rgba(59, 130, 246, 0.26);
+  color: #93c5fd;
+}
+.cb-card-badge.type-character {
+  background: rgba(236, 72, 153, 0.24);
+  color: #f9a8d4;
+}
+.cb-card-badge.type-scene {
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+}
+.cb-card-badge.type-prop {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fcd34d;
+}
+.cb-card-badge.type-voice {
+  background: rgba(251, 191, 36, 0.24);
+  color: #fde68a;
+}
+.cb-card-badge.clip {
+  background: rgba(14, 165, 233, 0.26);
+  color: #7dd3fc;
+}
+
+.cb-card-title {
+  font-size: 12px;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cb-spec-tag {
+  font-size: 10px;
+  opacity: 0.72;
+  font-family: monospace;
+}
+.cb-ok-dot {
+  color: #34d399;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.cb-card-body {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cb-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cb-chip {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cb-brief-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.88;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.cb-script-list {
+  max-height: 270px;
+  overflow-y: auto;
+}
+.cb-scene-row {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.cb-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cb-mono {
+  font-family: monospace;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.cb-scene-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cb-scene-snippet {
+  margin: 4px 0 0;
+  font-size: 11px;
+  opacity: 0.76;
+  line-height: 1.4;
+}
+
+.cb-media-box {
+  position: relative;
+  width: 100%;
+  height: 152px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cb-media-box.voice {
+  height: 84px;
+  padding: 8px;
+}
+.cb-thumb,
+.cb-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cb-audio {
+  width: 100%;
+}
+.cb-placeholder {
+  text-align: center;
+  font-size: 11px;
+  opacity: 0.7;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cb-placeholder code {
+  font-size: 10px;
+  opacity: 0.85;
+  word-break: break-all;
+}
+.cb-warn-text {
+  color: #fbbf24;
+}
+
+.cb-cand-bar {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  font-size: 11px;
+}
+
+.cb-prompt-preview {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.82;
+  min-height: 30px;
+}
+
+.cb-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cb-mini-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.cb-mini-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.cb-mini-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.cb-mini-btn.primary {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+.cb-mini-btn.accent {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.48);
+}
+
+.cb-port {
+  position: absolute;
+  top: 42%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #0f172a;
+}
+.cb-port-out {
+  right: -5px;
+}
+.cb-port-in {
+  left: -5px;
+}
+
+.cb-empty-hint {
+  font-size: 12px;
+  opacity: 0.68;
+  padding: 12px 4px;
+}
+</style>

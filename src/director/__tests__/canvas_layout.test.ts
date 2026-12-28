@@ -93,7 +93,7 @@ describe("canvasLayout", () => {
     const cards = buildAutoCanvasLayout(demo.assets, demo.clips);
 
     const clipsWithDangling = demo.clips.map((c, idx) =>
-      idx === 1 ? { ...c, ref_asset_ids: [...c.ref_asset_ids, "non_existent_asset"] } : c,
+      idx === 1 ? { ...c, ref_asset_ids: [...(c.ref_asset_ids || []), "non_existent_asset"] } : c,
     );
 
     const wires = computeReferenceWires(cards, demo.assets, clipsWithDangling);

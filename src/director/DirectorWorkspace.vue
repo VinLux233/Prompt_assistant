@@ -4,6 +4,24 @@
     <header class="dw-topbar glass-island">
       <div class="topbar-left">
         <span class="dw-badge">🎬 v1.1</span>
+        <div class="dw-view-switch" role="tablist" aria-label="视图模式">
+          <button
+            type="button"
+            class="dw-view-btn"
+            :class="{ active: viewMode === 'list' }"
+            @click="viewMode = 'list'"
+          >
+            列表工作台
+          </button>
+          <button
+            type="button"
+            class="dw-view-btn"
+            :class="{ active: viewMode === 'canvas' }"
+            @click="viewMode = 'canvas'"
+          >
+            无限画板
+          </button>
+        </div>
         <select
           class="draft-select"
           :value="state.project_id"
@@ -171,8 +189,19 @@
       <pre v-if="showRawOutput && state.lastAgentError.rawText" class="raw-output-box">{{ state.lastAgentError.rawText }}</pre>
     </div>
 
-    <!-- 主工作区：一屏三栏 IDE Grid -->
-    <div class="dw-ide-grid">
+    <!-- 主工作区：一屏三栏 IDE Grid / 无限视觉画板 -->
+    <DirectorCanvasBoard
+      v-if="viewMode === 'canvas'"
+      :state="state"
+      :active-unit-id="state.active_unit_id"
+      :active-assets="state.assets"
+      :active-clips="visibleClips"
+      :active-scenes="visibleScenes"
+      @update-layout="onCanvasLayoutUpdate"
+      @edit-asset-prompt="onCanvasEditAsset"
+      @edit-clip-prompt="onCanvasEditClip"
+    />
+    <div v-else class="dw-ide-grid">
       <!-- 【左栏】① 创意共创与 Living Spec -->
       <aside class="ide-col ide-left glass-island">
         <!-- 顶部可折叠 Living Spec 设定卡 -->
@@ -1536,6 +1565,8 @@ import {
   loadAIConfig,
   saveAIConfig,
 } from "../services/nlEngineService";
+import DirectorCanvasBoard from "./DirectorCanvasBoard.vue";
+import type { CanvasLayoutState } from "./canvasLayout";
 import {
   filterEpisodeUnits,
   getAdjacentUnitId,
@@ -1657,12 +1688,16 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
 
 export default Vue.extend({
   name: "DirectorWorkspace",
+  components: {
+    DirectorCanvasBoard,
+  },
   data() {
     const initial = loadInitialWorkspaceState();
     const aiConfig = loadAIConfig() as DirectorAIConfig;
     return {
       state: initial as DirectorWorkspaceState,
       projects: listProjects() as ProjectSummary[],
+      viewMode: "list" as "list" | "canvas",
       activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
@@ -1851,6 +1886,17 @@ export default Vue.extend({
     },
   },
   methods: {
+    onCanvasLayoutUpdate(layout: CanvasLayoutState): void {
+      this.$set(this.state, "canvas_layout", layout);
+    },
+    onCanvasEditAsset(_assetId: string): void {
+      this.viewMode = "list";
+      this.activeCenterTab = "assets";
+    },
+    onCanvasEditClip(_clipId: string): void {
+      this.viewMode = "list";
+      this.activeCenterTab = "clips";
+    },
     formatSavedTime(iso: string): string {
       if (!iso) return "";
       const d = new Date(iso);
@@ -3967,5 +4013,33 @@ export default Vue.extend({
   .right-scroll {
     overflow: visible;
   }
+}
+
+.dw-view-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.28);
+  gap: 2px;
+}
+
+.dw-view-btn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.dw-view-btn.active {
+  background: rgba(56, 189, 248, 0.24);
+  color: #7dd3fc;
+  opacity: 1;
 }
 </style>
