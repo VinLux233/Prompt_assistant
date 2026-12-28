@@ -11,6 +11,7 @@ import {
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
+import type { CanvasLayoutState } from "./canvasLayout";
 import type { LivingSpecContext } from "./skills";
 import { lintManifest } from "./linter";
 import {
@@ -129,6 +130,7 @@ export interface DirectorWorkspaceState {
   clips: DirectorClip[];
   agent_logs: DirectorAgentLog[];
   coCreationMessages: CoCreationMessage[];
+  canvas_layout?: CanvasLayoutState;
   lastAgentUndo: SceneUndoSnapshot | null;
   lastAgentError: DirectorAgentError | null;
 }
