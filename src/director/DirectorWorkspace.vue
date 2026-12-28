@@ -1162,6 +1162,32 @@
               <span>FL2VA 镜头：<strong>{{ preflightStats.fl2vaCount }}</strong></span>
               <span>音频引用：<strong>{{ preflightStats.voiceRefCount }}</strong></span>
             </div>
+            <div class="export-scope-row">
+              <span class="scope-label">提示词包：</span>
+              <div class="scope-switch">
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportMode === 'bilingual' }"
+                  title="同时导出 prompt_zh 与英文（资产自然段 / 镜头 H3 三段式 IR）"
+                  @click="exportMode = 'bilingual'"
+                >
+                  双语标准包
+                </button>
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportMode === 'zh_only' }"
+                  title="仅导出中文 prompt_zh，推荐本机 Qwen3 直通或节点 translate_via_llm"
+                  @click="exportMode = 'zh_only'"
+                >
+                  纯中文敏捷包
+                </button>
+              </div>
+            </div>
+            <div v-if="exportMode === 'zh_only'" class="ok-hint">
+              纯中文敏捷包：导出 <code>prompt_zh</code>，推荐 ComfyUI 本机 Qwen3 直通（<code>off</code>）或开启节点 <code>translate_via_llm</code>。
+            </div>
             <div class="vertical-btns">
               <button
                 type="button"
@@ -1213,6 +1239,32 @@
                   全剧工程
                 </button>
               </div>
+            </div>
+            <div class="export-scope-row">
+              <span class="scope-label">提示词包：</span>
+              <div class="scope-switch">
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportMode === 'bilingual' }"
+                  title="同时导出 prompt_zh 与英文（资产自然段 / 镜头 H3 三段式 IR）"
+                  @click="exportMode = 'bilingual'"
+                >
+                  双语标准包
+                </button>
+                <button
+                  type="button"
+                  class="scope-btn"
+                  :class="{ active: exportMode === 'zh_only' }"
+                  title="仅导出中文 prompt_zh，推荐本机 Qwen3 直通或节点 translate_via_llm"
+                  @click="exportMode = 'zh_only'"
+                >
+                  纯中文敏捷包
+                </button>
+              </div>
+            </div>
+            <div v-if="exportMode === 'zh_only'" class="ok-hint">
+              纯中文敏捷包：导出 <code>prompt_zh</code>，推荐 ComfyUI 本机 Qwen3 直通（<code>off</code>）或开启节点 <code>translate_via_llm</code>。
             </div>
             <div class="vertical-btns">
               <button
@@ -1538,6 +1590,7 @@ import {
   type HardwareTier,
   type LintResult,
   type ManifestAsset,
+  type ManifestExportMode,
 } from "./schema";
 import {
   BUILTIN_SKILL_ATTRIBUTIONS,
@@ -1617,6 +1670,7 @@ export default Vue.extend({
       episodeSearchQuery: "" as string,
       editingActiveUnit: false as boolean,
       exportScope: (initial.episode_units && initial.episode_units.length > 0 ? "active_unit" : "all") as ExportScope,
+      exportMode: "bilingual" as ManifestExportMode,
       quickPolishPills: ["丰富动作细节", "加强冲突反转", "台词更口语", "补情绪留白"] as string[],
       focusModal: null as {
         kind: "scene" | "asset" | "clip";
@@ -1763,7 +1817,7 @@ export default Vue.extend({
     compiledManifest() {
       const scope: ExportScope =
         this.state.episode_units.length > 0 ? this.exportScope : "all";
-      return buildScopedManifest(this.state, scope);
+      return buildScopedManifest(this.state, scope, this.exportMode);
     },
     lintResult(): LintResult {
       return lintManifest(this.compiledManifest);

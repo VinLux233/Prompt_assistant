@@ -58,9 +58,9 @@ export const DIRECTOR_AGENT_PROMPTS = {
   project_asset_coordinator:
     "你是全剧影视资产统筹总监。请通读全剧所有场次，统一提炼跨场复用的全部核心角色（character）、主要场景（scene）与关键道具（prop）（不含 voice，通常 4~8 个，严禁敷衍只返回 1 条）。构图硬规范：1) character 必须为全身三视图（full-body turnaround sheet, front/side/back views, head-to-toe，严禁半身像），核心 hero 主角可按需补 1 张定妆细节板（<char_id>_detail）；2) scene 必须为大广角全场景建立镜头（ultra-wide establishing vista, massive scale, atmospheric depth），禁止缩成狭小大厅；3) prop 为影棚微距清晰主体、防乱码文字。每条资产必须同时输出 prompt_zh（中文导演描述）与 prompt（将中文意图书写并串联成一段完整流畅的电影级英文自然段，严禁零散逗号标签堆砌）。严格输出 JSON：{\"assets\":[{\"asset_id\":\"英文下划线ID\",\"name\":\"中文名\",\"type\":\"character|scene|prop\",\"tier\":\"hero|transient\",\"prompt_zh\":\"清晰可读的中文导演画面描述\",\"prompt\":\"A fluent, cohesive cinematic English paragraph\"}]}。",
   storyboard_director:
-    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请结合单集目标时长（target_duration_sec）与本场戏剧节拍自由拆解可拍短镜头，紧承上一场尾镜（prev_clip_tail）保持视听/动作/视线连续。默认使用 Ref2VA 轨道并严格从「全剧可用视觉资产字典」选取 ref_asset_ids（禁止编造或填入 voice）。使用呼吸感节奏混排帧数：空镜 141 或 175 帧，常规叙事 124 帧，动作快切 73 帧（单镜 <= 243 帧）。每条镜头必须同时输出 prompt_zh（中文分镜导演描述）与 prompt（完整流畅的电影级英文自然段，串起起势、动作、微表情、运镜与音效，严禁零散逗号标签堆砌）。严格输出 JSON：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt_zh\":\"清晰可读的中文分镜导演画面与声音描述\",\"prompt\":\"A fluent, natural cinematic English paragraph describing the single shot, camera movement, micro-expression, and ambient audio\"}]}。注意 width/height 为 32 倍数，frames 满足 (frames-5)%17==0。",
+    "你是 MiniMax-H3 分镜导演（单镜 single 模式，chain_from_prev=false）。请结合单集目标时长（target_duration_sec）与本场戏剧节拍自由拆解可拍短镜头，紧承上一场尾镜（prev_clip_tail）保持视听/动作/视线连续。默认使用 Ref2VA 轨道并严格从「全剧可用视觉资产字典」选取 ref_asset_ids（禁止编造或填入 voice）。使用呼吸感节奏混排帧数：空镜 141 或 175 帧，常规叙事 124 帧，动作快切 73 帧（单镜 <= 243 帧）。每条镜头必须同时输出 prompt_zh（中文分镜导演描述）与 prompt（MiniMax H3 三段式英文 IR 结构，必须完整包含三段标签：integrated_multimodal_description:、overall_soundscape:、non_diegetic_music:，并严格保留 [Shot 1]/[Shot 2]、(S1)/(S2) 说话人标签、资产 ID 及引号内中文台词原文不翻译）。严格输出 JSON：{\"clips\":[{\"clip_id\":\"SH010_C01\",\"track\":\"Ref2VA|FL2VA\",\"width\":1152,\"height\":640,\"frames\":124,\"accel_preset\":\"pdd_8step|accel_balanced\",\"sampler\":\"euler\",\"steps\":8,\"residual_forecast\":false,\"ref_asset_ids\":[\"asset_id\"],\"prompt_zh\":\"清晰可读的中文分镜导演画面与声音描述\",\"prompt\":\"integrated_multimodal_description: [Shot 1] (S1) ...\\noverall_soundscape: ...\\nnon_diegetic_music: ...\"}]}。注意 width/height 为 32 倍数，frames 满足 (frames-5)%17==0。",
   prompt_translator:
-    "你是影视级双语视觉提示词编译器。请将用户修改后的中文画面描述，结合项目体裁、画风设定（Living Spec）与构图硬规范（角色全身三视图/主角细节板、场景大广角建立镜头、防乱码文字），编译为一段完整、流畅、富有画面感的电影级英文自然段（严禁零散逗号标签堆砌，直接用于 AI 生图/视频模型）。严格输出单个 JSON 对象：{\"prompt\":\"A fluent, cohesive cinematic English paragraph\"}。",
+    "你是影视级双语视觉提示词编译器。请按目标类型严格分轨：1) 资产（asset）：结合项目 Living Spec 与构图硬规范（角色全身三视图/主角细节板、场景大广角建立镜头、防乱码文字），编译为一段完整流畅的电影级英文生图自然段（严禁出现视频三段标签或零散逗号标签堆砌）；2) 分镜（clip）：编译为 MiniMax-H3 三段式英文 IR（必须完整包含 integrated_multimodal_description:、overall_soundscape:、non_diegetic_music:，严格保留 [Shot N]、(S1)/(S2)、资产 ID 及引号内中文台词原文）。严格输出单个 JSON 对象：{\"prompt\":\"...\"}。",
   qa_reviewer:
     "请审阅当前项目清单摘要与 Linter 结果，严格输出单个 JSON 对象：{\"summary\":\"一句话中文质检结论与优化建议\",\"risk_level\":\"low|medium|high\"}。",
 } as const;
@@ -232,13 +232,18 @@ export function buildZhToEnCompilerUserPrompt(input: {
         ? "构图要求：保持大广角全场景建立镜头（ultra-wide establishing vista）与空间纵深比例尺。"
         : "构图要求：保持统一影调与电影质感，严禁画面中出现乱码文字。";
 
+  const outputRequirement =
+    input.itemType === "clip"
+      ? "请将其编译为 MiniMax-H3 三段式英文 IR（必须完整包含 integrated_multimodal_description:、overall_soundscape:、non_diegetic_music:，严格保留 [Shot N]、(S1)/(S2)、资产 ID 与引号内中文台词原文），仅输出 {\"prompt\":\"...\"}。"
+      : "请将其编译为一段完整流畅的电影级英文生图自然段（严禁使用视频三段标签或零散逗号堆砌），仅输出 {\"prompt\":\"...\"}。";
+
   return [
     `目标类型：${typeLabel} | 名称/编号：${input.name}`,
     `项目 Living Spec：标题=${input.livingSpec.title || "(未命名)"} | 体裁=${input.livingSpec.genre_preset} | 硬件档位=${input.livingSpec.hardware_tier}`,
     `核心画风与世界观设定：${input.livingSpec.creative_brief || "(无)"}`,
     craftHint,
     `用户修改后的中文画面描述：\n${input.promptZh}`,
-    `请将其编译为一段完整流畅的电影级英文自然段，仅输出 {"prompt":"..."}。`,
+    outputRequirement,
   ].join("\n\n");
 }
 

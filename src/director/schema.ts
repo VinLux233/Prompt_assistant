@@ -55,6 +55,7 @@ export type AssetStatus = (typeof ASSET_STATUSES)[number];
 export type ClipTrack = (typeof CLIP_TRACKS)[number];
 export type AccelPreset = (typeof ACCEL_PRESETS)[number];
 export type RenderStage = (typeof RENDER_STAGES)[number];
+export type ManifestExportMode = "bilingual" | "zh_only";
 
 export const REF2VA_MAX_REFS: Readonly<Record<HardwareTier, number>> = {
   flagship_24g: 9,
@@ -106,6 +107,8 @@ export interface ProjectManifest {
   title?: string;
   genre_preset: GenrePreset;
   hardware_tier: HardwareTier;
+  export_mode?: ManifestExportMode;
+  recommended_comfy_pipeline?: string;
   assets: ManifestAsset[];
   clips: ManifestClip[];
   [key: string]: unknown;

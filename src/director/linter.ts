@@ -17,6 +17,12 @@ import {
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DRIVE_PREFIX_PATTERN = /^[A-Za-z]:/;
 const SHOT2_PATTERN = /\[Shot\s*2\]/i;
+const SECRET_LEAK_PATTERN = /(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9_-]{16,})/;
+const H3_IR_HEADERS = [
+  "integrated_multimodal_description:",
+  "overall_soundscape:",
+  "non_diegetic_music:",
+] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -140,6 +146,17 @@ function validateAssets(
     checkRelPathField(asset.output_rel_path, `${label}.output_rel_path`, errors, false);
     if (asset.candidate_prefix !== undefined && asset.candidate_prefix !== null) {
       checkRelPathField(asset.candidate_prefix, `${label}.candidate_prefix`, errors, true);
+    }
+    for (const pField of ["prompt", "prompt_zh"] as const) {
+      const pVal = asset[pField];
+      if (typeof pVal === "string" && SECRET_LEAK_PATTERN.test(pVal)) {
+        pushError(
+          errors,
+          "SECRET_LEAK_DETECTED",
+          `${label}.${pField}`,
+          `${label}.${pField} appears to contain an API key or secret token`,
+        );
+      }
     }
   });
 
@@ -275,6 +292,32 @@ function validateClip(
   checkRelPathField(clip.last_frame_rel_path, `${label}.last_frame_rel_path`, errors, true);
   checkRelPathField(clip.previz_rel_path, `${label}.previz_rel_path`, errors, false);
   checkRelPathField(clip.final_rel_path, `${label}.final_rel_path`, errors, false);
+
+  for (const pField of ["prompt", "prompt_zh"] as const) {
+    const pVal = clip[pField];
+    if (typeof pVal === "string" && SECRET_LEAK_PATTERN.test(pVal)) {
+      pushError(
+        errors,
+        "SECRET_LEAK_DETECTED",
+        `${label}.${pField}`,
+        `${label}.${pField} appears to contain an API key or secret token`,
+      );
+    }
+  }
+
+  const clipPrompt = clip.prompt;
+  if (typeof clipPrompt === "string" && clipPrompt.trim()) {
+    const presentHeaders = H3_IR_HEADERS.filter((h) => clipPrompt.includes(h));
+    if (presentHeaders.length > 0 && presentHeaders.length < H3_IR_HEADERS.length) {
+      const missing = H3_IR_HEADERS.filter((h) => !clipPrompt.includes(h));
+      pushError(
+        errors,
+        "INCOMPLETE_H3_IR_SECTIONS",
+        `${label}.prompt`,
+        `${label}.prompt uses H3 IR format but is missing required sections: ${missing.join(", ")}`,
+      );
+    }
+  }
 }
 
 function validateClipRefs(

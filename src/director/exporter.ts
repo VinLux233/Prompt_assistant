@@ -1,5 +1,5 @@
 import { isSafeRelativePath, lintManifest } from "./linter";
-import type { ProjectManifest } from "./schema";
+import type { ManifestExportMode, ProjectManifest } from "./schema";
 import {
   getClipsForUnit,
   toProjectManifest,
@@ -8,13 +8,50 @@ import {
 
 export type ExportScope = "active_unit" | "all";
 
+function applyExportMode(
+  manifest: ProjectManifest,
+  exportMode: ManifestExportMode,
+): ProjectManifest {
+  if (exportMode === "zh_only") {
+    return {
+      ...manifest,
+      export_mode: "zh_only",
+      recommended_comfy_pipeline: "qwen3_direct_or_translate_via_llm",
+      assets: manifest.assets.map((asset) => {
+        const zh = (asset.prompt_zh || asset.prompt || "").trim();
+        const { prompt_zh_dirty: _omit, ...rest } = asset;
+        return {
+          ...rest,
+          prompt: "",
+          ...(zh ? { prompt_zh: zh } : {}),
+        };
+      }),
+      clips: manifest.clips.map((clip) => {
+        const zh = (clip.prompt_zh || clip.prompt || "").trim();
+        const { prompt_zh_dirty: _omit, ...rest } = clip;
+        return {
+          ...rest,
+          prompt: "",
+          ...(zh ? { prompt_zh: zh } : {}),
+        };
+      }),
+    };
+  }
+
+  return {
+    ...manifest,
+    export_mode: "bilingual",
+  };
+}
+
 export function buildScopedManifest(
   state: DirectorWorkspaceState,
   scope: ExportScope = "all",
+  exportMode: ManifestExportMode = "bilingual",
 ): ProjectManifest {
   const full = toProjectManifest(state);
   if (scope === "all") {
-    return full;
+    return applyExportMode(full, exportMode);
   }
 
   const activeUnitId = state.active_unit_id || state.episode_units?.[0]?.unit_id || "EP01";
@@ -23,13 +60,16 @@ export function buildScopedManifest(
   const scopedClips = full.clips.filter((c) => unitClipIds.has(c.clip_id));
   const unitMeta = state.episode_units.find((u) => u.unit_id === activeUnitId);
 
-  return {
-    ...full,
-    title: unitMeta
-      ? `${full.title || full.project_id} · ${unitMeta.unit_id} ${unitMeta.title}`
-      : full.title,
-    clips: scopedClips,
-  };
+  return applyExportMode(
+    {
+      ...full,
+      title: unitMeta
+        ? `${full.title || full.project_id} · ${unitMeta.unit_id} ${unitMeta.title}`
+        : full.title,
+      clips: scopedClips,
+    },
+    exportMode,
+  );
 }
 
 const TEXT_ENCODER = new TextEncoder();
