@@ -1,0 +1,297 @@
+import type { StorageLike } from "./storage";
+
+export const DEFAULT_COMFY_BRIDGE_URL = "http://127.0.0.1:8188";
+export const PROJECT_ROOT_STORAGE_KEY = "director_local_project_root_v1";
+
+export interface BridgePingResult {
+  online: boolean;
+  version?: string;
+  engines?: string[];
+  queueRunning?: number;
+  queuePending?: number;
+  error?: string;
+}
+
+export interface ProjectMediaScan {
+  project_root: string;
+  assets: Record<
+    string,
+    {
+      approved: string | null;
+      candidates: string[];
+    }
+  >;
+  clips: Record<
+    string,
+    {
+      previz: string | null;
+      final: string | null;
+    }
+  >;
+}
+
+export interface GenerateAssetPayload {
+  project_root: string;
+  asset_id: string;
+  prompt: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  ref_rel_paths?: string[];
+  auto_approve?: boolean;
+}
+
+export interface GenerateClipPayload {
+  project_root: string;
+  clip_id: string;
+  prompt: string;
+  width: number;
+  height: number;
+  frames: number;
+  seed?: number;
+  ref_rel_paths: string[];
+  voice_rel_path?: string | null;
+  render_stage?: "previz" | "final";
+}
+
+export interface BridgeJobStatus {
+  prompt_id: string;
+  status: "queued" | "running" | "done" | "error" | "aborted" | "timeout" | "unknown";
+  output_rel_path?: string | null;
+  error?: string | null;
+}
+
+function resolveStorage(storage?: StorageLike): StorageLike | null {
+  if (storage) return storage;
+  try {
+    if (typeof globalThis !== "undefined" && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function normalizeBaseUrl(baseUrl?: string): string {
+  const clean = (baseUrl || DEFAULT_COMFY_BRIDGE_URL).trim().replace(/\/+$/, "");
+  return clean || DEFAULT_COMFY_BRIDGE_URL;
+}
+
+export function loadSavedProjectRoot(projectId: string, storage?: StorageLike): string {
+  const target = resolveStorage(storage);
+  if (!target || !projectId) return "";
+  try {
+    const raw = target.getItem(PROJECT_ROOT_STORAGE_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && typeof parsed[projectId] === "string") {
+      return parsed[projectId];
+    }
+  } catch {
+    // Ignore corrupted storage
+  }
+  return "";
+}
+
+export function saveProjectRoot(projectId: string, projectRoot: string, storage?: StorageLike): void {
+  const target = resolveStorage(storage);
+  if (!target || !projectId) return;
+  try {
+    const raw = target.getItem(PROJECT_ROOT_STORAGE_KEY);
+    const parsed: Record<string, string> =
+      raw && raw.trim().startsWith("{") ? JSON.parse(raw) : {};
+    parsed[projectId] = projectRoot.trim();
+    target.setItem(PROJECT_ROOT_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function buildMediaUrl(
+  projectRoot: string,
+  relPath: string,
+  baseUrl?: string,
+  cacheBust?: number,
+): string {
+  const base = normalizeBaseUrl(baseUrl);
+  const query = `project_root=${encodeURIComponent(projectRoot)}&rel_path=${encodeURIComponent(relPath)}`;
+  const suffix = cacheBust !== undefined ? `&t=${encodeURIComponent(String(cacheBust))}` : "";
+  return `${base}/director_bridge/media?${query}${suffix}`;
+}
+
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  fetchImpl: typeof fetch = fetch,
+): Promise<T> {
+  const res = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok || data.ok === false) {
+    throw new Error(String(data.error || `HTTP ${res.status}`));
+  }
+  return data as T;
+}
+
+export async function pingBridge(
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BridgePingResult> {
+  const base = normalizeBaseUrl(baseUrl);
+  try {
+    const res = await fetchImpl(`${base}/director_bridge/ping`, { method: "GET" });
+    if (!res.ok) {
+      return { online: false, error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as Record<string, unknown>;
+    if (data.ok !== true) {
+      return { online: false, error: String(data.error || "Invalid ping response") };
+    }
+    return {
+      online: true,
+      version: typeof data.version === "string" ? data.version : undefined,
+      engines: Array.isArray(data.engines) ? data.engines.map(String) : [],
+      queueRunning: Number(data.queue_running || 0),
+      queuePending: Number(data.queue_pending || 0),
+    };
+  } catch (err) {
+    return {
+      online: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function scanProjectMedia(
+  projectRoot: string,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProjectMediaScan> {
+  const base = normalizeBaseUrl(baseUrl);
+  const data = await postJson<ProjectMediaScan>(
+    `${base}/director_bridge/scan_project`,
+    { project_root: projectRoot },
+    fetchImpl,
+  );
+  return {
+    project_root: data.project_root || projectRoot,
+    assets: data.assets || {},
+    clips: data.clips || {},
+  };
+}
+
+export async function requestGenerateAsset(
+  payload: GenerateAssetPayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ prompt_id: string; seed?: number; expected_output_rel_path?: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(
+    `${base}/director_bridge/generate_asset`,
+    payload,
+    fetchImpl,
+  );
+}
+
+export async function requestApproveAsset(
+  payload: { project_root: string; asset_id: string; candidate_rel_path: string },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ approved_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(
+    `${base}/director_bridge/approve_asset`,
+    payload,
+    fetchImpl,
+  );
+}
+
+export async function requestGenerateClip(
+  payload: GenerateClipPayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ prompt_id: string; seed?: number; expected_output_rel_path?: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(
+    `${base}/director_bridge/generate_clip`,
+    payload,
+    fetchImpl,
+  );
+}
+
+export async function pollJobUntilDone(
+  promptId: string,
+  options?: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+    intervalMs?: number;
+    maxAttempts?: number;
+    shouldAbort?: () => boolean;
+  },
+): Promise<BridgeJobStatus> {
+  const base = normalizeBaseUrl(options?.baseUrl);
+  const fetchImpl = options?.fetchImpl || fetch;
+  const intervalMs = options?.intervalMs ?? 1500;
+  const maxAttempts = options?.maxAttempts ?? 1200;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (options?.shouldAbort?.()) {
+      return { prompt_id: promptId, status: "aborted", error: null };
+    }
+    const res = await fetchImpl(
+      `${base}/director_bridge/job/${encodeURIComponent(promptId)}`,
+      { method: "GET" },
+    );
+    const data = (await res.json()) as Record<string, unknown>;
+    const status = String(data.status || "unknown") as BridgeJobStatus["status"];
+    if (status === "done" || status === "error") {
+      return {
+        prompt_id: promptId,
+        status,
+        output_rel_path: typeof data.output_rel_path === "string" ? data.output_rel_path : null,
+        error: typeof data.error === "string" ? data.error : null,
+      };
+    }
+    if (options?.shouldAbort?.()) {
+      return { prompt_id: promptId, status: "aborted", error: null };
+    }
+    if (attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+
+  return { prompt_id: promptId, status: "timeout", error: "Polling timed out" };
+}
+
+export async function runSerialQueue<T>(
+  items: T[],
+  worker: (item: T, index: number) => Promise<void>,
+  options?: {
+    shouldAbort?: () => boolean;
+    onProgress?: (p: { current: number; total: number }) => void;
+  },
+): Promise<{ completed: number; aborted: boolean; failedIndex: number | null; error?: string }> {
+  let completed = 0;
+  for (let i = 0; i < items.length; i += 1) {
+    if (options?.shouldAbort?.()) {
+      return { completed, aborted: true, failedIndex: null };
+    }
+    options?.onProgress?.({ current: i + 1, total: items.length });
+    try {
+      await worker(items[i], i);
+      completed += 1;
+    } catch (err) {
+      return {
+        completed,
+        aborted: false,
+        failedIndex: i,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+  return { completed, aborted: false, failedIndex: null };
+}
