@@ -12,6 +12,12 @@ export const AI_PRESETS = [
         model: "deepseek-chat",
     },
     {
+        id: "gemini",
+        name: "Google Gemini",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+        model: "gemini-2.5-flash",
+    },
+    {
         id: "siliconflow",
         name: "硅基流动 SiliconFlow",
         baseUrl: "https://api.siliconflow.cn/v1",
