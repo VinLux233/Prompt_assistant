@@ -36,6 +36,16 @@
         <button
           type="button"
           class="cb-btn"
+          :disabled="!bridgeOnline || !projectRoot.trim() || savingProject"
+          title="在指定 HDD 目录直接创建或同步写入 project_manifest.json 与 script.md（无需手动导出解压 ZIP）"
+          @click="onSaveOrInitProjectToDisk"
+        >
+          {{ savingProject ? "写盘中..." : "💾 立项/写盘" }}
+        </button>
+
+        <button
+          type="button"
+          class="cb-btn"
           :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || missingVisualAssets.length === 0"
           :title="missingVisualAssets.length ? `串行生成 ${missingVisualAssets.length} 个未出图资产（M_A）` : '全部视觉资产均已出图'"
           @click="onBatchGenerateAssets"
@@ -80,9 +90,20 @@
           <option value="2048x2048">出图 1:1 (2048×2048)</option>
           <option value="1920x1088">出图 2K (1920×1088)</option>
         </select>
+        <select
+          class="cb-stage-select"
+          aria-label="一键统一视频尺寸"
+          :value="currentVideoPresetKey"
+          @change="onApplyVideoResolutionPreset($event)"
+        >
+          <option value="" disabled>一键视频尺寸...</option>
+          <option v-for="vp in videoResolutionPresets" :key="vp.key" :value="vp.key">
+            {{ vp.label }}
+          </option>
+        </select>
         <select v-model="renderStage" class="cb-stage-select" aria-label="视频生成阶段">
-          <option value="previz">预览轨 (03_previz)</option>
-          <option value="final">精修轨 (04_final_shots)</option>
+          <option value="previz">预览抽卡 (PDD 8步)</option>
+          <option value="final">精修高质 (20步)</option>
         </select>
         <button type="button" class="cb-btn" @click="onAutoArrange">⊞ 一键整理</button>
         <button type="button" class="cb-btn" @click="onFitView">⊡ 适应画布</button>
@@ -341,6 +362,7 @@
             <span class="cb-card-badge clip">{{ clip.track }}</span>
             <strong class="cb-card-title">{{ clip.clip_id }}</strong>
             <span class="cb-spec-tag">{{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f</span>
+            <span v-if="clipHasApproved(clip.clip_id)" class="cb-ok-dot" title="已定版">✓</span>
           </header>
 
           <div class="cb-card-body">
@@ -357,6 +379,26 @@
                 <span v-if="missingRefIdsForClip(clip).length > 0" class="cb-warn-text">
                   缺定版参考图：{{ missingRefIdsForClip(clip).join(", ") }}
                 </span>
+              </div>
+
+              <div v-if="clipCandidates(clip.clip_id).length > 1" class="cb-cand-bar">
+                <button
+                  type="button"
+                  class="cb-mini-btn"
+                  @click="cycleClipCandidate(clip.clip_id, -1)"
+                >
+                  ◀
+                </button>
+                <span class="cb-cand-label">
+                  抽卡 {{ (selectedClipCandidateIdx[clip.clip_id] || 0) + 1 }}/{{ clipCandidates(clip.clip_id).length }}
+                </span>
+                <button
+                  type="button"
+                  class="cb-mini-btn"
+                  @click="cycleClipCandidate(clip.clip_id, 1)"
+                >
+                  ▶
+                </button>
               </div>
             </div>
 
@@ -381,7 +423,16 @@
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
                 @click="onGenerateSingleClip(clip)"
               >
-                {{ runningCardId === `clip:${clip.clip_id}` ? "渲染中..." : "▶ 生成视频" }}
+                {{ runningCardId === `clip:${clip.clip_id}` ? "渲染中..." : "▶ 抽卡/重抽" }}
+              </button>
+              <button
+                v-if="activeClipCandidateRelPath(clip.clip_id)"
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                @click="onApproveClip(clip.clip_id)"
+              >
+                ✓ 设为定版
               </button>
               <button
                 type="button"
@@ -441,9 +492,18 @@
                 type="button"
                 class="cb-mini-btn primary"
                 :disabled="!bridgeOnline || !projectRoot.trim() || roughCutRunning || readyClipRelPaths.length === 0"
-                @click="onBuildRoughCut"
+                @click="onBuildRoughCut(false)"
               >
-                {{ roughCutRunning ? "拼接中..." : `🎬 一键拼接粗剪 (${readyClipRelPaths.length} 镜)` }}
+                {{ roughCutRunning ? "处理中..." : `🎬 极速拼接 (${readyClipRelPaths.length} 镜)` }}
+              </button>
+              <button
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || roughCutRunning || readyClipRelPaths.length === 0"
+                title="将全部定版镜头 2× 超分至 2K 后无损拼接输出至 06_export/rough_cut_2k.mp4"
+                @click="onBuildRoughCut(true)"
+              >
+                ✨ 2K超分拼接
               </button>
             </div>
           </div>
@@ -480,19 +540,24 @@ import {
 } from "./canvasLayout";
 import {
   DEFAULT_COMFY_BRIDGE_URL,
+  VIDEO_RESOLUTION_PRESETS,
+  applyVideoResolutionPresetToClips,
   buildMediaUrl,
   loadSavedProjectRoot,
   pingBridge,
   pollJobUntilDone,
   requestApproveAsset,
+  requestApproveClip,
   requestGenerateAsset,
   requestGenerateClip,
   requestRoughCut,
+  requestSaveProject,
   runSerialQueue,
   saveProjectRoot,
   scanProjectMedia,
   type ProjectMediaScan,
 } from "./comfyBridge";
+import { buildScopedManifest } from "./exporter";
 import type { ManifestAsset } from "./schema";
 import {
   batchBackfillMissingZh,
@@ -547,9 +612,12 @@ export default Vue.extend({
       isFullscreen: false as boolean,
       roughCutRunning: false as boolean,
       selectedCandidateIdx: {} as Record<string, number>,
+      selectedClipCandidateIdx: {} as Record<string, number>,
       assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
+      videoResolutionPresets: VIDEO_RESOLUTION_PRESETS,
       renderStage: "previz" as "previz" | "final",
       scanning: false as boolean,
+      savingProject: false as boolean,
       runningCardId: "" as string,
       batchRunning: false as boolean,
       batchAbortRequested: false as boolean,
@@ -590,7 +658,13 @@ export default Vue.extend({
       return sortAssetsForFaceFirstGeneration(missing);
     },
     missingClips(): DirectorClip[] {
-      return this.activeClips.filter((c) => !this.clipVideoRelPath(c.clip_id));
+      return this.activeClips.filter((c) => !this.clipHasApproved(c.clip_id));
+    },
+    currentVideoPresetKey(): string {
+      const first = this.activeClips[0];
+      if (!first) return "";
+      const key = `${first.width}x${first.height}`;
+      return this.videoResolutionPresets.some((p) => p.key === key) ? key : "";
     },
     readyClipRelPaths(): string[] {
       return this.activeClips
@@ -748,7 +822,7 @@ export default Vue.extend({
         this.isFullscreen = false;
       }
     },
-    async onBuildRoughCut(): Promise<void> {
+    async onBuildRoughCut(upscale2k = false): Promise<void> {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
       const paths = this.readyClipRelPaths;
       if (paths.length === 0) {
@@ -757,17 +831,23 @@ export default Vue.extend({
       }
       this.roughCutRunning = true;
       try {
+        if (upscale2k) {
+          this.setNotice(`正在将 ${paths.length} 条镜头 2× 超分至 2K 并拼接，请稍候...`, "info");
+        }
         const res = await requestRoughCut(
           {
             project_root: this.projectRoot.trim(),
             clip_rel_paths: paths,
-            output_filename: "rough_cut_preview.mp4",
+            output_filename: upscale2k ? "rough_cut_2k.mp4" : "rough_cut_preview.mp4",
+            upscale_2k: upscale2k,
           },
           this.bridgeUrl,
         );
         await this.onScanProject();
         this.setNotice(
-          `粗剪拼接完成（共 ${res.included_count} 镜）→ ${res.output_rel_path}`,
+          upscale2k
+            ? `2K 超分粗剪完成（共 ${res.included_count} 镜）→ ${res.output_rel_path}`
+            : `粗剪拼接完成（共 ${res.included_count} 镜）→ ${res.output_rel_path}`,
           "ok",
         );
       } catch (err) {
@@ -840,16 +920,97 @@ export default Vue.extend({
       if (!chosen) return "";
       return buildMediaUrl(this.projectRoot.trim(), chosen, this.bridgeUrl, this.mediaCacheBust);
     },
+    clipHasApproved(clipId: string): boolean {
+      const entry = this.mediaScan.clips?.[clipId];
+      if (!entry) return false;
+      return Boolean(this.renderStage === "final" ? entry.final : entry.previz);
+    },
+    clipCandidates(clipId: string): string[] {
+      const entry = this.mediaScan.clips?.[clipId];
+      if (!entry) return [];
+      return (this.renderStage === "final" ? entry.final_candidates : entry.previz_candidates) || [];
+    },
+    activeClipCandidateRelPath(clipId: string): string | null {
+      const list = this.clipCandidates(clipId);
+      if (list.length === 0) return null;
+      const idx = Math.max(0, Math.min(list.length - 1, this.selectedClipCandidateIdx[clipId] || 0));
+      return list[idx] || null;
+    },
+    cycleClipCandidate(clipId: string, delta: number): void {
+      const list = this.clipCandidates(clipId);
+      if (list.length === 0) return;
+      const curr = this.selectedClipCandidateIdx[clipId] || 0;
+      const next = (curr + delta + list.length) % list.length;
+      this.$set(this.selectedClipCandidateIdx, clipId, next);
+    },
     clipVideoRelPath(clipId: string): string | null {
       const entry = this.mediaScan.clips?.[clipId];
       if (!entry) return null;
-      return this.renderStage === "final" ? entry.final || entry.previz : entry.previz || entry.final;
+      if (this.selectedClipCandidateIdx[clipId] !== undefined) {
+        const cand = this.activeClipCandidateRelPath(clipId);
+        if (cand) return cand;
+      }
+      return (
+        (this.renderStage === "final" ? entry.final || entry.previz : entry.previz || entry.final) ||
+        this.activeClipCandidateRelPath(clipId)
+      );
     },
     clipVideoUrl(clipId: string): string {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return "";
       const rel = this.clipVideoRelPath(clipId);
       if (!rel) return "";
       return buildMediaUrl(this.projectRoot.trim(), rel, this.bridgeUrl, this.mediaCacheBust);
+    },
+    onApplyVideoResolutionPreset(event: Event): void {
+      const key = (event.target as HTMLSelectElement).value;
+      const count = applyVideoResolutionPresetToClips(this.activeClips, key);
+      this.setNotice(`已一键将 ${count} 条分镜分辨率同步为 ${key}`, "ok");
+    },
+    async onSaveOrInitProjectToDisk(): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.savingProject = true;
+      try {
+        const manifest = buildScopedManifest(this.state, "all");
+        const scriptMd = [
+          `# ${this.state.title || this.state.project_id}`,
+          "",
+          ...(this.state.scenes || []).map((s) => `## ${s.scene_id} · ${s.title}\n\n${s.script}`),
+        ].join("\n\n");
+        const res = await requestSaveProject(
+          {
+            project_root: this.projectRoot.trim(),
+            manifest: manifest as unknown as Record<string, unknown>,
+            script_md: scriptMd,
+          },
+          this.bridgeUrl,
+        );
+        saveProjectRoot(this.state.project_id, res.project_root);
+        this.setNotice(`工程目录与 project_manifest.json / script.md 已落盘：${res.project_root}`, "ok");
+        await this.onScanProject();
+      } catch (err) {
+        this.setNotice(`工程写盘失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.savingProject = false;
+      }
+    },
+    async onApproveClip(clipId: string): Promise<void> {
+      const candidate = this.activeClipCandidateRelPath(clipId);
+      if (!candidate || !this.projectRoot.trim()) return;
+      try {
+        await requestApproveClip(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_id: clipId,
+            candidate_rel_path: candidate,
+            render_stage: this.renderStage,
+          },
+          this.bridgeUrl,
+        );
+        await this.onScanProject();
+        this.setNotice(`已将 ${clipId} 当前抽卡设为 ${this.renderStage} 定版`, "ok");
+      } catch (err) {
+        this.setNotice(`分镜定版失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      }
     },
     missingRefIdsForClip(clip: DirectorClip): string[] {
       return (clip.ref_asset_ids || []).filter((id) => !this.assetHasApproved(id));
@@ -962,10 +1123,17 @@ export default Vue.extend({
             ref_rel_paths: refRelPaths,
             voice_rel_path: voiceRel,
             render_stage: this.renderStage,
+            use_candidate_path: true,
+            auto_approve: !this.clipHasApproved(clip.clip_id),
           },
           this.bridgeUrl,
         );
-        this.setNotice(`已提交分镜 ${clip.clip_id}（Ref2VA PDD 8步），渲染中...`, "info");
+        this.setNotice(
+          this.renderStage === "final"
+            ? `已提交分镜 ${clip.clip_id}（Ref2VA 20步精修），渲染中...`
+            : `已提交分镜 ${clip.clip_id}（Ref2VA PDD 8步抽卡），渲染中...`,
+          "info",
+        );
         const job = await pollJobUntilDone(submitted.prompt_id, {
           baseUrl: this.bridgeUrl,
           shouldAbort: () => this.batchAbortRequested,
@@ -974,7 +1142,11 @@ export default Vue.extend({
           throw new Error(job.error || "ComfyUI 视频渲染失败");
         }
         await this.onScanProject();
-        this.setNotice(`分镜 ${clip.clip_id} 渲染完成`, "ok");
+        const takes = this.clipCandidates(clip.clip_id);
+        if (takes.length > 0) {
+          this.$set(this.selectedClipCandidateIdx, clip.clip_id, takes.length - 1);
+        }
+        this.setNotice(`分镜 ${clip.clip_id} 抽卡完成（共 ${takes.length || 1} 版）`, "ok");
       } catch (err) {
         this.setNotice(`分镜渲染失败：${err instanceof Error ? err.message : String(err)}`, "danger");
         throw err;

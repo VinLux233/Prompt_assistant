@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  VIDEO_RESOLUTION_PRESETS,
+  applyVideoResolutionPresetToClips,
   buildMediaUrl,
   loadSavedProjectRoot,
   pingBridge,
@@ -154,5 +156,20 @@ describe("comfyBridge", () => {
     expect(resErr.completed).toBe(1);
     expect(resErr.failedIndex).toBe(1);
     expect(resErr.error).toContain("VRAM error");
+  });
+
+  it("applyVideoResolutionPresetToClips updates all clips to valid multiples of 32", () => {
+    for (const p of VIDEO_RESOLUTION_PRESETS) {
+      expect(p.width % 32).toBe(0);
+      expect(p.height % 32).toBe(0);
+    }
+    const clips = [
+      { clip_id: "C1", width: 1152, height: 640 },
+      { clip_id: "C2", width: 576, height: 1024 },
+    ];
+    const changed = applyVideoResolutionPresetToClips(clips, "704x1248");
+    expect(changed).toBe(2);
+    expect(clips[0]).toEqual({ clip_id: "C1", width: 704, height: 1248 });
+    expect(clips[1]).toEqual({ clip_id: "C2", width: 704, height: 1248 });
   });
 });

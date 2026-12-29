@@ -26,9 +26,37 @@ export interface ProjectMediaScan {
     {
       previz: string | null;
       final: string | null;
+      previz_candidates?: string[];
+      final_candidates?: string[];
     }
   >;
   rough_cut?: string | null;
+}
+
+export const VIDEO_RESOLUTION_PRESETS = [
+  { key: "576x1024", label: "竖屏标准 576×1024 (推荐抽卡)", width: 576, height: 1024 },
+  { key: "704x1248", label: "竖屏高精 704×1248 (原生720p)", width: 704, height: 1248 },
+  { key: "480x832", label: "竖屏草图 480×832 (极速)", width: 480, height: 832 },
+  { key: "1024x576", label: "横屏标准 1024×576 (推荐抽卡)", width: 1024, height: 576 },
+  { key: "1248x704", label: "横屏高精 1248×704 (原生720p)", width: 1248, height: 704 },
+  { key: "832x480", label: "横屏草图 832×480 (极速)", width: 832, height: 480 },
+] as const;
+
+export function applyVideoResolutionPresetToClips<T extends { width: number; height: number }>(
+  clips: T[],
+  presetKey: string,
+): number {
+  const preset = VIDEO_RESOLUTION_PRESETS.find((p) => p.key === presetKey);
+  if (!preset) return 0;
+  let updated = 0;
+  for (const clip of clips) {
+    if (clip.width !== preset.width || clip.height !== preset.height) {
+      clip.width = preset.width;
+      clip.height = preset.height;
+      updated += 1;
+    }
+  }
+  return updated;
 }
 
 export interface GenerateAssetPayload {
@@ -53,6 +81,8 @@ export interface GenerateClipPayload {
   ref_rel_paths: string[];
   voice_rel_path?: string | null;
   render_stage?: "previz" | "final";
+  use_candidate_path?: boolean;
+  auto_approve?: boolean;
 }
 
 export interface BridgeJobStatus {
@@ -226,16 +256,62 @@ export async function requestGenerateClip(
 }
 
 export async function requestRoughCut(
-  payload: { project_root: string; clip_rel_paths: string[]; output_filename?: string },
+  payload: {
+    project_root: string;
+    clip_rel_paths: string[];
+    output_filename?: string;
+    upscale_2k?: boolean;
+  },
   baseUrl?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ output_rel_path: string; included_count: number }> {
+): Promise<{ output_rel_path: string; included_count: number; upscale_2k?: boolean }> {
   const base = normalizeBaseUrl(baseUrl);
   return postJson(
     `${base}/director_bridge/rough_cut`,
     payload,
     fetchImpl,
   );
+}
+
+export async function requestInitProject(
+  payload: {
+    parent_dir: string;
+    project_id: string;
+    manifest: Record<string, unknown>;
+    script_md?: string;
+  },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ project_root: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/init_project`, payload, fetchImpl);
+}
+
+export async function requestSaveProject(
+  payload: {
+    project_root: string;
+    manifest: Record<string, unknown>;
+    script_md?: string;
+  },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ project_root: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/save_project`, payload, fetchImpl);
+}
+
+export async function requestApproveClip(
+  payload: {
+    project_root: string;
+    clip_id: string;
+    candidate_rel_path: string;
+    render_stage: "previz" | "final";
+  },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ approved_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/approve_clip`, payload, fetchImpl);
 }
 
 export async function pollJobUntilDone(
