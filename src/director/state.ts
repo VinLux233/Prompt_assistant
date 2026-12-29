@@ -2193,6 +2193,243 @@ export async function batchBackfillMissingZh(
   return { syncedCount, failedIds, aborted };
 }
 
+export type VisionLLMCallFn = (
+  cfg: DirectorAIConfig,
+  messages: Array<{
+    role: "system" | "user";
+    content:
+      | string
+      | Array<
+          | { type: "text"; text: string }
+          | { type: "image_url"; image_url: { url: string } }
+        >;
+  }>,
+) => Promise<string>;
+
+async function callBYOKVisionMessages(
+  cfg: DirectorAIConfig,
+  messages: Array<{
+    role: "system" | "user";
+    content:
+      | string
+      | Array<
+          | { type: "text"; text: string }
+          | { type: "image_url"; image_url: { url: string } }
+        >;
+  }>,
+): Promise<string> {
+  const endpoint = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (cfg.apiKey.trim()) {
+    headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+  }
+  const resp = await axios.post(
+    endpoint,
+    {
+      model: cfg.model,
+      temperature: 0.4,
+      messages,
+    },
+    { headers, timeout: 120000 },
+  );
+  const content = resp?.data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("多模态视觉模型返回为空");
+  }
+  return content.trim();
+}
+
+export async function translateVisualStyleZhToEn(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: { callLLM?: LLMCallFn },
+): Promise<{ ok: boolean; prompt_en?: string; error?: string }> {
+  const style = state.visual_style;
+  const zh = (style?.prompt_zh || "").trim();
+  if (!style || !zh) {
+    return { ok: false, error: "请先填写中文风格设定" };
+  }
+  if (!isBYOKReady(aiConfig)) {
+    return { ok: false, error: "请先在右上角「配置 AI 模型」填入 API Key" };
+  }
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      {
+        role: "system",
+        content:
+          "你是电影美术总监。请将用户的中文画风描述编译为一段高密度、适合 MiniMax-H3 生图与视频模型的英文画风锁词（聚焦材质工艺、色彩体系、光影质感与媒介风格，不包含具体角色或剧情），仅输出严格 JSON：{\"prompt_en\":\"...\"}。",
+      },
+      { role: "user", content: `中文画面风格设定：\n${zh}` },
+    ]);
+    const parsed = extractJsonPayload<{ prompt_en?: string; prompt?: string }>(raw);
+    const en =
+      parsed.ok && typeof (parsed.data?.prompt_en || parsed.data?.prompt) === "string"
+        ? String(parsed.data?.prompt_en || parsed.data?.prompt).trim()
+        : "";
+    if (!en) {
+      return { ok: false, error: "英文画风锁词解析失败" };
+    }
+    style.prompt_en = en;
+    return { ok: true, prompt_en: en };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function rewriteAssetPromptWithAI(
+  state: DirectorWorkspaceState,
+  assetId: string,
+  mode: "expand" | "reimagine",
+  userDirection: string,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: { customSkill?: string | null; callLLM?: LLMCallFn },
+): Promise<{ ok: boolean; prompt_zh?: string; prompt?: string; error?: string }> {
+  state.lastAgentError = null;
+  const asset = state.assets.find((a) => a.asset_id === assetId);
+  if (!asset) {
+    return { ok: false, error: `未找到资产 ${assetId}` };
+  }
+  if (!isBYOKReady(aiConfig)) {
+    const msg = "请先在右上角「配置 AI 模型」填入 API Key";
+    state.lastAgentError = { role: "asset_coordinator", scene_id: null, message: msg };
+    return { ok: false, error: msg };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const systemPrompt = buildAgentSystemPrompt(
+    "asset_coordinator",
+    state.genre_preset,
+    buildLivingSpecContext(state),
+    options?.customSkill,
+  );
+  const modeDesc =
+    mode === "reimagine"
+      ? "【换方向重写】在严格锁定当前全局画面风格与核心角色/主体身份的前提下，大胆重构造型轮廓、材质工艺、配色层次与光影构图，产出明显不同的视觉方案（用于打破抽卡同质化）。"
+      : "【精细扩写】在保持当前主体设定与全局画风锁的前提下，大幅补充电影美术设定集级的微距材质、磨损纹理、色彩搭配、主辅光比与镜头质感细节。";
+
+  const styleLine =
+    state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+      ? `全局画面风格铁律：${state.visual_style.name_zh} | ${state.visual_style.prompt_zh} | ${state.visual_style.prompt_en}`
+      : "全局画面风格：未锁定";
+
+  const userPrompt = [
+    `资产 ID：${asset.asset_id} | 名称：${asset.name || asset.asset_id} | 类型：${asset.type}`,
+    styleLine,
+    modeDesc,
+    userDirection.trim() ? `导演补充方向：${userDirection.trim()}` : "",
+    `当前中文描述：${asset.prompt_zh || "(空)"}`,
+    `当前英文提示词：${asset.prompt || "(空)"}`,
+    '请同时输出更新后的中文描述与完整流畅英文自然段，仅输出严格 JSON：{"prompt_zh":"...","prompt":"..."}。',
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    const parsed = extractJsonPayload<{ prompt_zh?: string; prompt?: string }>(raw);
+    const nextEn = parsed.ok && typeof parsed.data?.prompt === "string" ? parsed.data.prompt.trim() : "";
+    const nextZh =
+      parsed.ok && typeof parsed.data?.prompt_zh === "string" ? parsed.data.prompt_zh.trim() : "";
+    if (!nextEn && !nextZh) {
+      const msg = `AI 重写资产解析失败：${parsed.ok ? "缺少 prompt 字段" : parsed.error}`;
+      state.lastAgentError = {
+        role: "asset_coordinator",
+        scene_id: null,
+        message: msg,
+        rawText: parsed.ok ? raw : parsed.rawText,
+      };
+      return { ok: false, error: msg };
+    }
+
+    if (nextZh) {
+      asset.prompt_zh = nextZh;
+    }
+    if (nextEn) {
+      const turnaround = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, nextEn);
+      asset.prompt = applyVisualStyleToPrompt(turnaround, state.visual_style, "asset");
+    }
+    asset.prompt_zh_dirty = false;
+    pushLog(
+      state,
+      "asset_coordinator",
+      null,
+      "byok",
+      `已对资产 ${asset.name || asset.asset_id} 执行 AI ${mode === "reimagine" ? "换方向重写" : "精细扩写"}`,
+    );
+    return { ok: true, prompt_zh: asset.prompt_zh, prompt: asset.prompt };
+  } catch (err) {
+    const msg = `AI 重写资产失败：${err instanceof Error ? err.message : String(err)}`;
+    state.lastAgentError = { role: "asset_coordinator", scene_id: null, message: msg };
+    return { ok: false, error: msg };
+  }
+}
+
+export async function analyzeReferenceImageToPrompt(
+  imageDataUrl: string,
+  mode: "style" | "asset",
+  context: {
+    projectTitle?: string;
+    assetName?: string;
+    assetType?: string;
+    currentStyle?: string;
+  },
+  aiConfig: DirectorAIConfig | null = null,
+  options?: { callVisionLLM?: VisionLLMCallFn },
+): Promise<{ ok: true; prompt_zh: string; prompt_en: string } | { ok: false; error: string }> {
+  if (!imageDataUrl || !imageDataUrl.startsWith("data:image/")) {
+    return { ok: false, error: "请上传有效的参考图片（PNG/JPG/WebP）" };
+  }
+  if (!isBYOKReady(aiConfig)) {
+    return { ok: false, error: "请先在右上角「配置 AI 模型」填入支持视觉的多模态 API Key（如 Google Gemini / Qwen-VL）" };
+  }
+
+  const invokeVision = options?.callVisionLLM ?? callBYOKVisionMessages;
+  const instruction =
+    mode === "style"
+      ? `请深度分析这张参考图的「整体美术风格、媒介工艺（如剪纸/偶动画/水彩/实拍）、色彩体系、光影质感与景深氛围」（不要描述具体人物剧情），提炼为可复用于全片《${context.projectTitle || "当前项目"}》的全局画面风格设定。仅输出严格 JSON：{"prompt_zh":"中文风格设定","prompt_en":"English visual style lock prompt"}。`
+      : `请深度分析这张参考图的「造型轮廓、配色、材质工艺、服饰/器物细节与光影氛围」，为资产「${context.assetName || "主体"}」（type=${context.assetType || "prop"}）反推出精细的电影美术设定提示词${context.currentStyle ? `，并融合全局画风：${context.currentStyle}` : ""}。仅输出严格 JSON：{"prompt_zh":"中文资产描述","prompt_en":"Fluent cinematic English asset prompt"}。`;
+
+  try {
+    const raw = await invokeVision(aiConfig, [
+      {
+        role: "system",
+        content:
+          "你是顶级电影美术总监与视觉反推专家。请精准分析参考图的视觉语言并仅输出严格 JSON：{\"prompt_zh\":\"...\",\"prompt_en\":\"...\"}。",
+      },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: instruction },
+          { type: "image_url", image_url: { url: imageDataUrl } },
+        ],
+      },
+    ]);
+    const parsed = extractJsonPayload<{ prompt_zh?: string; prompt_en?: string; prompt?: string }>(raw);
+    const zh = parsed.ok && typeof parsed.data?.prompt_zh === "string" ? parsed.data.prompt_zh.trim() : "";
+    const en =
+      parsed.ok && typeof (parsed.data?.prompt_en || parsed.data?.prompt) === "string"
+        ? String(parsed.data?.prompt_en || parsed.data?.prompt).trim()
+        : "";
+    if (!zh && !en) {
+      return { ok: false, error: "参考图反推 JSON 解析失败，请重试" };
+    }
+    return { ok: true, prompt_zh: zh || en, prompt_en: en || zh };
+  } catch (err) {
+    const rawErr = err instanceof Error ? err.message : String(err);
+    const looksTextOnly = /400|422|image|vision|multimodal|unsupported/i.test(rawErr) || /deepseek-chat/i.test(aiConfig.model || "");
+    return {
+      ok: false,
+      error: looksTextOnly
+        ? `当前模型（${aiConfig.model}）不支持多模态识图（${rawErr}），请在右上角切换为支持视觉的模型（如 Google Gemini 2.5 Flash 或 Qwen-VL）后重试。`
+        : `参考图反推请求失败：${rawErr}`,
+    };
+  }
+}
+
 export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifest {
   return {
     schema_version: SCHEMA_VERSION,

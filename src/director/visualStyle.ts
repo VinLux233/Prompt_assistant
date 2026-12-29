@@ -215,3 +215,41 @@ export function sortAssetsForFaceFirstGeneration(assets: ManifestAsset[]): Manif
     return rank(a) - rank(b);
   });
 }
+
+const EN_STYLE_PREFIX_RE = /^\[Visual Style:\s*[^\]]*\]\s*/i;
+const ZH_STYLE_PREFIX_RE = /^【画风锁：[^】]*】\s*/;
+
+export function stripVisualStylePrefix(text: string): string {
+  return (text || "").trim().replace(EN_STYLE_PREFIX_RE, "").replace(ZH_STYLE_PREFIX_RE, "").trim();
+}
+
+export function syncVisualStyleToAssets(
+  assets: ManifestAsset[],
+  style?: VisualStyleConfig | null,
+): number {
+  let updated = 0;
+  for (const asset of assets) {
+    if (asset.type === "voice") continue;
+
+    const cleanEn = stripVisualStylePrefix(asset.prompt || "");
+    const cleanZh = stripVisualStylePrefix(asset.prompt_zh || "");
+
+    if (style?.enabled && style.prompt_en?.trim()) {
+      asset.prompt = applyVisualStyleToPrompt(cleanEn || asset.name || asset.asset_id, style, "asset");
+    } else if (cleanEn) {
+      asset.prompt = cleanEn;
+    }
+
+    if (style?.enabled && (style.prompt_zh?.trim() || style.name_zh?.trim())) {
+      const zhLabel = (style.name_zh || style.prompt_zh).trim();
+      const zhPrefix = `【画风锁：${zhLabel}】`;
+      asset.prompt_zh = cleanZh ? `${zhPrefix}${cleanZh}` : `${zhPrefix}${asset.name || asset.asset_id}`;
+    } else if (cleanZh) {
+      asset.prompt_zh = cleanZh;
+    }
+
+    asset.prompt_zh_dirty = false;
+    updated += 1;
+  }
+  return updated;
+}

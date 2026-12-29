@@ -647,6 +647,16 @@
               </button>
               <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
               <button
+                v-if="activeVisualStyle.enabled && visualAssets.length > 0"
+                type="button"
+                class="dw-btn small primary"
+                :disabled="Boolean(busyAgentKey) || Boolean(styleActionBusy)"
+                title="把当前全局画风同步写入全部视觉资产的中英文提示词（自动替换旧风格前缀）"
+                @click="onSyncStyleToAllAssets"
+              >
+                {{ styleActionBusy === "sync_style" ? "同步画风中..." : `⚡ 同步画风 (${visualAssets.length})` }}
+              </button>
+              <button
                 type="button"
                 class="dw-btn small accent"
                 :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
@@ -938,6 +948,48 @@
                   <span>自由填写专属画风描述与英文锁词</span>
                 </button>
               </div>
+              <div class="style-action-bar">
+                <input
+                  ref="styleRefImageInput"
+                  type="file"
+                  accept="image/*"
+                  style="display: none"
+                  @change="onStyleRefImageSelected"
+                />
+                <button
+                  type="button"
+                  class="dw-btn small accent"
+                  :disabled="Boolean(styleActionBusy)"
+                  title="上传一张风格参考图，由多模态视觉模型反推中英文画风锁词"
+                  @click="triggerStyleRefImageUpload"
+                >
+                  {{ styleActionBusy === "ref_style" ? "视觉反推中..." : "🖼 上传参考图反推画风" }}
+                </button>
+                <button
+                  v-if="activeVisualStyle.enabled"
+                  type="button"
+                  class="dw-btn small"
+                  :disabled="Boolean(styleActionBusy) || !(activeVisualStyle.prompt_zh || '').trim()"
+                  title="将上方中文风格设定自动编译为高质量英文画风锁词"
+                  @click="onTranslateStyleZhToEn"
+                >
+                  {{ styleActionBusy === "translate_style" ? "翻译中..." : "🌐 中文风格 → 英文锁词" }}
+                </button>
+                <button
+                  v-if="activeVisualStyle.enabled && visualAssets.length > 0"
+                  type="button"
+                  class="dw-btn small primary"
+                  :disabled="Boolean(styleActionBusy)"
+                  title="立即把当前画风同步更新到全部视觉资产的中英文提示词（自动替换旧风格前缀）"
+                  @click="onSyncStyleToAllAssets"
+                >
+                  {{ styleActionBusy === "sync_style" ? "同步中..." : `⚡ 一键同步到全部资产 (${visualAssets.length})` }}
+                </button>
+              </div>
+              <div v-if="styleRefPreviewUrl || styleActionStatus" class="style-ref-feedback">
+                <img v-if="styleRefPreviewUrl" :src="styleRefPreviewUrl" alt="风格参考图" class="style-ref-thumb" />
+                <span v-if="styleActionStatus" class="style-ref-msg">{{ styleActionStatus }}</span>
+              </div>
               <div v-if="activeVisualStyle.enabled" class="style-editor">
                 <label class="field-label">中文风格设定（供导演审阅与 AI 编剧理解）</label>
                 <textarea
@@ -1142,8 +1194,15 @@
 
           <!-- Tab 2: 资产统筹（2 列自适应网格） -->
           <div v-else-if="activeCenterTab === 'assets'" class="assets-tab-wrap">
+            <input
+              ref="assetRefImageInput"
+              type="file"
+              accept="image/*"
+              style="display: none"
+              @change="onAssetRefImageSelected"
+            />
             <div class="tab-tip">
-              <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。
+              <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。改完画风后可点右上角 <strong>⚡ 同步画风</strong> 一键刷新全部资产。
             </div>
             <div v-if="state.assets.length === 0" class="empty-state-box">
               当前暂无资产。在左侧创意共创台生成剧本后点击「资产统筹 Agent」，或点击右上角「+ 新增资产」手动创建。
@@ -1232,6 +1291,45 @@
                     @input="onAssetPromptZhInput(asset, $event)"
                     @focus="autoResizeTextarea($event)"
                   />
+                  <div v-if="asset.type !== 'voice'" class="asset-ai-craft-bar">
+                    <input
+                      v-model="assetRewriteDirections[asset.asset_id]"
+                      type="text"
+                      class="inline-input asset-dir-input"
+                      placeholder="改写方向（可选）：如加金箔镂空 / 换暖色逆光 / 改造型比例..."
+                      :disabled="Boolean(busyAgentKey)"
+                      @keyup.enter="onRewriteAsset(asset.asset_id, 'expand')"
+                    />
+                    <div class="asset-ai-craft-btns">
+                      <button
+                        type="button"
+                        class="dw-btn small accent"
+                        :disabled="Boolean(busyAgentKey)"
+                        title="在保持全局画风和构图不变的前提下，大幅补充材质、光影、纹样和造型细节"
+                        @click="onRewriteAsset(asset.asset_id, 'expand')"
+                      >
+                        {{ busyAgentKey === `rewrite_asset:expand:${asset.asset_id}` ? "扩写中..." : "✨ AI 扩写细节" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="dw-btn small warn"
+                        :disabled="Boolean(busyAgentKey)"
+                        title="保持全局画风和角色识别特征不变，换一种更有视觉冲击力的造型/配色/结构方向重写"
+                        @click="onRewriteAsset(asset.asset_id, 'reimagine')"
+                      >
+                        {{ busyAgentKey === `rewrite_asset:reimagine:${asset.asset_id}` ? "重写中..." : "🎲 换方向重写" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="dw-btn small"
+                        :disabled="Boolean(busyAgentKey)"
+                        title="上传一张参考图，让多模态视觉模型反推该资产的中英文提示词（自动叠加当前全局画风）"
+                        @click="triggerAssetRefImageUpload(asset.asset_id)"
+                      >
+                        {{ busyAgentKey === `ref_asset:${asset.asset_id}` ? "识图中..." : "🖼 参考图反推" }}
+                      </button>
+                    </div>
+                  </div>
                   <div class="en-prompt-drawer">
                     <button
                       type="button"
@@ -2055,6 +2153,7 @@ import {
   createCharacterDetailAsset,
   createDefaultVisualStyle,
   createVisualStyleFromPreset,
+  syncVisualStyleToAssets,
   type VisualStyleConfig,
   type VisualStylePresetId,
 } from "./visualStyle";
@@ -2129,6 +2228,7 @@ import {
   TARGET_DURATION_OPTIONS,
   addEpisodeUnit,
   addScene,
+  analyzeReferenceImageToPrompt,
   applyHardwareTier,
   batchSyncDirtyZhToEn,
   clearCoCreationMessages,
@@ -2139,6 +2239,7 @@ import {
   getClipsForUnit,
   getScenesForUnit,
   removeEpisodeUnit,
+  rewriteAssetPromptWithAI,
   rewriteSingleScene,
   runAgentForScene,
   sendCoCreationMessage,
@@ -2146,6 +2247,7 @@ import {
   syncSingleItemEnToZh,
   syncSingleItemZhToEn,
   toggleSceneLock,
+  translateVisualStyleZhToEn,
   undoLastAgentRewrite,
   updateSceneScript,
   type DirectorAIConfig,
@@ -2178,6 +2280,35 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function readImageFileAsCompressedDataUrl(file: File, maxDim = 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读取图片文件失败"));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || "");
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl);
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export default Vue.extend({
@@ -2252,6 +2383,11 @@ export default Vue.extend({
       skillAttributions: BUILTIN_SKILL_ATTRIBUTIONS,
       specialistSkills: listSpecialistSkills(),
       sceneRewriteNotes: {} as Record<string, string>,
+      assetRewriteDirections: {} as Record<string, string>,
+      styleActionBusy: "" as string,
+      styleRefPreviewUrl: "" as string,
+      styleActionStatus: "" as string,
+      pendingRefUploadAssetId: "" as string,
       showRawOutput: false as boolean,
       storyboardRunning: false as boolean,
       storyboardAbortRequested: false as boolean,
@@ -2630,6 +2766,167 @@ export default Vue.extend({
         ...curr,
         [field]: value,
       });
+    },
+    async onTranslateStyleZhToEn(): Promise<void> {
+      const curr = this.activeVisualStyle;
+      if (!curr.prompt_zh.trim() || this.styleActionBusy) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.styleActionBusy = "translate_style";
+      this.styleActionStatus = "";
+      try {
+        const res = await translateVisualStyleZhToEn(curr.prompt_zh, this.aiConfig);
+        if (res.ok && res.prompt_en) {
+          this.$set(this.state, "visual_style", {
+            ...curr,
+            prompt_en: res.prompt_en,
+          });
+          this.styleActionStatus = "✓ 已将中文风格编译为英文画风锁词，可点击「⚡ 一键同步到全部资产」生效。";
+          this.exportMessage = "已将中文风格编译为英文画风锁词";
+        } else {
+          this.styleActionStatus = `⚠ ${res.error || "风格翻译失败"}`;
+        }
+      } finally {
+        this.styleActionBusy = "";
+      }
+    },
+    async onSyncStyleToAllAssets(): Promise<void> {
+      if (this.styleActionBusy) return;
+      let curr = this.activeVisualStyle;
+      if (!curr.enabled) {
+        this.exportMessage = "请先开启「全局画面风格强锁」";
+        return;
+      }
+      this.styleActionBusy = "sync_style";
+      this.styleActionStatus = "";
+      try {
+        // 如果英文画风锁词为空或包含中文，且已连接 BYOK，自动先译为英文锁词再同步
+        const needsEnTranslate =
+          Boolean(curr.prompt_zh.trim()) &&
+          (!curr.prompt_en.trim() || /[\u4e00-\u9fff]/.test(curr.prompt_en));
+        if (needsEnTranslate) {
+          this.aiConfig = loadAIConfig() as DirectorAIConfig;
+          if (isAIConfigured(this.aiConfig)) {
+            const tr = await translateVisualStyleZhToEn(curr.prompt_zh, this.aiConfig);
+            if (tr.ok && tr.prompt_en) {
+              curr = { ...curr, prompt_en: tr.prompt_en };
+              this.$set(this.state, "visual_style", curr);
+            }
+          }
+        }
+        const res = syncVisualStyleToAssets(this.state.assets, curr);
+        const msg = `✓ 已将画风「${curr.name_zh}」同步至 ${res.updatedCount} 个视觉资产（已自动替换旧风格前缀）`;
+        this.styleActionStatus = msg;
+        this.exportMessage = msg;
+      } finally {
+        this.styleActionBusy = "";
+      }
+    },
+    triggerStyleRefImageUpload(): void {
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      const input = this.$refs.styleRefImageInput as HTMLInputElement | undefined;
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    },
+    async onStyleRefImageSelected(event: Event): Promise<void> {
+      const input = event.target as HTMLInputElement;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.styleActionBusy = "ref_style";
+      this.styleActionStatus = "正在用多模态视觉模型解析参考图画风...";
+      try {
+        const dataUrl = await readImageFileAsCompressedDataUrl(file);
+        this.styleRefPreviewUrl = dataUrl;
+        const res = await analyzeReferenceImageToPrompt(this.state, this.aiConfig, dataUrl, "style");
+        if (res.ok && (res.prompt_zh || res.prompt_en)) {
+          const nextName = (res.style_name_zh || res.prompt_zh.slice(0, 12) || "参考图画风").trim();
+          this.$set(this.state, "visual_style", {
+            enabled: true,
+            preset_id: "custom",
+            name_zh: nextName,
+            prompt_zh: res.prompt_zh,
+            prompt_en: res.prompt_en,
+          });
+          this.styleActionStatus = `✓ 已从参考图提取画风「${nextName}」！点击「⚡ 一键同步到全部资产」即可应用到现有资产。`;
+          this.exportMessage = `已从参考图反推全局画风：${nextName}`;
+        } else {
+          this.styleActionStatus = `⚠ ${res.error || "参考图画风反推失败"}`;
+        }
+      } catch (err) {
+        this.styleActionStatus = `⚠ 读取或解析参考图失败：${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        this.styleActionBusy = "";
+      }
+    },
+    async onRewriteAsset(assetId: string, mode: "expand" | "reimagine"): Promise<void> {
+      if (this.busyAgentKey) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.busyAgentKey = `rewrite_asset:${mode}:${assetId}`;
+      this.showRawOutput = false;
+      try {
+        const direction = (this.assetRewriteDirections[assetId] || "").trim();
+        const res = await rewriteAssetPromptWithAI(this.state, assetId, mode, this.aiConfig, direction);
+        if (res.ok) {
+          this.exportMessage =
+            mode === "expand"
+              ? `✓ 已为资产 ${assetId} 完成 AI 细节扩写（保留全局画风锁）`
+              : `✓ 已为资产 ${assetId} 换方向重写提示词（保留全局画风锁）`;
+        }
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
+    triggerAssetRefImageUpload(assetId: string): void {
+      if (this.busyAgentKey) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.pendingRefUploadAssetId = assetId;
+      const input = this.$refs.assetRefImageInput as HTMLInputElement | undefined;
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    },
+    async onAssetRefImageSelected(event: Event): Promise<void> {
+      const input = event.target as HTMLInputElement;
+      const file = input.files && input.files[0];
+      const assetId = this.pendingRefUploadAssetId;
+      this.pendingRefUploadAssetId = "";
+      if (!file || !assetId) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      this.busyAgentKey = `ref_asset:${assetId}`;
+      this.showRawOutput = false;
+      try {
+        const dataUrl = await readImageFileAsCompressedDataUrl(file);
+        const res = await analyzeReferenceImageToPrompt(this.state, this.aiConfig, dataUrl, "asset", assetId);
+        if (res.ok) {
+          this.exportMessage = `✓ 已从参考图反推资产 ${assetId} 的中英文提示词（并已叠加当前全局画风）`;
+        }
+      } catch (err) {
+        this.state.lastAgentError = {
+          role: "asset_coordinator",
+          message: `参考图反推失败：${err instanceof Error ? err.message : String(err)}`,
+        };
+      } finally {
+        this.busyAgentKey = "";
+      }
     },
     hasDetailAsset(assetId: string): boolean {
       const detailId = `${assetId.replace(/_detail$/i, "")}_detail`;
@@ -5185,5 +5482,60 @@ export default Vue.extend({
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+}
+
+.style-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.style-ref-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.style-ref-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  flex: none;
+}
+
+.style-ref-msg {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--pa-text-1);
+}
+
+.asset-ai-craft-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.asset-dir-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.asset-ai-craft-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 </style>
