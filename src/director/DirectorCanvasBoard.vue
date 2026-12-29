@@ -54,6 +54,17 @@
         </button>
 
         <button
+          v-if="missingZhCount > 0"
+          type="button"
+          class="cb-btn accent"
+          :disabled="zhBackfillRunning || !aiConfig || !aiConfig.apiKey"
+          :title="aiConfig && aiConfig.apiKey ? `将 ${missingZhCount} 条英文提示词一键翻译补齐为中文` : '请先在右上角配置 AI 模型 API Key'"
+          @click="onBatchBackfillZh"
+        >
+          {{ zhBackfillRunning ? `译中文中 ${zhBackfillProgress}...` : `🌐 补齐中文 (${missingZhCount})` }}
+        </button>
+
+        <button
           v-if="batchRunning"
           type="button"
           class="cb-btn danger"
@@ -248,6 +259,15 @@
               >
                 编辑词
               </button>
+              <button
+                v-if="!asset.prompt_zh && asset.prompt"
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="zhBackfillRunning || !aiConfig || !aiConfig.apiKey"
+                @click="onSingleBackfillZh('asset', asset.asset_id)"
+              >
+                🌐 译中文
+              </button>
             </div>
           </div>
           <span class="cb-port cb-port-out" />
@@ -308,6 +328,15 @@
               >
                 编辑词
               </button>
+              <button
+                v-if="!clip.prompt_zh && clip.prompt"
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="zhBackfillRunning || !aiConfig || !aiConfig.apiKey"
+                @click="onSingleBackfillZh('clip', clip.clip_id)"
+              >
+                🌐 译中文
+              </button>
             </div>
           </div>
         </section>
@@ -319,6 +348,7 @@
 <script lang="ts">
 import Vue, { type PropType } from "vue";
 
+import { enforceCharacterTurnaroundPrompt } from "./agentParser";
 import {
   buildAutoCanvasLayout,
   clampZoom,
@@ -343,7 +373,14 @@ import {
   type ProjectMediaScan,
 } from "./comfyBridge";
 import type { ManifestAsset } from "./schema";
-import type { DirectorClip, DirectorScene, DirectorWorkspaceState } from "./state";
+import {
+  batchBackfillMissingZh,
+  syncSingleItemEnToZh,
+  type DirectorAIConfig,
+  type DirectorClip,
+  type DirectorScene,
+  type DirectorWorkspaceState,
+} from "./state";
 
 export default Vue.extend({
   name: "DirectorCanvasBoard",
@@ -368,6 +405,10 @@ export default Vue.extend({
       type: Array as PropType<DirectorScene[]>,
       required: true,
     },
+    aiConfig: {
+      type: Object as PropType<DirectorAIConfig | null>,
+      default: null,
+    },
   },
   data() {
     return {
@@ -389,6 +430,8 @@ export default Vue.extend({
       batchRunning: false as boolean,
       batchAbortRequested: false as boolean,
       batchProgressText: "" as string,
+      zhBackfillRunning: false as boolean,
+      zhBackfillProgress: "" as string,
       noticeText: "" as string,
       noticeKind: "info" as "info" | "ok" | "warn" | "danger",
       isPanning: false as boolean,
@@ -422,6 +465,11 @@ export default Vue.extend({
     },
     missingClips(): DirectorClip[] {
       return this.activeClips.filter((c) => !this.clipVideoRelPath(c.clip_id));
+    },
+    missingZhCount(): number {
+      const aCount = this.activeAssets.filter((a) => !a.prompt_zh?.trim() && Boolean(a.prompt?.trim())).length;
+      const cCount = this.activeClips.filter((c) => !c.prompt_zh?.trim() && Boolean(c.prompt?.trim())).length;
+      return aCount + cCount;
     },
   },
   watch: {
@@ -631,8 +679,9 @@ export default Vue.extend({
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
       this.runningCardId = `asset:${asset.asset_id}`;
       try {
-        const promptText = (asset.prompt || asset.prompt_zh || "").trim();
-        if (!promptText) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
+        const rawPrompt = (asset.prompt || asset.prompt_zh || "").trim();
+        if (!rawPrompt) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
+        const promptText = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
         const submitted = await requestGenerateAsset(
           {
             project_root: this.projectRoot.trim(),
@@ -786,6 +835,51 @@ export default Vue.extend({
     onAbortQueue(): void {
       this.batchAbortRequested = true;
       this.setNotice("正在停止队列，当前步骤结束后将不再提交后续任务...", "warn");
+    },
+    async onSingleBackfillZh(itemType: "asset" | "clip", itemId: string): Promise<void> {
+      if (!this.aiConfig?.apiKey) {
+        this.setNotice("请先在右上角「配置 AI 模型」填入 API Key 再翻译中文", "warn");
+        return;
+      }
+      this.zhBackfillRunning = true;
+      this.zhBackfillProgress = "1/1";
+      try {
+        const res = await syncSingleItemEnToZh(this.state, itemType, itemId, this.aiConfig);
+        if (res.ok) {
+          this.setNotice(`已补齐 ${itemId} 的中文描述`, "ok");
+        } else {
+          this.setNotice(res.error || "翻译失败", "danger");
+        }
+      } finally {
+        this.zhBackfillRunning = false;
+        this.zhBackfillProgress = "";
+      }
+    },
+    async onBatchBackfillZh(): Promise<void> {
+      if (!this.aiConfig?.apiKey) {
+        this.setNotice("请先在右上角「配置 AI 模型」填入 API Key 再批量补齐中文", "warn");
+        return;
+      }
+      this.zhBackfillRunning = true;
+      this.zhBackfillProgress = "0/0";
+      try {
+        const res = await batchBackfillMissingZh(this.state, this.aiConfig, {
+          itemType: "all",
+          scope: this.activeUnitId ? "active_unit" : "all",
+          onProgress: ({ current, total }) => {
+            this.zhBackfillProgress = `${current}/${total}`;
+          },
+        });
+        this.setNotice(
+          res.failedIds.length > 0
+            ? `已补齐 ${res.syncedCount} 条中文，${res.failedIds.length} 条失败`
+            : `已为全部 ${res.syncedCount} 条缺失项补齐中文描述`,
+          res.failedIds.length > 0 ? "warn" : "ok",
+        );
+      } finally {
+        this.zhBackfillRunning = false;
+        this.zhBackfillProgress = "";
+      }
     },
   },
 });

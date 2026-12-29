@@ -2,12 +2,14 @@ import axios from "axios";
 
 import {
   buildAgentSystemPrompt,
+  buildEnToZhTranslatorUserPrompt,
   buildEpisodePlannerUserPrompt,
   buildProjectAssetUserPrompt,
   buildSceneExpanderUserPrompt,
   buildSceneStoryboardUserPrompt,
   buildUnitBeatPlannerUserPrompt,
   buildZhToEnCompilerUserPrompt,
+  enforceCharacterTurnaroundPrompt,
   extractJsonPayload,
   normalizeClipsFromAgent,
 } from "./agentParser";
@@ -1318,10 +1320,11 @@ export async function extractAllProjectAssets(
 
       const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : cleanId;
       const tier: "hero" | "transient" = obj.tier === "transient" ? "transient" : "hero";
-      const prompt =
+      const rawPrompt =
         typeof obj.prompt === "string" && obj.prompt.trim()
           ? obj.prompt.trim()
           : `Cinematic ${assetType} visual asset for ${name}, consistent lighting`;
+      const prompt = enforceCharacterTurnaroundPrompt(assetType, cleanId, rawPrompt);
       const promptZh =
         typeof obj.prompt_zh === "string" && obj.prompt_zh.trim()
           ? obj.prompt_zh.trim()
@@ -1926,7 +1929,9 @@ export async function syncSingleItemZhToEn(
       return { ok: false, itemType, itemId, error: msg };
     }
 
-    target.prompt = compiled;
+    target.prompt = asset
+      ? enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, compiled)
+      : compiled;
     target.prompt_zh_dirty = false;
     pushLog(
       state,
@@ -1997,6 +2002,158 @@ export async function batchSyncDirtyZhToEn(
       itemId: item.itemId,
     });
     const res = await syncSingleItemZhToEn(state, item.itemType, item.itemId, aiConfig, {
+      customSkill: options?.customSkill,
+      callLLM: options?.callLLM,
+    });
+    if (res.ok) {
+      syncedCount += 1;
+    } else {
+      failedIds.push(item.itemId);
+    }
+  }
+
+  return { syncedCount, failedIds, aborted };
+}
+
+export async function syncSingleItemEnToZh(
+  state: DirectorWorkspaceState,
+  itemType: "asset" | "clip",
+  itemId: string,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    customSkill?: string | null;
+    callLLM?: LLMCallFn;
+  },
+): Promise<SyncSingleZhToEnResult> {
+  state.lastAgentError = null;
+  const asset = itemType === "asset" ? state.assets.find((a) => a.asset_id === itemId) : undefined;
+  const clip = itemType === "clip" ? state.clips.find((c) => c.clip_id === itemId) : undefined;
+  const target = asset || clip;
+
+  if (!target) {
+    return { ok: false, itemType, itemId, error: `未找到目标 ${itemType}: ${itemId}` };
+  }
+
+  const promptEn = (target.prompt || "").trim();
+  if (!promptEn) {
+    return { ok: false, itemType, itemId, error: "英文提示词为空，无法翻译为中文" };
+  }
+
+  if (!isBYOKReady(aiConfig)) {
+    const msg = "请先点击右上角「配置 AI 模型」填入 API Key，再将英文提示词翻译为中文。";
+    state.lastAgentError = {
+      role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      scene_id: clip?.scene_id ?? null,
+      message: msg,
+    };
+    return { ok: false, itemType, itemId, error: msg };
+  }
+
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  const displayName = asset ? asset.name || asset.asset_id : clip!.clip_id;
+  const userPrompt = buildEnToZhTranslatorUserPrompt({
+    itemType,
+    assetType: asset?.type,
+    name: displayName,
+    promptEn,
+  });
+
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      {
+        role: "system",
+        content:
+          "你是专业影视分镜与美术双语翻译助手。请将用户提供的英文提示词精准翻译为自然易改的中文描述，仅输出严格 JSON：{\"prompt_zh\":\"...\"}。",
+      },
+      { role: "user", content: userPrompt },
+    ]);
+    const parsed = extractJsonPayload<{ prompt_zh?: string }>(raw);
+    const zh =
+      parsed.ok && typeof parsed.data?.prompt_zh === "string"
+        ? parsed.data.prompt_zh.trim()
+        : "";
+    if (!zh) {
+      const msg = `英文译中解析失败：${parsed.ok ? "缺少 prompt_zh 字段" : parsed.error}`;
+      state.lastAgentError = {
+        role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+        scene_id: clip?.scene_id ?? null,
+        message: msg,
+        rawText: parsed.ok ? raw : parsed.rawText,
+      };
+      return { ok: false, itemType, itemId, error: msg };
+    }
+
+    target.prompt_zh = zh;
+    target.prompt_zh_dirty = false;
+    pushLog(
+      state,
+      itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      clip?.scene_id ?? null,
+      "byok",
+      `已为${itemType === "asset" ? "资产" : "分镜"} ${displayName} 补齐中文画面描述`,
+    );
+    return { ok: true, itemType, itemId, prompt: zh };
+  } catch (err) {
+    const msg = `英文译中请求失败：${err instanceof Error ? err.message : String(err)}`;
+    state.lastAgentError = {
+      role: itemType === "asset" ? "asset_coordinator" : "storyboard_director",
+      scene_id: clip?.scene_id ?? null,
+      message: msg,
+    };
+    return { ok: false, itemType, itemId, error: msg };
+  }
+}
+
+export async function batchBackfillMissingZh(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: {
+    itemType?: "asset" | "clip" | "all";
+    scope?: "active_unit" | "all";
+    customSkill?: string | null;
+    onProgress?: (ev: BatchZhToEnProgress) => void;
+    shouldAbort?: () => boolean;
+    callLLM?: LLMCallFn;
+  },
+): Promise<BatchZhToEnResult> {
+  const filterType = options?.itemType ?? "all";
+  const scope = options?.scope ?? "all";
+  const queue: Array<{ itemType: "asset" | "clip"; itemId: string }> = [];
+
+  if (filterType === "all" || filterType === "asset") {
+    for (const a of state.assets) {
+      if (!a.prompt_zh?.trim() && a.prompt?.trim()) {
+        queue.push({ itemType: "asset", itemId: a.asset_id });
+      }
+    }
+  }
+  if (filterType === "all" || filterType === "clip") {
+    const candidateClips =
+      scope === "active_unit" ? getClipsForUnit(state, state.active_unit_id) : state.clips;
+    for (const c of candidateClips) {
+      if (!c.prompt_zh?.trim() && c.prompt?.trim()) {
+        queue.push({ itemType: "clip", itemId: c.clip_id });
+      }
+    }
+  }
+
+  let syncedCount = 0;
+  const failedIds: string[] = [];
+  let aborted = false;
+
+  for (let i = 0; i < queue.length; i += 1) {
+    if (options?.shouldAbort?.()) {
+      aborted = true;
+      break;
+    }
+    const item = queue[i];
+    options?.onProgress?.({
+      current: i + 1,
+      total: queue.length,
+      itemType: item.itemType,
+      itemId: item.itemId,
+    });
+    const res = await syncSingleItemEnToZh(state, item.itemType, item.itemId, aiConfig, {
       customSkill: options?.customSkill,
       callLLM: options?.callLLM,
     });

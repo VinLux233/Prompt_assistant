@@ -197,6 +197,7 @@
       :active-assets="state.assets"
       :active-clips="visibleClips"
       :active-scenes="visibleScenes"
+      :ai-config="aiConfig"
       @update-layout="onCanvasLayoutUpdate"
       @edit-asset-prompt="onCanvasEditAsset"
       @edit-clip-prompt="onCanvasEditClip"
@@ -887,6 +888,15 @@
                       <span>英文模型提示词（发给 ComfyUI）</span>
                       <span v-if="asset.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
                     </button>
+                    <button
+                      v-if="!asset.prompt_zh && asset.prompt"
+                      type="button"
+                      class="dw-btn small accent"
+                      :disabled="zhSyncRunning"
+                      @click="onSingleEnToZh('asset', asset.asset_id)"
+                    >
+                      🌐 译为中文
+                    </button>
                     <textarea
                       v-if="isEnPromptExpanded(`asset:${asset.asset_id}`, !asset.prompt_zh)"
                       v-model="asset.prompt"
@@ -1132,6 +1142,15 @@
                   <span>{{ isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh) ? "▾" : "▸" }}</span>
                   <span>英文模型提示词（发给 ComfyUI）</span>
                   <span v-if="clip.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
+                </button>
+                <button
+                  v-if="!clip.prompt_zh && clip.prompt"
+                  type="button"
+                  class="dw-btn small accent"
+                  :disabled="zhSyncRunning"
+                  @click="onSingleEnToZh('clip', clip.clip_id)"
+                >
+                  🌐 译为中文
                 </button>
                 <textarea
                   v-if="isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh)"
@@ -1650,6 +1669,7 @@ import {
   runAgentForScene,
   sendCoCreationMessage,
   syncCoCreationToEpisodeUnits,
+  syncSingleItemEnToZh,
   syncSingleItemZhToEn,
   toggleSceneLock,
   undoLastAgentRewrite,
@@ -1896,6 +1916,14 @@ export default Vue.extend({
     onCanvasEditClip(_clipId: string): void {
       this.viewMode = "list";
       this.activeCenterTab = "clips";
+    },
+    async onSingleEnToZh(itemType: "asset" | "clip", itemId: string): Promise<void> {
+      this.zhSyncRunning = true;
+      try {
+        await syncSingleItemEnToZh(this.state, itemType, itemId, this.aiConfig);
+      } finally {
+        this.zhSyncRunning = false;
+      }
     },
     formatSavedTime(iso: string): string {
       if (!iso) return "";

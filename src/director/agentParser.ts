@@ -144,6 +144,34 @@ export function buildSceneExpanderUserPrompt(input: {
   return parts.join("\n\n");
 }
 
+export const CHARACTER_TURNAROUND_EN_PREFIX =
+  "Character turnaround reference sheet, horizontal 16:9 layout showing THREE identical full-body standing figures of the SAME character side by side in one row from left to right: left figure facing front view, center figure facing 90-degree side profile view, right figure facing back view, all three figures aligned head-to-toe at the exact same height with full shoes visible, clean neutral light-gray studio background, no text labels.";
+
+export function enforceCharacterTurnaroundPrompt(
+  assetType: string,
+  assetId: string,
+  prompt: string,
+): string {
+  const trimmed = (prompt || "").trim();
+  if (!trimmed) return trimmed;
+  if (assetType !== "character") return trimmed;
+  if (/_detail$/i.test(assetId || "")) return trimmed;
+
+  // Strip conflicting vertical single-portrait framing phrases from turnaround prompts
+  const cleaned = trimmed
+    .replace(/,?\s*9:16\s+vertical\s+composition\.?/gi, "")
+    .replace(/,?\s*vertical\s+9:16\s+composition\.?/gi, "")
+    .replace(/,?\s*9:16\s*竖屏构图[，。,.]?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (/THREE\s+identical\s+full-body\s+standing\s+figures/i.test(cleaned)) {
+    return cleaned;
+  }
+
+  return `${CHARACTER_TURNAROUND_EN_PREFIX} ${cleaned}`;
+}
+
 export function buildProjectAssetUserPrompt(input: {
   title: string;
   genre_preset: GenrePreset;
@@ -163,7 +191,8 @@ export function buildProjectAssetUserPrompt(input: {
     `项目标题：${input.title}`,
     `体裁与画幅：${input.genre_preset} / ${aspect} / 硬件档位 ${input.hardware_tier}`,
     `创意简报：${input.creative_brief || "(无)"}`,
-    `资产构图硬要求：角色=全身三视图(full-body turnaround sheet, front/side/back, 禁半身像) + 核心主角按需补 <char_id>_detail 定妆细节板；场景=大广角全场景建立镜头(ultra-wide establishing vista)；道具=微距清晰主体。`,
+    `资产构图硬要求：角色主定妆卡（非 _detail）必须采用 16:9 横向全身三视图（full-body turnaround sheet，同一角色左中右三人等高并排全身站立：左侧正面、中间90度正侧面、右侧背面，头到脚完整入画，严禁写成 9:16 竖屏单人像）；核心主角可按需补 <char_id>_detail 定妆细节板；场景=大广角全场景建立镜头(ultra-wide establishing vista)；道具=微距清晰主体。`,
+    `双语必填要求：每条资产必须同时输出准确可读的中文画面描述 prompt_zh 与完整英文自然段 prompt，严禁省略 prompt_zh。`,
     `已有资产 ID（请勿重复修改，仅补充缺失资产）：${input.existingAssetIds.join(", ") || "无"}`,
     `全剧场次清单（共 ${input.scenes.length} 场）：\n${sceneLines}`,
   ].join("\n\n");
@@ -227,7 +256,7 @@ export function buildZhToEnCompilerUserPrompt(input: {
       : "单镜分镜（clip）";
   const craftHint =
     input.itemType === "asset" && input.assetType === "character"
-      ? "构图要求：若非细节板，请确保保持全身三视图（front/side/back full-body turnaround sheet, head-to-toe），严禁退化为半身像。"
+      ? "构图要求：若非 _detail 细节板，必须保持 16:9 横向全身三视图（THREE identical full-body standing figures side by side: left front view, center 90-degree side profile, right back view, head-to-toe），严禁退化为单人像或 9:16 竖屏构图。"
       : input.itemType === "asset" && input.assetType === "scene"
         ? "构图要求：保持大广角全场景建立镜头（ultra-wide establishing vista）与空间纵深比例尺。"
         : "构图要求：保持统一影调与电影质感，严禁画面中出现乱码文字。";
@@ -244,6 +273,24 @@ export function buildZhToEnCompilerUserPrompt(input: {
     craftHint,
     `用户修改后的中文画面描述：\n${input.promptZh}`,
     outputRequirement,
+  ].join("\n\n");
+}
+
+export function buildEnToZhTranslatorUserPrompt(input: {
+  itemType: "asset" | "clip";
+  assetType?: string;
+  name: string;
+  promptEn: string;
+}): string {
+  const typeLabel =
+    input.itemType === "asset"
+      ? `视觉资产（type=${input.assetType || "prop"}）`
+      : "单镜分镜（clip）";
+  return [
+    `目标类型：${typeLabel} | 名称/编号：${input.name}`,
+    "任务：将下面的英文提示词准确翻译为自然、通俗、便于导演直接修改的中文画面与声音描述。",
+    "要求：保留所有景别、三视图/构图、角色外貌服装细节、光影影调、动作与环境音信息；仅输出严格 JSON：{\"prompt_zh\":\"...\"}，不要输出多余说明。",
+    `英文原文：\n${input.promptEn}`,
   ].join("\n\n");
 }
 
