@@ -2,6 +2,7 @@ import type { StorageLike } from "./storage";
 
 export const DEFAULT_COMFY_BRIDGE_URL = "http://127.0.0.1:8188";
 export const PROJECT_ROOT_STORAGE_KEY = "director_local_project_root_v1";
+export const PARENT_DIR_STORAGE_KEY = "director_local_parent_dir_v1";
 
 export interface BridgePingResult {
   online: boolean;
@@ -134,6 +135,26 @@ export function saveProjectRoot(projectId: string, projectRoot: string, storage?
       raw && raw.trim().startsWith("{") ? JSON.parse(raw) : {};
     parsed[projectId] = projectRoot.trim();
     target.setItem(PROJECT_ROOT_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSavedParentDir(storage?: StorageLike): string {
+  const target = resolveStorage(storage);
+  if (!target) return "";
+  try {
+    return (target.getItem(PARENT_DIR_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function saveParentDir(parentDir: string, storage?: StorageLike): void {
+  const target = resolveStorage(storage);
+  if (!target) return;
+  try {
+    target.setItem(PARENT_DIR_STORAGE_KEY, parentDir.trim());
   } catch {
     // Ignore storage errors
   }

@@ -1,9 +1,167 @@
 <template>
-  <div class="DirectorWorkspace" :class="{ 'canvas-mode': viewMode === 'canvas' }">
+  <div class="DirectorWorkspace" :class="{ 'canvas-mode': viewMode === 'canvas' && !showProjectHub }">
+    <!-- 第一层：立项与工程启动大厅（首次切入导演工作台或点击「项目大厅/+ 新建」展示） -->
+    <section v-if="showProjectHub" class="dw-hub-shell">
+      <div class="dw-hub-grid">
+        <!-- 左侧：已有工程列表 -->
+        <div class="glass-island dw-hub-panel">
+          <div class="dw-hub-head">
+            <h2>📂 已有本地工程</h2>
+            <button type="button" class="dw-btn small accent" @click="triggerImportFile">
+              导入已有 JSON
+            </button>
+            <input
+              ref="importInput"
+              type="file"
+              accept=".json,application/json"
+              style="display: none"
+              @change="onImportFileSelected"
+            />
+          </div>
+          <div v-if="projects.length === 0" class="empty-state-box">
+            暂无已有工程，请在右侧填好名称与工程目录立项。
+          </div>
+          <div v-else class="dw-hub-project-list">
+            <button
+              v-for="p in projects"
+              :key="p.project_id"
+              type="button"
+              class="dw-hub-project-card"
+              :class="{ active: p.project_id === state.project_id }"
+              @click="onOpenProjectFromHub(p.project_id)"
+            >
+              <div class="hub-proj-top">
+                <strong>{{ p.title || p.project_id }}</strong>
+                <span class="mono-tag">{{ p.project_id }}</span>
+              </div>
+              <div class="hub-proj-meta">
+                <span>{{ genreLabels[p.genre_preset] || p.genre_preset }}</span>
+                <span>更新 {{ formatSavedTime(p.updatedAt) }}</span>
+              </div>
+              <div v-if="getSavedRootForProject(p.project_id)" class="hub-proj-path">
+                📁 {{ getSavedRootForProject(p.project_id) }}
+              </div>
+            </button>
+          </div>
+          <div class="dw-hub-footer">
+            <button
+              v-if="state.project_id"
+              type="button"
+              class="dw-btn small"
+              @click="showProjectHub = false"
+            >
+              直接继续当前工程 ({{ state.title || state.project_id }}) →
+            </button>
+          </div>
+        </div>
+
+        <!-- 右侧：新建工程立项写盘（只填一次，后续全程自动记忆） -->
+        <div class="glass-island dw-hub-panel">
+          <div class="dw-hub-head">
+            <h2>🚀 新建工程立项</h2>
+            <span
+              class="status-pill"
+              :class="hubBridgeOnline ? 'ok' : 'muted'"
+              style="cursor: pointer"
+              @click="refreshHubBridgePing"
+            >
+              {{ hubBridgeOnline ? "● 本机 ComfyUI 已连接（可直接建盘）" : "○ 离线模式（点击重试连接）" }}
+            </span>
+          </div>
+
+          <div class="dw-hub-form">
+            <label class="hub-field">
+              <span>项目标题</span>
+              <input
+                v-model="hubForm.title"
+                type="text"
+                class="inline-input"
+                placeholder="例如：地底太阳"
+              />
+            </label>
+            <label class="hub-field">
+              <span>项目 ID（英文/数字/下划线，用作工程文件夹名）</span>
+              <input
+                v-model="hubForm.project_id"
+                type="text"
+                class="inline-input"
+                placeholder="例如：solar_underground"
+              />
+            </label>
+            <div class="hub-row-2">
+              <label class="hub-field">
+                <span>体裁 Preset</span>
+                <select v-model="hubForm.genre_preset" class="mini-select">
+                  <option v-for="g in genrePresets" :key="g" :value="g">{{ genreLabels[g] }}</option>
+                </select>
+              </label>
+              <label class="hub-field">
+                <span>全局画面风格（可随时改）</span>
+                <select v-model="hubForm.visual_style_preset" class="mini-select">
+                  <option value="none">未锁定（自由发挥）</option>
+                  <option
+                    v-for="preset in visualStylePresets"
+                    :key="preset.preset_id"
+                    :value="preset.preset_id"
+                  >
+                    {{ preset.name_zh }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <label class="hub-field">
+              <span>HDD 工程存放父目录（设置一次后自动记忆，无需每次导 ZIP）</span>
+              <input
+                v-model="hubForm.parent_dir"
+                type="text"
+                class="inline-input"
+                placeholder="例如：您的硬盘视频项目根目录（仅存在本机浏览器）"
+              />
+              <small v-if="hubForm.parent_dir.trim() && hubForm.project_id.trim()" class="hub-path-preview">
+                将自动创建工程目录：<code>{{ hubForm.parent_dir.trim().replace(/[\\/]+$/, "") }}\{{ hubForm.project_id.trim() }}</code>
+              </small>
+            </label>
+
+            <div v-if="hubError" class="dw-float-banner danger">{{ hubError }}</div>
+
+            <div class="hub-submit-row">
+              <button
+                type="button"
+                class="dw-btn primary"
+                :disabled="hubCreating"
+                @click="onCreateProjectFromHub(true)"
+              >
+                {{
+                  hubCreating
+                    ? "正在创建工程目录..."
+                    : hubBridgeOnline && hubForm.parent_dir.trim()
+                      ? "📁 创建本地工程文件夹并进入 →"
+                      : "✨ 创建工程并进入工作台 →"
+                }}
+              </button>
+              <button
+                v-if="hubBridgeOnline && hubForm.parent_dir.trim()"
+                type="button"
+                class="dw-btn small"
+                :disabled="hubCreating"
+                @click="onCreateProjectFromHub(false)"
+              >
+                仅在浏览器创建（暂不写盘）
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <template v-else>
     <!-- 顶部合一工具栏（1 行紧凑玻璃条） -->
     <header class="dw-topbar glass-island">
       <div class="topbar-left">
         <span class="dw-badge">🎬 v1.1</span>
+        <button type="button" class="dw-btn small" title="返回立项与工程启动大厅" @click="openProjectHub">
+          📂 项目大厅
+        </button>
         <div class="dw-view-switch" role="tablist" aria-label="视图模式">
           <button
             type="button"
@@ -1660,6 +1818,7 @@
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -1674,6 +1833,15 @@ import {
 } from "../services/nlEngineService";
 import DirectorCanvasBoard from "./DirectorCanvasBoard.vue";
 import type { CanvasLayoutState } from "./canvasLayout";
+import {
+  DEFAULT_COMFY_BRIDGE_URL,
+  loadSavedParentDir,
+  loadSavedProjectRoot,
+  pingBridge,
+  requestInitProject,
+  saveParentDir,
+  saveProjectRoot,
+} from "./comfyBridge";
 import {
   VISUAL_STYLE_PRESETS,
   createCharacterDetailAsset,
@@ -1733,6 +1901,7 @@ import {
   HARDWARE_TIERS,
   REF2VA_MAX_REFS,
   type AssetType,
+  type GenrePreset,
   type HardwareTier,
   type LintResult,
   type ManifestAsset,
@@ -1813,6 +1982,17 @@ export default Vue.extend({
     return {
       state: initial as DirectorWorkspaceState,
       projects: listProjects() as ProjectSummary[],
+      showProjectHub: true as boolean,
+      hubBridgeOnline: false as boolean,
+      hubCreating: false as boolean,
+      hubError: "" as string,
+      hubForm: {
+        title: "" as string,
+        project_id: `proj_${new Date().toISOString().slice(5, 10).replace("-", "")}` as string,
+        genre_preset: "short_drama" as GenrePreset,
+        visual_style_preset: "cinematic_live" as VisualStylePresetId,
+        parent_dir: loadSavedParentDir() as string,
+      },
       viewMode: "list" as "list" | "canvas",
       activeCenterTab: "scenes" as "style" | "scenes" | "assets" | "clips",
       visualStylePresets: VISUAL_STYLE_PRESETS,
@@ -1891,6 +2071,7 @@ export default Vue.extend({
     };
   },
   mounted(): void {
+    this.refreshHubBridgePing();
     this.unsubscribeBridge = subscribeBridgePrompt((payload) => {
       this.pendingBridge = payload;
       if (payload && !this.bridgeTargetKey) {
@@ -2008,6 +2189,84 @@ export default Vue.extend({
   methods: {
     onCanvasLayoutUpdate(layout: CanvasLayoutState): void {
       this.$set(this.state, "canvas_layout", layout);
+    },
+    async refreshHubBridgePing(): Promise<void> {
+      const res = await pingBridge(DEFAULT_COMFY_BRIDGE_URL);
+      this.hubBridgeOnline = res.online;
+    },
+    openProjectHub(): void {
+      this.projects = listProjects();
+      this.hubError = "";
+      this.hubForm.parent_dir = loadSavedParentDir() || this.hubForm.parent_dir;
+      this.showProjectHub = true;
+      this.refreshHubBridgePing();
+    },
+    getSavedRootForProject(projectId: string): string {
+      return loadSavedProjectRoot(projectId);
+    },
+    onOpenProjectFromHub(projectId: string): void {
+      const loaded = loadProjectSnapshot(projectId);
+      if (loaded) {
+        this.suppressAutoSave = true;
+        this.state = loaded;
+        this.activeSceneId = loaded.scenes[0]?.scene_id || "SC01";
+        this.projects = listProjects();
+        this.$nextTick(() => {
+          this.suppressAutoSave = false;
+        });
+      }
+      this.showProjectHub = false;
+    },
+    async onCreateProjectFromHub(writeToDisk: boolean): Promise<void> {
+      this.hubError = "";
+      const cleanId = (this.hubForm.project_id || "").trim().replace(/[^A-Za-z0-9_-]+/g, "_");
+      if (!cleanId) {
+        this.hubError = "请填写合法的项目 ID（仅限英文、数字、下划线或短横线）";
+        return;
+      }
+      const title = (this.hubForm.title || "").trim() || cleanId;
+      const blank = createBlankProject(cleanId);
+      blank.title = title;
+      blank.genre_preset = this.hubForm.genre_preset;
+      blank.visual_style = createVisualStyleFromPreset(this.hubForm.visual_style_preset);
+
+      const parentDir = (this.hubForm.parent_dir || "").trim();
+      if (parentDir) {
+        saveParentDir(parentDir);
+      }
+
+      if (writeToDisk && this.hubBridgeOnline && parentDir) {
+        this.hubCreating = true;
+        try {
+          const manifest = buildScopedManifest(blank, "all");
+          const res = await requestInitProject(
+            {
+              parent_dir: parentDir,
+              project_id: cleanId,
+              manifest: manifest as unknown as Record<string, unknown>,
+              script_md: `# ${title}\n`,
+            },
+            DEFAULT_COMFY_BRIDGE_URL,
+          );
+          saveProjectRoot(cleanId, res.project_root);
+        } catch (err) {
+          this.hubError = `本地建盘失败：${err instanceof Error ? err.message : String(err)}`;
+          this.hubCreating = false;
+          return;
+        } finally {
+          this.hubCreating = false;
+        }
+      }
+
+      this.suppressAutoSave = true;
+      this.state = blank;
+      saveProjectSnapshot(blank);
+      this.projects = listProjects();
+      this.activeSceneId = "SC01";
+      this.showProjectHub = false;
+      this.$nextTick(() => {
+        this.suppressAutoSave = false;
+      });
     },
     onUpdateVisualStyle(style: VisualStyleConfig): void {
       this.$set(this.state, "visual_style", style);
@@ -4292,5 +4551,124 @@ export default Vue.extend({
 
 .narration-field span {
   white-space: nowrap;
+}
+
+.dw-hub-shell {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dw-hub-grid {
+  width: 100%;
+  max-width: 1120px;
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.25fr);
+  gap: 16px;
+}
+
+.dw-hub-panel {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dw-hub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dw-hub-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.dw-hub-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.dw-hub-project-card {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dw-hub-project-card:hover,
+.dw-hub-project-card.active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.hub-proj-top,
+.hub-proj-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.hub-proj-meta {
+  opacity: 0.72;
+  font-size: 11px;
+}
+
+.hub-proj-path {
+  font-size: 11px;
+  font-family: monospace;
+  opacity: 0.78;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-hub-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hub-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.hub-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.hub-path-preview {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.hub-submit-row,
+.dw-hub-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 </style>
