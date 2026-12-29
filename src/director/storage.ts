@@ -50,6 +50,7 @@ export interface StoredProjectSnapshot {
   agent_logs: DirectorAgentLog[];
   coCreationMessages: CoCreationMessage[];
   unified_script?: string;
+  local_project_root?: string;
   visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
   updatedAt: string;
@@ -196,6 +197,7 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
       })),
     ),
     ...(state.unified_script !== undefined ? { unified_script: String(state.unified_script) } : {}),
+    ...(state.local_project_root ? { local_project_root: String(state.local_project_root) } : {}),
     ...(state.visual_style ? { visual_style: deepClone(state.visual_style) } : {}),
     ...(state.canvas_layout ? { canvas_layout: deepClone(state.canvas_layout) } : {}),
     updatedAt: new Date().toISOString(),
@@ -221,6 +223,7 @@ function hydrateSnapshot(snap: StoredProjectSnapshot): DirectorWorkspaceState {
     agent_logs: deepClone(snap.agent_logs || []),
     coCreationMessages: deepClone(snap.coCreationMessages || []),
     ...(snap.unified_script !== undefined ? { unified_script: String(snap.unified_script) } : {}),
+    ...(snap.local_project_root ? { local_project_root: String(snap.local_project_root) } : {}),
     ...(snap.visual_style ? { visual_style: deepClone(snap.visual_style) } : {}),
     ...(snap.canvas_layout ? { canvas_layout: deepClone(snap.canvas_layout) } : {}),
     lastAgentUndo: null,

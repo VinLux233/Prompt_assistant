@@ -138,6 +138,7 @@ export interface DirectorWorkspaceState {
   agent_logs: DirectorAgentLog[];
   coCreationMessages: CoCreationMessage[];
   unified_script?: string;
+  local_project_root?: string;
   visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
   lastAgentUndo: SceneUndoSnapshot | null;

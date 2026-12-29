@@ -552,6 +552,7 @@ import {
   VIDEO_RESOLUTION_PRESETS,
   applyVideoResolutionPresetToClips,
   buildMediaUrl,
+  loadSavedParentDir,
   loadSavedProjectRoot,
   pingBridge,
   pollJobUntilDone,
@@ -616,7 +617,13 @@ export default Vue.extend({
       bridgeUrl: DEFAULT_COMFY_BRIDGE_URL,
       bridgeOnline: false as boolean,
       bridgeStatusDetail: "点击重新检测本机 ComfyUI (127.0.0.1:8188)" as string,
-      projectRoot: loadSavedProjectRoot(this.state.project_id) as string,
+      projectRoot: (
+        this.state.local_project_root ||
+        loadSavedProjectRoot(this.state.project_id) ||
+        (loadSavedParentDir() && this.state.project_id
+          ? `${loadSavedParentDir().replace(/[\\/]+$/, "")}\\${this.state.project_id}`
+          : "")
+      ) as string,
       mediaScan: { project_root: "", assets: {}, clips: {}, rough_cut: null } as ProjectMediaScan,
       mediaCacheBust: Date.now() as number,
       isFullscreen: false as boolean,
@@ -699,11 +706,23 @@ export default Vue.extend({
   },
   watch: {
     "state.project_id"(newId: string) {
-      this.projectRoot = loadSavedProjectRoot(newId);
-      this.mediaScan = { project_root: "", assets: {}, clips: {} };
+      const parent = loadSavedParentDir();
+      this.projectRoot =
+        this.state.local_project_root ||
+        loadSavedProjectRoot(newId) ||
+        (parent && newId ? `${parent.replace(/[\\/]+$/, "")}\\${newId}` : "");
+      this.mediaScan = { project_root: "", assets: {}, clips: {}, rough_cut: null };
       this.syncLayoutFromProps();
       if (this.bridgeOnline && this.projectRoot.trim()) {
         this.onScanProject();
+      }
+    },
+    "state.local_project_root"(newRoot: string) {
+      if (newRoot && newRoot.trim() && newRoot.trim() !== this.projectRoot.trim()) {
+        this.projectRoot = newRoot.trim();
+        if (this.bridgeOnline) {
+          this.onScanProject();
+        }
       }
     },
     activeAssets() {
@@ -868,8 +887,10 @@ export default Vue.extend({
       }
     },
     onProjectRootChange(): void {
-      saveProjectRoot(this.state.project_id, this.projectRoot);
-      if (this.bridgeOnline && this.projectRoot.trim()) {
+      const clean = this.projectRoot.trim();
+      saveProjectRoot(this.state.project_id, clean);
+      this.$set(this.state, "local_project_root", clean);
+      if (this.bridgeOnline && clean) {
         this.onScanProject();
       }
     },

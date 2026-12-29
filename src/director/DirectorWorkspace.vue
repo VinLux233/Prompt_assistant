@@ -266,6 +266,17 @@
           }}
         </span>
         <button
+          v-if="hubBridgeOnline && activeProjectRoot"
+          type="button"
+          class="dw-btn small primary"
+          :disabled="!lintResult.valid || savingToDisk"
+          :title="`直接写入 ${activeProjectRoot}`"
+          @click="saveProjectDirectToDisk"
+        >
+          {{ savingToDisk ? "写盘中..." : "💾 写入工程目录" }}
+        </button>
+        <button
+          v-else
           type="button"
           class="dw-btn small primary"
           :disabled="!lintResult.valid"
@@ -1705,20 +1716,31 @@
                 {{ busyAgentKey === `qa_reviewer:${activeSceneId}` ? "质检中..." : "质检校对 Agent" }}
               </button>
               <button
+                v-if="hubBridgeOnline && activeProjectRoot"
+                type="button"
+                class="dw-btn small primary full-btn"
+                :disabled="!lintResult.valid || savingToDisk"
+                :title="`直接写入 ${activeProjectRoot}/project_manifest.json 与 script.md`"
+                @click="saveProjectDirectToDisk"
+              >
+                {{ savingToDisk ? "正在写入工程目录..." : "💾 直接写入工程目录 (JSON + 剧本)" }}
+              </button>
+              <button
                 type="button"
                 class="dw-btn small full-btn"
                 :disabled="!lintResult.valid"
                 @click="downloadJson"
               >
-                导出 project_manifest.json
+                下载 project_manifest.json（到下载文件夹）
               </button>
               <button
                 type="button"
-                class="dw-btn small primary full-btn"
+                class="dw-btn small full-btn"
+                :class="{ primary: !(hubBridgeOnline && activeProjectRoot) }"
                 :disabled="!lintResult.valid"
                 @click="downloadZip"
               >
-                一键导出 ZIP (JSON+MD+CSV)
+                下载 ZIP 备份 (JSON+MD+CSV)
               </button>
               <button type="button" class="dw-btn small danger full-btn" @click="clearCurrentProject">
                 清空当前项目
@@ -1990,6 +2012,7 @@ import {
   pingBridge,
   requestInitProject,
   requestPickDirectory,
+  requestSaveProject,
   saveParentDir,
   saveProjectRoot,
 } from "./comfyBridge";
@@ -2150,6 +2173,7 @@ export default Vue.extend({
       hubBridgeOnline: false as boolean,
       hubCreating: false as boolean,
       hubPickingDir: false as boolean,
+      savingToDisk: false as boolean,
       hubError: "" as string,
       hubForm: {
         title: "" as string,
@@ -2289,6 +2313,17 @@ export default Vue.extend({
     },
     activeVisualStyle(): VisualStyleConfig {
       return this.state.visual_style || createDefaultVisualStyle();
+    },
+    activeProjectRoot(): string {
+      const explicit = (this.state.local_project_root || "").trim();
+      if (explicit) return explicit;
+      const saved = loadSavedProjectRoot(this.state.project_id);
+      if (saved) return saved;
+      const parent = loadSavedParentDir();
+      if (parent && this.state.project_id) {
+        return `${parent.replace(/[\\/]+$/, "")}\\${this.state.project_id}`;
+      }
+      return "";
     },
     parsedUnifiedScript(): ParsedUnifiedScript {
       return parseUnifiedScript(this.state.unified_script || "", {
@@ -2481,6 +2516,9 @@ export default Vue.extend({
       const parentDir = (this.hubForm.parent_dir || "").trim();
       if (parentDir) {
         saveParentDir(parentDir);
+        const fallbackRoot = `${parentDir.replace(/[\\/]+$/, "")}\\${cleanId}`;
+        blank.local_project_root = fallbackRoot;
+        saveProjectRoot(cleanId, fallbackRoot);
       }
 
       if (writeToDisk && this.hubBridgeOnline && parentDir) {
@@ -2496,6 +2534,7 @@ export default Vue.extend({
             },
             DEFAULT_COMFY_BRIDGE_URL,
           );
+          blank.local_project_root = res.project_root;
           saveProjectRoot(cleanId, res.project_root);
         } catch (err) {
           this.hubError = `本地建盘失败：${err instanceof Error ? err.message : String(err)}`;
@@ -2567,6 +2606,39 @@ export default Vue.extend({
         await syncSingleItemEnToZh(this.state, itemType, itemId, this.aiConfig);
       } finally {
         this.zhSyncRunning = false;
+      }
+    },
+    async saveProjectDirectToDisk(): Promise<void> {
+      const root = this.activeProjectRoot;
+      if (!root) {
+        this.exportMessage = "尚未设置本地工程目录，请点左上角「📂 项目大厅」设置目录";
+        return;
+      }
+      this.savingToDisk = true;
+      try {
+        const manifest = this.compiledManifest;
+        const scriptMd =
+          (this.state.unified_script || "").trim() ||
+          [
+            `# ${this.state.title || this.state.project_id}`,
+            "",
+            ...(this.state.scenes || []).map((s) => `## ${s.scene_id} · ${s.title}\n\n${s.script}`),
+          ].join("\n\n");
+        const res = await requestSaveProject(
+          {
+            project_root: root,
+            manifest: manifest as unknown as Record<string, unknown>,
+            script_md: scriptMd,
+          },
+          DEFAULT_COMFY_BRIDGE_URL,
+        );
+        this.$set(this.state, "local_project_root", res.project_root);
+        saveProjectRoot(this.state.project_id, res.project_root);
+        this.exportMessage = `✓ 已直接写入工程目录：${res.project_root}\\project_manifest.json 与 script.md`;
+      } catch (err) {
+        this.exportMessage = `写入工程目录失败：${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        this.savingToDisk = false;
       }
     },
     formatSavedTime(iso: string): string {
