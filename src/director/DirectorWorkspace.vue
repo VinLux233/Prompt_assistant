@@ -947,8 +947,91 @@
             </div>
           </div>
 
-          <!-- Tab 1: 剧本场次（按当前集隔离展示） -->
+          <!-- Tab 1: 剧本场次（支持「通篇连贯写作」与「分场卡片」双视图） -->
           <div v-else-if="activeCenterTab === 'scenes'" class="scene-list">
+            <div class="unified-mode-bar">
+              <div class="dw-view-switch" role="tablist" aria-label="剧本编辑模式">
+                <button
+                  type="button"
+                  class="dw-view-btn"
+                  :class="{ active: scriptViewMode === 'unified' }"
+                  @click="switchScriptViewMode('unified')"
+                >
+                  📄 通篇连贯剧本
+                </button>
+                <button
+                  type="button"
+                  class="dw-view-btn"
+                  :class="{ active: scriptViewMode === 'cards' }"
+                  @click="switchScriptViewMode('cards')"
+                >
+                  🗂 分场卡片 ({{ visibleScenes.length }})
+                </button>
+              </div>
+              <div v-if="scriptViewMode === 'unified'" class="inline-actions">
+                <button
+                  type="button"
+                  class="dw-btn small"
+                  title="把当前已有分场卡片汇总为一份通篇剧本"
+                  @click="onLoadScenesIntoUnifiedScript"
+                >
+                  ↩ 从分场汇总
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small primary"
+                  :disabled="parsedUnifiedScript.stats.sceneCount === 0"
+                  title="纯前端正则秒级解析：0 Token 拆出场次与标注资产，绝不覆盖已锁定场次"
+                  @click="onApplyUnifiedScriptToState"
+                >
+                  ⚡ 0-Token 拆出场次与资产 ({{ parsedUnifiedScript.stats.sceneCount }}场/{{ parsedUnifiedScript.stats.assetCount }}资产)
+                </button>
+              </div>
+            </div>
+
+            <!-- 通篇连贯剧本编辑器 -->
+            <div v-if="scriptViewMode === 'unified'" class="unified-editor-wrap glass-card">
+              <div class="markup-toolbar">
+                <span class="markup-tip">快捷标注：</span>
+                <button
+                  v-for="item in scriptMarkupSnippets"
+                  :key="item.label"
+                  type="button"
+                  class="dw-btn small"
+                  @click="insertScriptSnippet(item.snippet)"
+                >
+                  {{ item.label }}
+                </button>
+                <span class="markup-stats">
+                  实时识别：{{ parsedUnifiedScript.stats.sceneCount }} 场 ·
+                  {{ parsedUnifiedScript.stats.assetCount }} 资产 ·
+                  {{ parsedUnifiedScript.stats.narrationCount }} 旁白
+                </span>
+              </div>
+
+              <div v-if="parsedUnifiedScript.assets.length > 0" class="parsed-asset-pills">
+                <span
+                  v-for="a in parsedUnifiedScript.assets"
+                  :key="a.asset_id"
+                  class="parsed-pill"
+                  :class="`kind-${a.type}`"
+                >
+                  [{{ a.type }}] {{ a.name }} ({{ a.asset_id }})
+                </span>
+              </div>
+
+              <textarea
+                ref="unifiedScriptEl"
+                :value="state.unified_script || ''"
+                rows="18"
+                class="script-area unified-textarea"
+                placeholder="在此通篇连贯写剧本（避免前言不搭后语），用 ## SC01 标题 分场，用 @角色[lin_yue|林越] / @场景[iron_plaza|铁匠广场] / @道具[rod|能量棒] 标注资产，用 > 旁白：... 写中文旁白。写完点右上角「⚡ 0-Token 拆出场次与资产」！"
+                @input="onUnifiedScriptInput($event)"
+              />
+            </div>
+
+            <!-- 分场卡片视图 -->
+            <template v-else>
             <div class="tab-tip">
               修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次或集数。
             </div>
@@ -1042,6 +1125,7 @@
                 </div>
               </template>
             </div>
+            </template>
           </div>
 
           <!-- Tab 2: 资产统筹（2 列自适应网格） -->
@@ -1865,6 +1949,13 @@ import {
   saveProjectRoot,
 } from "./comfyBridge";
 import {
+  SCRIPT_MARKUP_SNIPPETS,
+  applyParsedScriptToState,
+  parseUnifiedScript,
+  serializeScenesToUnifiedScript,
+  type ParsedUnifiedScript,
+} from "./scriptMarkup";
+import {
   VISUAL_STYLE_PRESETS,
   createCharacterDetailAsset,
   createDefaultVisualStyle,
@@ -2019,6 +2110,8 @@ export default Vue.extend({
       },
       viewMode: "list" as "list" | "canvas",
       activeCenterTab: "scenes" as "style" | "scenes" | "assets" | "clips",
+      scriptViewMode: "unified" as "unified" | "cards",
+      scriptMarkupSnippets: SCRIPT_MARKUP_SNIPPETS,
       visualStylePresets: VISUAL_STYLE_PRESETS,
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
@@ -2145,6 +2238,11 @@ export default Vue.extend({
     activeVisualStyle(): VisualStyleConfig {
       return this.state.visual_style || createDefaultVisualStyle();
     },
+    parsedUnifiedScript(): ParsedUnifiedScript {
+      return parseUnifiedScript(this.state.unified_script || "", {
+        unitId: this.state.active_unit_id,
+      });
+    },
     activeUnitObj(): EpisodeUnit | null {
       if (!this.state.episode_units || this.state.episode_units.length === 0) return null;
       return (
@@ -2213,6 +2311,40 @@ export default Vue.extend({
   methods: {
     onCanvasLayoutUpdate(layout: CanvasLayoutState): void {
       this.$set(this.state, "canvas_layout", layout);
+    },
+    switchScriptViewMode(mode: "unified" | "cards"): void {
+      if (mode === "unified" && !(this.state.unified_script || "").trim() && this.visibleScenes.length > 0) {
+        this.$set(this.state, "unified_script", serializeScenesToUnifiedScript(this.visibleScenes));
+      }
+      this.scriptViewMode = mode;
+    },
+    onUnifiedScriptInput(event: Event): void {
+      this.$set(this.state, "unified_script", (event.target as HTMLTextAreaElement).value);
+    },
+    insertScriptSnippet(snippet: string): void {
+      const el = this.$refs.unifiedScriptEl as HTMLTextAreaElement | undefined;
+      const current = this.state.unified_script || "";
+      if (el && typeof el.selectionStart === "number") {
+        const start = el.selectionStart;
+        const end = el.selectionEnd ?? start;
+        const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`;
+        this.$set(this.state, "unified_script", next);
+        this.$nextTick(() => {
+          el.focus();
+          const pos = start + snippet.length;
+          el.setSelectionRange(pos, pos);
+        });
+      } else {
+        this.$set(this.state, "unified_script", `${current}${snippet}`);
+      }
+    },
+    onLoadScenesIntoUnifiedScript(): void {
+      this.$set(this.state, "unified_script", serializeScenesToUnifiedScript(this.visibleScenes));
+      this.exportMessage = `已将当前 ${this.visibleScenes.length} 个场次汇总到通篇剧本编辑器`;
+    },
+    onApplyUnifiedScriptToState(): void {
+      const res = applyParsedScriptToState(this.state, this.parsedUnifiedScript);
+      this.exportMessage = `0-Token 解析完成：同步 ${res.updatedScenes} 场、新增 ${res.addedAssets} 个资产（保留 ${res.preservedLockedScenes} 个已锁定场次）`;
     },
     async refreshHubBridgePing(): Promise<void> {
       const res = await pingBridge(DEFAULT_COMFY_BRIDGE_URL);
@@ -4735,5 +4867,78 @@ export default Vue.extend({
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.unified-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.unified-editor-wrap {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.markup-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.markup-tip {
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.markup-stats {
+  margin-left: auto;
+  font-size: 11px;
+  color: #34d399;
+}
+
+.parsed-asset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.parsed-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.parsed-pill.kind-character {
+  background: rgba(236, 72, 153, 0.2);
+  color: #f9a8d4;
+}
+
+.parsed-pill.kind-scene {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.parsed-pill.kind-prop {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+.parsed-pill.kind-voice {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.unified-textarea {
+  min-height: 360px;
+  font-size: 13px;
+  line-height: 1.65;
+  resize: vertical;
 }
 </style>
