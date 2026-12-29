@@ -344,7 +344,7 @@
           </header>
 
           <div class="cb-card-body">
-            <div class="cb-media-box video">
+            <div class="cb-media-box video" :class="{ portrait: clip.height > clip.width }">
               <video
                 v-if="clipVideoUrl(clip.clip_id)"
                 :src="clipVideoUrl(clip.clip_id)"
@@ -358,6 +358,16 @@
                   缺定版参考图：{{ missingRefIdsForClip(clip).join(", ") }}
                 </span>
               </div>
+            </div>
+
+            <div class="cb-narration-row" @pointerdown.stop>
+              <span class="cb-narration-label">🎙 旁白</span>
+              <input
+                v-model="clip.narration_zh"
+                type="text"
+                class="cb-narration-input"
+                placeholder="中文旁白/台词（留空=纯环境音）"
+              />
             </div>
 
             <p class="cb-prompt-preview" :title="clip.prompt_zh || clip.prompt">
@@ -446,7 +456,10 @@
 <script lang="ts">
 import Vue, { type PropType } from "vue";
 
-import { enforceCharacterTurnaroundPrompt } from "./agentParser";
+import {
+  applyNarrationToH3Prompt,
+  enforceCharacterTurnaroundPrompt,
+} from "./agentParser";
 import {
   VISUAL_STYLE_PRESETS,
   applyVisualStyleToPrompt,
@@ -927,7 +940,8 @@ export default Vue.extend({
       try {
         const rawClipPrompt = (clip.prompt || clip.prompt_zh || "").trim();
         if (!rawClipPrompt) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
-        const promptText = applyVisualStyleToPrompt(rawClipPrompt, this.state.visual_style, "clip");
+        const styledClipPrompt = applyVisualStyleToPrompt(rawClipPrompt, this.state.visual_style, "clip");
+        const promptText = applyNarrationToH3Prompt(styledClipPrompt, clip.narration_zh);
         const refRelPaths = (clip.ref_asset_ids || [])
           .map((id) => this.mediaScan.assets?.[id]?.approved)
           .filter((p): p is string => Boolean(p));
@@ -1471,12 +1485,41 @@ export default Vue.extend({
   height: 84px;
   padding: 8px;
 }
-.cb-thumb,
-.cb-video {
+.cb-media-box.video.portrait {
+  height: 270px;
+}
+.cb-thumb {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+}
+.cb-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+.cb-narration-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cb-narration-label {
+  font-size: 11px;
+  white-space: nowrap;
+  color: #fde68a;
+}
+.cb-narration-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  background: rgba(15, 23, 42, 0.45);
+  color: inherit;
+  font-size: 11px;
 }
 .cb-audio {
   width: 100%;

@@ -1204,6 +1204,15 @@
                 <code>{{ clip.previz_rel_path }}</code>
                 <code>{{ clip.final_rel_path }}</code>
               </div>
+              <label class="narration-field">
+                <span>🎙 中文旁白/台词</span>
+                <input
+                  v-model="clip.narration_zh"
+                  type="text"
+                  class="inline-input"
+                  placeholder="填写该镜头中文旁白或台词（留空则纯环境音，防止 H3 乱说英文）"
+                />
+              </label>
               <textarea
                 :value="clip.prompt_zh || ''"
                 rows="3"
@@ -4271,5 +4280,17 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.narration-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #fde68a;
+}
+
+.narration-field span {
+  white-space: nowrap;
 }
 </style>

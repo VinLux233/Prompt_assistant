@@ -97,6 +97,7 @@ export interface ManifestClip {
   final_override?: Record<string, unknown>;
   prompt: string;
   prompt_zh?: string;
+  narration_zh?: string;
   prompt_zh_dirty?: boolean;
   [key: string]: unknown;
 }

@@ -198,6 +198,32 @@ export function buildProjectAssetUserPrompt(input: {
   ].join("\n\n");
 }
 
+export function applyNarrationToH3Prompt(prompt: string, narrationZh?: string): string {
+  const base = (prompt || "").trim();
+  if (!base) return base;
+  const narration = (narrationZh || "").trim();
+
+  if (narration) {
+    const tag = `Spoken in natural Mandarin Chinese: "${narration}"`;
+    if (base.includes(narration)) return base;
+    const soundMatch = /(overall_soundscape:\s*\r?\n?)/i.exec(base);
+    if (soundMatch) {
+      const idx = soundMatch.index + soundMatch[0].length;
+      return `${base.slice(0, idx)}${tag}. ${base.slice(idx)}`;
+    }
+    return `${base} ${tag}.`;
+  }
+
+  const silentTag = "No spoken dialogue, ambient sound effects only.";
+  if (/no spoken dialogue|Mandarin Chinese/i.test(base)) return base;
+  const soundMatch = /(overall_soundscape:\s*\r?\n?)/i.exec(base);
+  if (soundMatch) {
+    const idx = soundMatch.index + soundMatch[0].length;
+    return `${base.slice(0, idx)}${silentTag} ${base.slice(idx)}`;
+  }
+  return `${base} ${silentTag}`;
+}
+
 export function buildSceneStoryboardUserPrompt(input: {
   genre_preset: GenrePreset;
   hardware_tier: HardwareTier;
@@ -237,7 +263,8 @@ export function buildSceneStoryboardUserPrompt(input: {
     sections.push(`上一场尾镜衔接摘要（prev_clip_tail，请自然承接动作/视线/光影）：\n${input.prev_clip_tail.trim()}`);
   }
   sections.push(
-    `全剧可用视觉资产字典（ref_asset_ids 只能从此列表选取，严禁编造或填入 voice）：\n${assetDict}`,
+    `全剧可用视觉资产字典（ref_asset_ids 只能从此列表选取，优先同时勾选「主体角色 + 所在场景」双参考以稳住画风，严禁编造或填入 voice）：\n${assetDict}`,
+    `摄影与旁白要求：每条镜头必须写出具体推拉摇移/跟焦运镜动词与起幅→推进→落幅三段动作，并在 narration_zh 字段填写该镜的中文旁白或台词（无台词填 ""，严禁写英文对白）。`,
     `本场剧本正文：\n${input.scene.script}`,
   );
   return sections.join("\n\n");
@@ -524,6 +551,10 @@ export function normalizeClipsFromAgent(
       typeof obj.prompt_zh === "string" && obj.prompt_zh.trim()
         ? obj.prompt_zh.trim()
         : undefined;
+    const narrationZh =
+      typeof obj.narration_zh === "string" && obj.narration_zh.trim()
+        ? obj.narration_zh.trim()
+        : undefined;
 
     clips.push({
       clip_id: clipId,
@@ -550,6 +581,7 @@ export function normalizeClipsFromAgent(
       final_rel_path: `04_final_shots/${clipId}.mp4`,
       prompt,
       ...(promptZh ? { prompt_zh: promptZh } : {}),
+      ...(narrationZh ? { narration_zh: narrationZh } : {}),
       prompt_zh_dirty: false,
     });
   });

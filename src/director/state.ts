@@ -1,6 +1,7 @@
 import axios from "axios";
 
 import {
+  applyNarrationToH3Prompt,
   buildAgentSystemPrompt,
   buildEnToZhTranslatorUserPrompt,
   buildEpisodePlannerUserPrompt,
@@ -2237,10 +2238,21 @@ export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifes
         last_frame_rel_path: clip.last_frame_rel_path ?? null,
         previz_rel_path: clip.previz_rel_path,
         final_rel_path: clip.final_rel_path,
-        prompt: clip.prompt ? applyVisualStyleToPrompt(clip.prompt, state.visual_style, "clip") : clip.prompt,
+        prompt: clip.prompt
+          ? applyVisualStyleToPrompt(
+              clip.narration_zh?.trim()
+                ? applyNarrationToH3Prompt(clip.prompt, clip.narration_zh)
+                : clip.prompt,
+              state.visual_style,
+              "clip",
+            )
+          : clip.prompt,
       };
       if (clip.prompt_zh && clip.prompt_zh.trim()) {
         clean.prompt_zh = clip.prompt_zh.trim();
+      }
+      if (clip.narration_zh && clip.narration_zh.trim()) {
+        clean.narration_zh = clip.narration_zh.trim();
       }
       return clean;
     }),
