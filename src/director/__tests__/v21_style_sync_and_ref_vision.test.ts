@@ -67,9 +67,35 @@ describe("v2.1 style sync to assets, AI expand/reimagine & reference image visio
     expect(res.ok).toBe(true);
     expect(capturedUserPrompt).toContain("换方向重写");
     expect(capturedUserPrompt).toContain("敦煌金箔镂空");
+    expect(capturedUserPrompt).toContain("纯色棚拍铁律");
     expect(state.assets[0].prompt_zh).toContain("多层剪纸镂空金箔");
     expect(state.assets[0].prompt).toContain("THREE identical full-body standing figures");
     expect(state.assets[0].prompt).toContain("Layered paper-cut");
+
+    // Verify prop also receives strict studio backdrop rule forbidding scenery/mountains/architecture
+    state.assets[1].type = "prop";
+    state.assets[1].asset_id = "prop_golden_dust";
+    state.assets[1].name = "金箔光尘";
+    let propPrompt = "";
+    const propRes = await rewriteAssetPromptWithAI(
+      state,
+      "prop_golden_dust",
+      "expand",
+      "",
+      MOCK_BYOK,
+      {
+        callLLM: async (_cfg, messages) => {
+          propPrompt = messages[1].content;
+          return JSON.stringify({
+            prompt_zh: "纯黑无缝影棚背景，一粒多层剪纸金箔光尘悬浮正中。",
+            prompt: "Isolated studio macro shot on a pure solid seamless black studio backdrop, a floating multi-layered paper-cut gold-leaf spark.",
+          });
+        },
+      },
+    );
+    expect(propRes.ok).toBe(true);
+    expect(propPrompt).toContain("纯色棚拍铁律");
+    expect(propPrompt).toContain("严禁在背景中描写任何");
   });
 
   it("analyzeReferenceImageToPrompt parses vision JSON for style and asset modes and reports friendly error on unsupported model", async () => {

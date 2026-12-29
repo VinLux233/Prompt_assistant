@@ -2368,12 +2368,20 @@ export async function rewriteAssetPromptWithAI(
 
   const styleLine =
     state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
-      ? `全局画面风格铁律：${state.visual_style.name_zh} | ${state.visual_style.prompt_zh} | ${state.visual_style.prompt_en}`
+      ? `全局画面风格铁律（仅作用于主体材质、工艺、配色与光影质感）：${state.visual_style.name_zh} | ${state.visual_style.prompt_zh} | ${state.visual_style.prompt_en}`
       : "全局画面风格：未锁定";
+
+  const backdropRule =
+    asset.type === "character"
+      ? "【纯色棚拍铁律】角色资产必须严格保持「纯中性浅灰无缝影棚背景（plain solid neutral light-gray studio backdrop）」与标准三视图/正面特写构图；全局画风只作用于角色本身的材质、工艺与光影，严禁在背景中描写任何前景/中景/远景、山峦、建筑、天空、房间或环境元素！若当前旧提示词里混入了背景环境描写，必须彻底删除并改回纯灰无缝背景。"
+      : asset.type === "prop"
+        ? "【纯色棚拍铁律】道具资产必须严格保持「纯色无缝影棚背景（发光/金箔/火焰类用纯黑无缝影棚背景，其余用纯中性浅灰无缝影棚背景）」，仅特写独立道具本体与材质工艺；全局画风只作用于道具本身的材质、边缘与光影，严禁在背景中描写任何前景/中景/远景、山峦、瓦当、建筑、天空、桌面或环境场景！若当前旧提示词里混入了背景环境描写，必须彻底删除并改回纯色无缝背景。"
+        : "";
 
   const userPrompt = [
     `资产 ID：${asset.asset_id} | 名称：${asset.name || asset.asset_id} | 类型：${asset.type}`,
     styleLine,
+    backdropRule,
     modeDesc,
     userDirection.trim() ? `导演补充方向：${userDirection.trim()}` : "",
     `当前中文描述：${asset.prompt_zh || "(空)"}`,
@@ -2449,7 +2457,7 @@ export async function analyzeReferenceImageToPrompt(
   const instruction =
     mode === "style"
       ? `请深度分析这张参考图的「整体美术风格、媒介工艺（如剪纸/偶动画/水彩/实拍）、色彩体系、光影质感与景深氛围」（不要描述具体人物剧情），提炼为可复用于全片《${context.projectTitle || "当前项目"}》的全局画面风格设定。仅输出严格 JSON：{"prompt_zh":"中文风格设定","prompt_en":"English visual style lock prompt"}。`
-      : `请深度分析这张参考图的「造型轮廓、配色、材质工艺、服饰/器物细节与光影氛围」，为资产「${context.assetName || "主体"}」（type=${context.assetType || "prop"}）反推出精细的电影美术设定提示词${context.currentStyle ? `，并融合全局画风：${context.currentStyle}` : ""}。仅输出严格 JSON：{"prompt_zh":"中文资产描述","prompt_en":"Fluent cinematic English asset prompt"}。`;
+      : `请深度分析这张参考图的「造型轮廓、配色、材质工艺、服饰/器物细节与光影氛围」，为资产「${context.assetName || "主体"}」（type=${context.assetType || "prop"}）反推出精细的电影美术设定提示词${context.currentStyle ? `，并融合全局画风的主体材质与配色：${context.currentStyle}` : ""}。${context.assetType === "character" || context.assetType === "prop" ? "【纯色棚拍铁律】仅描述独立主体，背景必须强制为纯色无缝影棚背景（角色用纯中性浅灰，发光道具用纯黑），严禁把参考图中的背景环境、山峦、建筑或杂物写进提示词。" : ""}仅输出严格 JSON：{"prompt_zh":"中文资产描述","prompt_en":"Fluent cinematic English asset prompt"}。`;
 
   try {
     const raw = await invokeVision(aiConfig, [
