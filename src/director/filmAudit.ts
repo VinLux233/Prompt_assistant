@@ -6,7 +6,8 @@ export type FilmAuditIssueCode =
   | "EMPTY_REFS"
   | "ENGLISH_DIALOGUE_LEAK"
   | "MONOTONOUS_RHYTHM"
-  | "MISSING_FACE_LOCK_DETAIL";
+  | "MISSING_FACE_LOCK_DETAIL"
+  | "SCALE_PROPORTION_RISK";
 
 export interface FilmAuditIssue {
   code: FilmAuditIssueCode;
@@ -29,6 +30,12 @@ const CAMERA_MOTION_RE =
 
 const ENGLISH_QUOTE_SPEECH_RE =
   /(?:says?|speaks?|whispers?|shouts?|yells?|mutters?|replies?)\s*[:：]?\s*["“]([A-Za-z][^"”\u4e00-\u9fff]{2,})["”]/i;
+
+const SMALL_SUBJECT_RE = /麻雀|小鸟|飞鸟|雏鸟|蝴蝶|萤火虫|蚂蚁|昆虫|蜜蜂|sparrow|tiny\s+bird|butterfly|insect|firefly/i;
+const MONUMENTAL_WIDE_RE =
+  /航拍|大远景|鸟瞰|俯瞰整座|宫殿集群|群山全景|aerial\s+wide|bird'?s[- ]eye\s+wide|monumental\s+palace\s+rooftops?|entire\s+palace|sprawling\s+palace/i;
+const SCALE_SEPARATION_RE =
+  /less\s+than|speck-sized|single\s+massive|wider\s+than|softly\s+blurred\s+far|极小|微光点|剪影|虚化远景|局部|比它身体还宽|真实比例/i;
 
 export function auditProjectCinematicQuality(
   state: DirectorWorkspaceState,
@@ -120,6 +127,22 @@ export function auditProjectCinematicQuality(
         targetId: clip.clip_id,
         message: `镜头 ${clip.clip_id} 英文提示词含英文对白引号且未填中文旁白`,
         suggestion: "在「🎙 中文旁白/台词」栏填写中文原句，或删除英文对白引号，防止视频说出英文。",
+      });
+    }
+
+    if (
+      SMALL_SUBJECT_RE.test(combinedText) &&
+      MONUMENTAL_WIDE_RE.test(combinedText) &&
+      !SCALE_SEPARATION_RE.test(combinedText)
+    ) {
+      issues.push({
+        code: "SCALE_PROPORTION_RISK",
+        severity: "warn",
+        targetType: "clip",
+        targetId: clip.clip_id,
+        message: `镜头 ${clip.clip_id} 同时包含「小主体」与「航拍/宏伟建筑全景」，存在主体被放大成巨兽的比例失调风险`,
+        suggestion:
+          "建议拆为前景大瓦当近景（远处宫殿虚化）或在航拍远景中注明小主体仅占画面极小剪影（<3%），并避免在近景挂航拍全景参考图。",
       });
     }
 

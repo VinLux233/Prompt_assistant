@@ -41,6 +41,13 @@ describe("Phase C: 5 specialist film Skills & cinematic pre-render audit gatekee
       genre: "short_drama",
     });
     expect(dpPrompt).toMatch(/推拉摇移|dolly|tracking|运镜/i);
+    expect(dpPrompt).toMatch(/比例尺|小主体/);
+
+    const h3Prompt = composeSpecialistSystemPrompt({
+      specialist: "h3_compiler",
+      genre: "short_drama",
+    });
+    expect(h3Prompt).toMatch(/architectural scale|比例尺|real-scale/i);
   });
 
   it("auditProjectCinematicQuality flags static camera streaks, missing scene refs, monotonous rhythm and missing face-lock detail", () => {
@@ -108,6 +115,27 @@ describe("Phase C: 5 specialist film Skills & cinematic pre-render audit gatekee
     expect(codes).toContain("MISSING_SCENE_REF");
     expect(codes).toContain("ENGLISH_DIALOGUE_LEAK");
     expect(codes).toContain("MISSING_FACE_LOCK_DETAIL");
+
+    // Scale proportion risk: tiny sparrow + aerial palace without scale separation
+    state.clips.push({
+      scene_id: "SC01",
+      needs_update: false,
+      clip_id: "SH01_C03",
+      track: "Ref2VA",
+      width: 576,
+      height: 1024,
+      frames: 124,
+      accel_preset: "pdd_8step",
+      sampler: "euler",
+      steps: 8,
+      ref_asset_ids: ["lin_yue", "iron_plaza"],
+      previz_rel_path: "03_previz/SH01_C03.mp4",
+      final_rel_path: "04_final_shots/SH01_C03.mp4",
+      prompt_zh: "航拍大远景俯瞰整座宏伟宫殿集群，一只麻雀站在屋脊上清晰可见羽毛细节。",
+      prompt: "Aerial wide shot of monumental palace rooftops, a sparrow perched clearly showing feather detail.",
+    });
+    const scaleReport = auditProjectCinematicQuality(state, "all");
+    expect(scaleReport.issues.map((i) => i.code)).toContain("SCALE_PROPORTION_RISK");
   });
 
   it("auditProjectCinematicQuality awards a high score (>= 90) for dynamic, dual-ref, face-locked clips", () => {
