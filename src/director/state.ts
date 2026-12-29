@@ -436,7 +436,7 @@ async function callBYOKMessages(
       temperature: 0.4,
       messages,
     },
-    { headers, timeout: 25000 },
+    { headers, timeout: 120000 },
   );
   const content = resp?.data?.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim()) {
