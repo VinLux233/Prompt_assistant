@@ -651,7 +651,7 @@
                 {{ busyAgentKey === "extract_assets:all" ? "提取全剧中..." : "提取全剧" }}
               </button>
             </template>
-            <template v-else>
+            <template v-else-if="activeCenterTab === 'clips'">
               <button
                 v-if="dirtyClipZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'clip')"
                 type="button"
@@ -4751,20 +4751,27 @@ export default Vue.extend({
 
 .style-preset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 10px;
 }
 
 .style-preset-card {
-  text-align: left;
-  padding: 8px 10px;
+  height: auto !important;
+  min-height: 78px;
+  padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.24);
   background: rgba(255, 255, 255, 0.04);
   color: inherit;
+  text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 5px;
+  white-space: normal;
+  line-height: 1.4;
+  box-sizing: border-box;
   cursor: pointer;
 }
 
@@ -4848,6 +4855,11 @@ export default Vue.extend({
 
 .dw-hub-project-card {
   flex-shrink: 0;
+  height: auto !important;
+  min-height: 62px;
+  width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
   text-align: left;
   padding: 10px 12px;
   border-radius: 10px;
@@ -4857,6 +4869,7 @@ export default Vue.extend({
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 6px;
 }
 
