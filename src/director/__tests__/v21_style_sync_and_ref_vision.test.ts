@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeReferenceImageToPrompt,
   createDemoWorkspaceState,
+  expandVisualStyleWithAI,
   rewriteAssetPromptWithAI,
   type DirectorAIConfig,
 } from "../state";
@@ -107,5 +108,30 @@ describe("v2.1 style sync to assets, AI expand/reimagine & reference image visio
     if (!failRes.ok) {
       expect(failRes.error).toMatch(/视觉|多模态|Gemini|Qwen-VL/i);
     }
+  });
+
+  it("expandVisualStyleWithAI expands brief Chinese style description into rich bilingual style lock", async () => {
+    const state = createDemoWorkspaceState();
+    state.visual_style = {
+      enabled: true,
+      preset_id: "custom",
+      name_zh: "剪纸风格",
+      prompt_zh: "剪纸风格加三维空间世界，金碧辉煌与青绿山水，经典朱红。",
+      prompt_en: "",
+    };
+
+    const res = await expandVisualStyleWithAI(state, MOCK_BYOK, {
+      callLLM: async () =>
+        JSON.stringify({
+          prompt_zh:
+            "中式三维多层立体纸雕世界，手工宣纸与烫金浮雕肌理，青绿山水叠翠与经典朱红点缀，暖金丁达尔逆光营造微型影盒景深。",
+          prompt_en:
+            "Chinese 3D multi-layered paper-cut shadow box diorama, handcrafted xuan paper fibers with gold-leaf embossing, mineral blue-green landscape and classic vermilion accents, warm golden rim lighting with tactile miniature depth of field.",
+        }),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(state.visual_style.prompt_zh).toContain("多层立体纸雕");
+    expect(state.visual_style.prompt_en).toContain("paper-cut shadow box");
   });
 });

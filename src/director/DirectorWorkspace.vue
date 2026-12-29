@@ -968,6 +968,16 @@
                 <button
                   v-if="activeVisualStyle.enabled"
                   type="button"
+                  class="dw-btn small warn"
+                  :disabled="Boolean(styleActionBusy) || !(activeVisualStyle.prompt_zh || activeVisualStyle.prompt_en || '').trim()"
+                  title="让电影美术总监 AI 将你的简短风格想法扩写为电影级材质、配色、光影与镜头质感设定（同时生成中英文）"
+                  @click="onExpandVisualStyle"
+                >
+                  {{ styleActionBusy === "expand_style" ? "AI 扩写中..." : "✨ AI 扩写画风细节" }}
+                </button>
+                <button
+                  v-if="activeVisualStyle.enabled"
+                  type="button"
                   class="dw-btn small"
                   :disabled="Boolean(styleActionBusy) || !(activeVisualStyle.prompt_zh || '').trim()"
                   title="将上方中文风格设定自动编译为高质量英文画风锁词"
@@ -2150,6 +2160,7 @@ import {
 } from "./scriptMarkup";
 import {
   VISUAL_STYLE_PRESETS,
+  applyVisualStyleToPrompt,
   createCharacterDetailAsset,
   createDefaultVisualStyle,
   createVisualStyleFromPreset,
@@ -2233,6 +2244,7 @@ import {
   batchSyncDirtyZhToEn,
   clearCoCreationMessages,
   expandUnitToFullScript,
+  expandVisualStyleWithAI,
   extractProjectAssets,
   generateAllProjectStoryboards,
   generateOutlineFromCoCreation,
@@ -2762,10 +2774,39 @@ export default Vue.extend({
     onEditVisualStyleField(field: "prompt_zh" | "prompt_en", event: Event): void {
       const value = (event.target as HTMLTextAreaElement).value;
       const curr = this.state.visual_style || createVisualStyleFromPreset("custom");
+      const nextNameZh =
+        field === "prompt_zh" && curr.preset_id === "custom"
+          ? value.trim().slice(0, 12) || "自定义画面风格"
+          : curr.name_zh;
       this.$set(this.state, "visual_style", {
         ...curr,
+        name_zh: nextNameZh,
         [field]: value,
       });
+    },
+    async onExpandVisualStyle(): Promise<void> {
+      const curr = this.activeVisualStyle;
+      if (!curr.enabled || this.styleActionBusy) return;
+      this.aiConfig = loadAIConfig() as DirectorAIConfig;
+      if (!isAIConfigured(this.aiConfig)) {
+        this.openByokModal();
+        return;
+      }
+      this.$set(this.state, "visual_style", { ...curr });
+      this.styleActionBusy = "expand_style";
+      this.styleActionStatus = "正在用电影美术总监 AI 扩写画风材质、配色与光影细节...";
+      try {
+        const res = await expandVisualStyleWithAI(this.state, this.aiConfig);
+        if (res.ok) {
+          this.$set(this.state, "visual_style", { ...(this.state.visual_style || curr) });
+          this.styleActionStatus = "✓ 已扩写中英文画风细节！点击「⚡ 一键同步到全部资产」即可应用到全剧资产。";
+          this.exportMessage = "已用 AI 扩写全局画面风格细节";
+        } else {
+          this.styleActionStatus = `⚠ ${res.error || "画风扩写失败"}`;
+        }
+      } finally {
+        this.styleActionBusy = "";
+      }
     },
     async onTranslateStyleZhToEn(): Promise<void> {
       const curr = this.activeVisualStyle;
@@ -2775,10 +2816,11 @@ export default Vue.extend({
         this.openByokModal();
         return;
       }
+      this.$set(this.state, "visual_style", { ...curr });
       this.styleActionBusy = "translate_style";
       this.styleActionStatus = "";
       try {
-        const res = await translateVisualStyleZhToEn(curr.prompt_zh, this.aiConfig);
+        const res = await translateVisualStyleZhToEn(this.state, this.aiConfig);
         if (res.ok && res.prompt_en) {
           this.$set(this.state, "visual_style", {
             ...curr,
@@ -2795,11 +2837,15 @@ export default Vue.extend({
     },
     async onSyncStyleToAllAssets(): Promise<void> {
       if (this.styleActionBusy) return;
-      let curr = this.activeVisualStyle;
+      let curr = { ...this.activeVisualStyle };
       if (!curr.enabled) {
         this.exportMessage = "请先开启「全局画面风格强锁」";
         return;
       }
+      if (curr.preset_id === "custom" && curr.prompt_zh.trim()) {
+        curr.name_zh = curr.prompt_zh.trim().slice(0, 12);
+      }
+      this.$set(this.state, "visual_style", curr);
       this.styleActionBusy = "sync_style";
       this.styleActionStatus = "";
       try {
@@ -2810,15 +2856,15 @@ export default Vue.extend({
         if (needsEnTranslate) {
           this.aiConfig = loadAIConfig() as DirectorAIConfig;
           if (isAIConfigured(this.aiConfig)) {
-            const tr = await translateVisualStyleZhToEn(curr.prompt_zh, this.aiConfig);
+            const tr = await translateVisualStyleZhToEn(this.state, this.aiConfig);
             if (tr.ok && tr.prompt_en) {
               curr = { ...curr, prompt_en: tr.prompt_en };
               this.$set(this.state, "visual_style", curr);
             }
           }
         }
-        const res = syncVisualStyleToAssets(this.state.assets, curr);
-        const msg = `✓ 已将画风「${curr.name_zh}」同步至 ${res.updatedCount} 个视觉资产（已自动替换旧风格前缀）`;
+        const updatedCount = syncVisualStyleToAssets(this.state.assets, curr);
+        const msg = `✓ 已将画风「${curr.name_zh}」同步至 ${updatedCount} 个视觉资产（已自动替换旧风格前缀）`;
         this.styleActionStatus = msg;
         this.exportMessage = msg;
       } finally {
@@ -2847,9 +2893,14 @@ export default Vue.extend({
       try {
         const dataUrl = await readImageFileAsCompressedDataUrl(file);
         this.styleRefPreviewUrl = dataUrl;
-        const res = await analyzeReferenceImageToPrompt(this.state, this.aiConfig, dataUrl, "style");
+        const res = await analyzeReferenceImageToPrompt(
+          dataUrl,
+          "style",
+          { projectTitle: this.state.title },
+          this.aiConfig,
+        );
         if (res.ok && (res.prompt_zh || res.prompt_en)) {
-          const nextName = (res.style_name_zh || res.prompt_zh.slice(0, 12) || "参考图画风").trim();
+          const nextName = (res.prompt_zh.slice(0, 12) || "参考图画风").trim();
           this.$set(this.state, "visual_style", {
             enabled: true,
             preset_id: "custom",
@@ -2860,7 +2911,7 @@ export default Vue.extend({
           this.styleActionStatus = `✓ 已从参考图提取画风「${nextName}」！点击「⚡ 一键同步到全部资产」即可应用到现有资产。`;
           this.exportMessage = `已从参考图反推全局画风：${nextName}`;
         } else {
-          this.styleActionStatus = `⚠ ${res.error || "参考图画风反推失败"}`;
+          this.styleActionStatus = `⚠ ${res.ok ? "参考图画风反推失败" : res.error}`;
         }
       } catch (err) {
         this.styleActionStatus = `⚠ 读取或解析参考图失败：${err instanceof Error ? err.message : String(err)}`;
@@ -2879,7 +2930,7 @@ export default Vue.extend({
       this.showRawOutput = false;
       try {
         const direction = (this.assetRewriteDirections[assetId] || "").trim();
-        const res = await rewriteAssetPromptWithAI(this.state, assetId, mode, this.aiConfig, direction);
+        const res = await rewriteAssetPromptWithAI(this.state, assetId, mode, direction, this.aiConfig);
         if (res.ok) {
           this.exportMessage =
             mode === "expand"
@@ -2910,18 +2961,42 @@ export default Vue.extend({
       const assetId = this.pendingRefUploadAssetId;
       this.pendingRefUploadAssetId = "";
       if (!file || !assetId) return;
+      const asset = this.state.assets.find((a) => a.asset_id === assetId);
+      if (!asset) return;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
       this.busyAgentKey = `ref_asset:${assetId}`;
       this.showRawOutput = false;
       try {
         const dataUrl = await readImageFileAsCompressedDataUrl(file);
-        const res = await analyzeReferenceImageToPrompt(this.state, this.aiConfig, dataUrl, "asset", assetId);
+        const res = await analyzeReferenceImageToPrompt(
+          dataUrl,
+          "asset",
+          {
+            projectTitle: this.state.title,
+            assetName: asset.name || asset.asset_id,
+            assetType: asset.type,
+            currentStyle: this.activeVisualStyle.enabled
+              ? this.activeVisualStyle.prompt_zh || this.activeVisualStyle.name_zh
+              : "",
+          },
+          this.aiConfig,
+        );
         if (res.ok) {
+          asset.prompt_zh = res.prompt_zh;
+          asset.prompt = applyVisualStyleToPrompt(res.prompt_en, this.state.visual_style, "asset");
+          asset.prompt_zh_dirty = false;
           this.exportMessage = `✓ 已从参考图反推资产 ${assetId} 的中英文提示词（并已叠加当前全局画风）`;
+        } else {
+          this.state.lastAgentError = {
+            role: "asset_coordinator",
+            scene_id: null,
+            message: res.error,
+          };
         }
       } catch (err) {
         this.state.lastAgentError = {
           role: "asset_coordinator",
+          scene_id: null,
           message: `参考图反推失败：${err instanceof Error ? err.message : String(err)}`,
         };
       } finally {

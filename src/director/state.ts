@@ -2277,6 +2277,64 @@ export async function translateVisualStyleZhToEn(
   }
 }
 
+export async function expandVisualStyleWithAI(
+  state: DirectorWorkspaceState,
+  aiConfig: DirectorAIConfig | null = null,
+  options?: { callLLM?: LLMCallFn },
+): Promise<{ ok: boolean; prompt_zh?: string; prompt_en?: string; error?: string }> {
+  const style = state.visual_style;
+  const seedText = (style?.prompt_zh || style?.prompt_en || style?.name_zh || "").trim();
+  if (!style || !seedText) {
+    return { ok: false, error: "请先选择预设或在「中文风格设定」中填写基础画风想法" };
+  }
+  if (!isBYOKReady(aiConfig)) {
+    return { ok: false, error: "请先在右上角「配置 AI 模型」填入 API Key" };
+  }
+  const invokeLLM = options?.callLLM ?? callBYOKMessages;
+  try {
+    const raw = await invokeLLM(aiConfig, [
+      {
+        role: "system",
+        content:
+          '你是奥斯卡级电影美术总监。请将用户的简短画面风格想法扩写为电影级、可直接用于全片统一的视觉风格铁律（重点细化：艺术媒介与手工/物理材质、主辅色彩体系与高级配色比例、光影类型与空气感/景深、镜头质感；绝不包含具体人物或剧情）。同时输出高质量中文审阅版与高密度英文模型锁词版，仅输出严格 JSON：{"prompt_zh":"...","prompt_en":"..."}。',
+      },
+      {
+        role: "user",
+        content: [
+          `项目名称：${state.title || state.project_id}`,
+          state.creative_brief ? `创意简报：${state.creative_brief}` : "",
+          `当前风格想法（中文）：${style.prompt_zh || "(空)"}`,
+          `当前英文锁词：${style.prompt_en || "(空)"}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      },
+    ]);
+    const parsed = extractJsonPayload<{ prompt_zh?: string; prompt_en?: string; prompt?: string }>(raw);
+    const nextZh = parsed.ok && typeof parsed.data?.prompt_zh === "string" ? parsed.data.prompt_zh.trim() : "";
+    const nextEn =
+      parsed.ok && typeof (parsed.data?.prompt_en || parsed.data?.prompt) === "string"
+        ? String(parsed.data?.prompt_en || parsed.data?.prompt).trim()
+        : "";
+    if (!nextZh && !nextEn) {
+      return { ok: false, error: "AI 扩写画风解析失败，请重试" };
+    }
+    if (nextZh) {
+      style.prompt_zh = nextZh;
+      if (style.preset_id === "custom") {
+        style.name_zh = nextZh.slice(0, 12);
+      }
+    }
+    if (nextEn) {
+      style.prompt_en = nextEn;
+    }
+    pushLog(state, "asset_coordinator", null, "byok", "已用 AI 扩写全局画面风格细节（中英文同步更新）");
+    return { ok: true, prompt_zh: style.prompt_zh, prompt_en: style.prompt_en };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function rewriteAssetPromptWithAI(
   state: DirectorWorkspaceState,
   assetId: string,
@@ -2420,7 +2478,7 @@ export async function analyzeReferenceImageToPrompt(
     return { ok: true, prompt_zh: zh || en, prompt_en: en || zh };
   } catch (err) {
     const rawErr = err instanceof Error ? err.message : String(err);
-    const looksTextOnly = /400|422|image|vision|multimodal|unsupported/i.test(rawErr) || /deepseek-chat/i.test(aiConfig.model || "");
+    const looksTextOnly = /400|422|image|vision|multimodal|unsupported/i.test(rawErr);
     return {
       ok: false,
       error: looksTextOnly
