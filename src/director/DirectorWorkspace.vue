@@ -98,7 +98,7 @@
               <label class="hub-field">
                 <span>全局画面风格（可随时改）</span>
                 <select v-model="hubForm.visual_style_preset" class="mini-select">
-                  <option value="none">未锁定（自由发挥）</option>
+                  <option value="custom">✨ 自定义风格（手动输入）</option>
                   <option
                     v-for="preset in visualStylePresets"
                     :key="preset.preset_id"
@@ -106,9 +106,19 @@
                   >
                     {{ preset.name_zh }}
                   </option>
+                  <option value="none">不锁定风格</option>
                 </select>
               </label>
             </div>
+            <label v-if="hubForm.visual_style_preset === 'custom'" class="hub-field">
+              <span>自定义画面风格描述（创建后自动带入项目「🎨 风格」强设定）</span>
+              <input
+                v-model="hubForm.custom_style_text"
+                type="text"
+                class="inline-input"
+                placeholder="例如：中式皮影戏与多层剪纸质感，暖色煤油灯侧逆光，手工纸纤维纹理..."
+              />
+            </label>
             <label class="hub-field">
               <span>HDD 工程存放父目录（设置一次后自动记忆，无需每次导 ZIP）</span>
               <div class="hub-dir-row">
@@ -2004,6 +2014,7 @@ export default Vue.extend({
         project_id: `proj_${new Date().toISOString().slice(5, 10).replace("-", "")}` as string,
         genre_preset: "short_drama" as GenrePreset,
         visual_style_preset: "cinematic_live" as VisualStylePresetId,
+        custom_style_text: "" as string,
         parent_dir: loadSavedParentDir() as string,
       },
       viewMode: "list" as "list" | "canvas",
@@ -2263,7 +2274,14 @@ export default Vue.extend({
       const blank = createBlankProject(cleanId);
       blank.title = title;
       blank.genre_preset = this.hubForm.genre_preset;
-      blank.visual_style = createVisualStyleFromPreset(this.hubForm.visual_style_preset);
+      const baseStyle = createVisualStyleFromPreset(this.hubForm.visual_style_preset);
+      if (this.hubForm.visual_style_preset === "custom" && this.hubForm.custom_style_text.trim()) {
+        const customText = this.hubForm.custom_style_text.trim();
+        baseStyle.prompt_zh = customText;
+        baseStyle.prompt_en = customText;
+        baseStyle.name_zh = customText.slice(0, 12);
+      }
+      blank.visual_style = baseStyle;
 
       const parentDir = (this.hubForm.parent_dir || "").trim();
       if (parentDir) {
