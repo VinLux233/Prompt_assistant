@@ -889,7 +889,7 @@ export default Vue.extend({
     onProjectRootChange(): void {
       const clean = this.projectRoot.trim();
       saveProjectRoot(this.state.project_id, clean);
-      this.$set(this.state, "local_project_root", clean);
+      this.$emit("update-project-root", clean);
       if (this.bridgeOnline && clean) {
         this.onScanProject();
       }

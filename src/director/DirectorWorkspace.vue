@@ -266,11 +266,11 @@
           }}
         </span>
         <button
-          v-if="hubBridgeOnline && activeProjectRoot"
+          v-if="hubBridgeOnline"
           type="button"
           class="dw-btn small primary"
           :disabled="!lintResult.valid || savingToDisk"
-          :title="`直接写入 ${activeProjectRoot}`"
+          :title="activeProjectRoot ? `直接写入 ${activeProjectRoot}` : '选择本地工程目录并直接写入'"
           @click="saveProjectDirectToDisk"
         >
           {{ savingToDisk ? "写盘中..." : "💾 写入工程目录" }}
@@ -393,6 +393,7 @@
       @edit-clip-prompt="onCanvasEditClip"
       @create-detail-asset="onCreateCharacterDetail"
       @update-visual-style="onUpdateVisualStyle"
+      @update-project-root="onUpdateProjectRoot"
     />
     <div v-else class="dw-ide-grid">
       <!-- 【左栏】① 创意共创与 Living Spec -->
@@ -1715,15 +1716,36 @@
               >
                 {{ busyAgentKey === `qa_reviewer:${activeSceneId}` ? "质检中..." : "质检校对 Agent" }}
               </button>
+              <div v-if="hubBridgeOnline" class="disk-bind-box">
+                <div class="disk-bind-row">
+                  <span class="disk-bind-label" :title="activeProjectRoot || '未绑定本地工程目录'">
+                    {{ activeProjectRoot ? `📁 ${activeProjectRoot}` : "⚠ 当前项目尚未绑定硬盘目录" }}
+                  </span>
+                  <button
+                    type="button"
+                    class="dw-btn small accent"
+                    :disabled="hubPickingDir"
+                    @click="onPickActiveProjectRoot"
+                  >
+                    {{ hubPickingDir ? "..." : activeProjectRoot ? "更改目录" : "📂 绑定目录" }}
+                  </button>
+                </div>
+              </div>
               <button
-                v-if="hubBridgeOnline && activeProjectRoot"
+                v-if="hubBridgeOnline"
                 type="button"
                 class="dw-btn small primary full-btn"
                 :disabled="!lintResult.valid || savingToDisk"
-                :title="`直接写入 ${activeProjectRoot}/project_manifest.json 与 script.md`"
+                :title="activeProjectRoot ? `直接写入 ${activeProjectRoot}/project_manifest.json 与 script.md` : '点击先选择本地工程目录并直接写入'"
                 @click="saveProjectDirectToDisk"
               >
-                {{ savingToDisk ? "正在写入工程目录..." : "💾 直接写入工程目录 (JSON + 剧本)" }}
+                {{
+                  savingToDisk
+                    ? "正在写入工程目录..."
+                    : activeProjectRoot
+                      ? "💾 直接写入工程目录 (JSON + 剧本)"
+                      : "📂 选择工程目录并写入 (JSON + 剧本)"
+                }}
               </button>
               <button
                 type="button"
@@ -1736,7 +1758,7 @@
               <button
                 type="button"
                 class="dw-btn small full-btn"
-                :class="{ primary: !(hubBridgeOnline && activeProjectRoot) }"
+                :class="{ primary: !hubBridgeOnline }"
                 :disabled="!lintResult.valid"
                 @click="downloadZip"
               >
@@ -2558,6 +2580,37 @@ export default Vue.extend({
     onUpdateVisualStyle(style: VisualStyleConfig): void {
       this.$set(this.state, "visual_style", style);
     },
+    onUpdateProjectRoot(rootPath: string): void {
+      const clean = (rootPath || "").trim();
+      this.$set(this.state, "local_project_root", clean);
+      if (clean) {
+        saveProjectRoot(this.state.project_id, clean);
+      }
+    },
+    async onPickActiveProjectRoot(): Promise<string> {
+      if (!this.hubBridgeOnline || this.hubPickingDir) return "";
+      this.hubPickingDir = true;
+      try {
+        const res = await requestPickDirectory(
+          {
+            initial_dir: this.activeProjectRoot || loadSavedParentDir(),
+            title: "选择当前项目的本地工程文件夹",
+          },
+          DEFAULT_COMFY_BRIDGE_URL,
+        );
+        if (!res.cancelled && res.selected_dir) {
+          this.onUpdateProjectRoot(res.selected_dir);
+          this.exportMessage = `已绑定工程目录：${res.selected_dir}`;
+          return res.selected_dir;
+        }
+        return "";
+      } catch (err) {
+        this.exportMessage = `打开文件夹选择框失败：${err instanceof Error ? err.message : String(err)}`;
+        return "";
+      } finally {
+        this.hubPickingDir = false;
+      }
+    },
     onSelectVisualStylePreset(presetId: VisualStylePresetId): void {
       this.$set(this.state, "visual_style", createVisualStyleFromPreset(presetId));
     },
@@ -2609,10 +2662,13 @@ export default Vue.extend({
       }
     },
     async saveProjectDirectToDisk(): Promise<void> {
-      const root = this.activeProjectRoot;
+      let root = this.activeProjectRoot;
       if (!root) {
-        this.exportMessage = "尚未设置本地工程目录，请点左上角「📂 项目大厅」设置目录";
-        return;
+        root = await this.onPickActiveProjectRoot();
+        if (!root) {
+          this.exportMessage = "已取消选择工程目录";
+          return;
+        }
       }
       this.savingToDisk = true;
       try {
@@ -5105,5 +5161,29 @@ export default Vue.extend({
   flex-direction: column;
   gap: 8px;
   margin-top: 10px;
+}
+
+.disk-bind-box {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.disk-bind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.disk-bind-label {
+  font-size: 11px;
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 </style>
