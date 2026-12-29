@@ -1,5 +1,5 @@
 <template>
-  <div class="DirectorCanvasBoard">
+  <div class="DirectorCanvasBoard" :class="{ fullscreen: isFullscreen }">
     <!-- 顶部画布控制浮栏 -->
     <div class="cb-toolbar glass-island">
       <div class="cb-toolbar-left">
@@ -86,6 +86,15 @@
         </select>
         <button type="button" class="cb-btn" @click="onAutoArrange">⊞ 一键整理</button>
         <button type="button" class="cb-btn" @click="onFitView">⊡ 适应画布</button>
+        <button
+          type="button"
+          class="cb-btn"
+          :class="{ accent: isFullscreen }"
+          :title="isFullscreen ? '退出全屏 (Esc)' : '全屏沉浸画布'"
+          @click="toggleFullscreen"
+        >
+          {{ isFullscreen ? "✕ 退出全屏" : "⛶ 全屏画布" }}
+        </button>
         <div class="cb-zoom-group">
           <button type="button" class="cb-btn icon" @click="adjustZoom(-0.15)">−</button>
           <span class="cb-zoom-val">{{ Math.round(layout.viewport.zoom * 100) }}%</span>
@@ -382,6 +391,52 @@
               </button>
             </div>
           </div>
+          <span class="cb-port cb-port-out rough-cut-port" />
+        </section>
+
+        <!-- 卡片 5：粗剪成片 (Rough Cut) -->
+        <section
+          v-if="layout.cards.rough_cut"
+          class="cb-card cb-card-roughcut glass-card"
+          :class="{ busy: roughCutRunning }"
+          :style="cardStyle('rough_cut', 380)"
+        >
+          <span class="cb-port cb-port-in rough-cut-port" />
+          <header
+            class="cb-card-head"
+            @pointerdown.stop="startCardDrag('rough_cut', $event)"
+          >
+            <span class="cb-card-badge roughcut">粗剪成片</span>
+            <strong class="cb-card-title">06_export/rough_cut_preview.mp4</strong>
+            <span class="cb-spec-tag">{{ readyClipRelPaths.length }}/{{ activeClips.length }} 镜就绪</span>
+          </header>
+
+          <div class="cb-card-body">
+            <div class="cb-media-box roughcut-video">
+              <video
+                v-if="roughCutVideoUrl"
+                :src="roughCutVideoUrl"
+                controls
+                preload="metadata"
+                class="cb-video"
+              />
+              <div v-else class="cb-placeholder">
+                <span>尚未拼接粗剪成片</span>
+                <span>按分镜顺序无损拼接已生成的镜头，无需等待全集渲染完成即可随时预览节奏。</span>
+              </div>
+            </div>
+
+            <div class="cb-card-actions">
+              <button
+                type="button"
+                class="cb-mini-btn primary"
+                :disabled="!bridgeOnline || !projectRoot.trim() || roughCutRunning || readyClipRelPaths.length === 0"
+                @click="onBuildRoughCut"
+              >
+                {{ roughCutRunning ? "拼接中..." : `🎬 一键拼接粗剪 (${readyClipRelPaths.length} 镜)` }}
+              </button>
+            </div>
+          </div>
         </section>
       </div>
     </div>
@@ -419,6 +474,7 @@ import {
   requestApproveAsset,
   requestGenerateAsset,
   requestGenerateClip,
+  requestRoughCut,
   runSerialQueue,
   saveProjectRoot,
   scanProjectMedia,
@@ -473,8 +529,10 @@ export default Vue.extend({
       bridgeOnline: false as boolean,
       bridgeStatusDetail: "点击重新检测本机 ComfyUI (127.0.0.1:8188)" as string,
       projectRoot: loadSavedProjectRoot(this.state.project_id) as string,
-      mediaScan: { project_root: "", assets: {}, clips: {} } as ProjectMediaScan,
+      mediaScan: { project_root: "", assets: {}, clips: {}, rough_cut: null } as ProjectMediaScan,
       mediaCacheBust: Date.now() as number,
+      isFullscreen: false as boolean,
+      roughCutRunning: false as boolean,
       selectedCandidateIdx: {} as Record<string, number>,
       assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
       renderStage: "previz" as "previz" | "final",
@@ -521,6 +579,20 @@ export default Vue.extend({
     missingClips(): DirectorClip[] {
       return this.activeClips.filter((c) => !this.clipVideoRelPath(c.clip_id));
     },
+    readyClipRelPaths(): string[] {
+      return this.activeClips
+        .map((c) => this.clipVideoRelPath(c.clip_id))
+        .filter((p): p is string => Boolean(p));
+    },
+    roughCutVideoUrl(): string {
+      if (!this.bridgeOnline || !this.projectRoot.trim() || !this.mediaScan.rough_cut) return "";
+      return buildMediaUrl(
+        this.projectRoot.trim(),
+        this.mediaScan.rough_cut,
+        this.bridgeUrl,
+        this.mediaCacheBust,
+      );
+    },
     missingZhCount(): number {
       const aCount = this.activeAssets.filter((a) => !a.prompt_zh?.trim() && Boolean(a.prompt?.trim())).length;
       const cCount = this.activeClips.filter((c) => !c.prompt_zh?.trim() && Boolean(c.prompt?.trim())).length;
@@ -546,11 +618,13 @@ export default Vue.extend({
   mounted(): void {
     window.addEventListener("pointermove", this.onGlobalPointerMove);
     window.addEventListener("pointerup", this.onGlobalPointerUp);
+    window.addEventListener("keydown", this.onCanvasKeydown);
     this.refreshBridgePing();
   },
   beforeDestroy(): void {
     window.removeEventListener("pointermove", this.onGlobalPointerMove);
     window.removeEventListener("pointerup", this.onGlobalPointerUp);
+    window.removeEventListener("keydown", this.onCanvasKeydown);
   },
   methods: {
     setNotice(text: string, kind: "info" | "ok" | "warn" | "danger" = "info"): void {
@@ -651,6 +725,43 @@ export default Vue.extend({
       const height = el?.clientHeight || 720;
       this.layout.viewport = computeFitViewport(this.layout.cards, width, height);
       this.emitLayout();
+    },
+    toggleFullscreen(): void {
+      this.isFullscreen = !this.isFullscreen;
+      this.$nextTick(() => this.onFitView());
+    },
+    onCanvasKeydown(event: KeyboardEvent): void {
+      if (event.key === "Escape" && this.isFullscreen) {
+        this.isFullscreen = false;
+      }
+    },
+    async onBuildRoughCut(): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      const paths = this.readyClipRelPaths;
+      if (paths.length === 0) {
+        this.setNotice("当前尚无已生成的镜头视频，请先生成至少 1 条分镜视频", "warn");
+        return;
+      }
+      this.roughCutRunning = true;
+      try {
+        const res = await requestRoughCut(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_rel_paths: paths,
+            output_filename: "rough_cut_preview.mp4",
+          },
+          this.bridgeUrl,
+        );
+        await this.onScanProject();
+        this.setNotice(
+          `粗剪拼接完成（共 ${res.included_count} 镜）→ ${res.output_rel_path}`,
+          "ok",
+        );
+      } catch (err) {
+        this.setNotice(`粗剪拼接失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.roughCutRunning = false;
+      }
     },
     onProjectRootChange(): void {
       saveProjectRoot(this.state.project_id, this.projectRoot);
@@ -970,8 +1081,23 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
+  width: calc(100vw - 24px);
+  max-width: none;
+  margin-left: calc(50% - 50vw + 12px);
+  min-height: calc(100vh - 132px);
   gap: 8px;
+}
+
+.DirectorCanvasBoard.fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 10px;
+  z-index: 80;
+  background: #090d16;
+  box-sizing: border-box;
 }
 
 .cb-toolbar {
@@ -1172,6 +1298,10 @@ export default Vue.extend({
   stroke: #fbbf24;
   stroke-dasharray: 6 4;
 }
+.cb-wire.rough_cut {
+  stroke: #34d399;
+  opacity: 0.65;
+}
 
 .cb-card {
   position: absolute;
@@ -1235,6 +1365,16 @@ export default Vue.extend({
 .cb-card-badge.clip {
   background: rgba(14, 165, 233, 0.26);
   color: #7dd3fc;
+}
+.cb-card-badge.roughcut {
+  background: rgba(16, 185, 129, 0.26);
+  color: #6ee7b7;
+}
+.cb-media-box.roughcut-video {
+  height: 210px;
+}
+.rough-cut-port {
+  background: #34d399;
 }
 
 .cb-card-title {

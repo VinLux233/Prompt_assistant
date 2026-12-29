@@ -22,7 +22,7 @@ export interface CanvasWire {
   fromCardId: string;
   toCardId: string;
   path: string;
-  kind: "visual" | "voice";
+  kind: "visual" | "voice" | "rough_cut";
 }
 
 export const MIN_CANVAS_ZOOM = 0.25;
@@ -33,6 +33,7 @@ export const CARD_DIMENSIONS = {
   script: { width: 380, height: 340 },
   asset: { width: 280, height: 290 },
   clip: { width: 320, height: 290 },
+  rough_cut: { width: 380, height: 340 },
 } as const;
 
 export function clampZoom(zoom: number): number {
@@ -77,6 +78,9 @@ export function buildAutoCanvasLayout(
     };
   });
 
+  const roughCutX = clipStartX + Math.min(clipCols, Math.max(1, clips.length)) * clipColGap + 90;
+  cards.rough_cut = { x: roughCutX, y: 60 };
+
   return cards;
 }
 
@@ -115,6 +119,7 @@ export function mergeCanvasLayout(
 function getCardSize(cardId: string): { width: number; height: number } {
   if (cardId === "spec") return CARD_DIMENSIONS.spec;
   if (cardId === "script") return CARD_DIMENSIONS.script;
+  if (cardId === "rough_cut") return CARD_DIMENSIONS.rough_cut;
   if (cardId.startsWith("asset:")) return CARD_DIMENSIONS.asset;
   return CARD_DIMENSIONS.clip;
 }
@@ -211,6 +216,21 @@ export function computeReferenceWires(
           kind: "voice",
         });
       }
+    }
+
+    const roughCutPos = cards.rough_cut;
+    if (roughCutPos) {
+      const clipOutX = toPos.x + CARD_DIMENSIONS.clip.width;
+      const clipOutY = toPos.y + CARD_DIMENSIONS.clip.height * 0.42;
+      const rcInX = roughCutPos.x;
+      const rcInY = roughCutPos.y + CARD_DIMENSIONS.rough_cut.height * 0.42;
+      wires.push({
+        id: `${toCardId}->rough_cut:rough_cut`,
+        fromCardId: toCardId,
+        toCardId: "rough_cut",
+        path: buildCubicBezierPath(clipOutX, clipOutY, rcInX, rcInY),
+        kind: "rough_cut",
+      });
     }
   }
 

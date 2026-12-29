@@ -28,6 +28,7 @@ export interface ProjectMediaScan {
       final: string | null;
     }
   >;
+  rough_cut?: string | null;
 }
 
 export interface GenerateAssetPayload {
@@ -181,6 +182,7 @@ export async function scanProjectMedia(
     project_root: data.project_root || projectRoot,
     assets: data.assets || {},
     clips: data.clips || {},
+    rough_cut: typeof data.rough_cut === "string" ? data.rough_cut : null,
   };
 }
 
@@ -218,6 +220,19 @@ export async function requestGenerateClip(
   const base = normalizeBaseUrl(baseUrl);
   return postJson(
     `${base}/director_bridge/generate_clip`,
+    payload,
+    fetchImpl,
+  );
+}
+
+export async function requestRoughCut(
+  payload: { project_root: string; clip_rel_paths: string[]; output_filename?: string },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ output_rel_path: string; included_count: number }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(
+    `${base}/director_bridge/rough_cut`,
     payload,
     fetchImpl,
   );

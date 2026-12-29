@@ -52,6 +52,9 @@ describe("canvasLayout", () => {
       expect(pos).toBeDefined();
       expect(pos.x).toBeGreaterThan(cards[`asset:${demo.assets[0].asset_id}`].x);
     }
+
+    expect(cards.rough_cut).toBeDefined();
+    expect(cards.rough_cut.x).toBeGreaterThan(cards[`clip:${demo.clips[0].clip_id}`].x);
   });
 
   it("merges existing dragged coordinates, adds new cards, and prunes deleted cards", () => {
@@ -99,9 +102,11 @@ describe("canvasLayout", () => {
     const wires = computeReferenceWires(cards, demo.assets, clipsWithDangling);
     const visualWires = wires.filter((w) => w.kind === "visual");
     const voiceWires = wires.filter((w) => w.kind === "voice");
+    const roughCutWires = wires.filter((w) => w.kind === "rough_cut");
 
     expect(visualWires.length).toBeGreaterThanOrEqual(2);
     expect(voiceWires.length).toBe(1);
+    expect(roughCutWires.length).toBe(demo.clips.length);
     for (const wire of wires) {
       expect(wire.path.startsWith("M ")).toBe(true);
       expect(wire.path.includes(" C ")).toBe(true);
