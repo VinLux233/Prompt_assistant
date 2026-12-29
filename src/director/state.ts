@@ -14,6 +14,10 @@ import {
   normalizeClipsFromAgent,
 } from "./agentParser";
 import type { CanvasLayoutState } from "./canvasLayout";
+import {
+  applyVisualStyleToPrompt,
+  type VisualStyleConfig,
+} from "./visualStyle";
 import type { LivingSpecContext } from "./skills";
 import { lintManifest } from "./linter";
 import {
@@ -132,6 +136,7 @@ export interface DirectorWorkspaceState {
   clips: DirectorClip[];
   agent_logs: DirectorAgentLog[];
   coCreationMessages: CoCreationMessage[];
+  visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
   lastAgentUndo: SceneUndoSnapshot | null;
   lastAgentError: DirectorAgentError | null;
@@ -482,7 +487,10 @@ function buildLivingSpecContext(state: DirectorWorkspaceState): LivingSpecContex
     title: state.title,
     genre_preset: state.genre_preset,
     hardware_tier: state.hardware_tier,
-    creative_brief: state.creative_brief,
+    creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
     lockedScenesSummary: lockedSummary || undefined,
   };
 }
@@ -876,7 +884,10 @@ export async function syncCoCreationToEpisodeUnits(
   const userPrompt = buildEpisodePlannerUserPrompt({
     title: state.title,
     genre_preset: state.genre_preset,
-    creative_brief: state.creative_brief,
+    creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
     conversationText,
   });
 
@@ -1026,7 +1037,10 @@ export async function expandUnitToFullScript(
   const beatUser = buildUnitBeatPlannerUserPrompt({
     title: state.title,
     genre_preset: state.genre_preset,
-    creative_brief: state.creative_brief,
+    creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
     target_duration_sec: state.target_duration_sec || 90,
     unit: targetUnit,
     otherUnitsSummary: otherUnitsSummary || undefined,
@@ -1163,7 +1177,10 @@ export async function expandUnitToFullScript(
       options?.customSkill,
     );
     const expUser = buildSceneExpanderUserPrompt({
-      creative_brief: state.creative_brief,
+      creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
       unit: targetUnit,
       scene_id: rec.scene.scene_id,
       scene_title: rec.scene.title,
@@ -1268,7 +1285,10 @@ export async function extractAllProjectAssets(
     title: state.title,
     genre_preset: state.genre_preset,
     hardware_tier: state.hardware_tier,
-    creative_brief: state.creative_brief,
+    creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
     scenes: targetScenes,
     existingAssetIds: state.assets.map((a) => a.asset_id),
   });
@@ -1455,7 +1475,10 @@ export async function generateAllProjectStoryboards(
     const userPrompt = buildSceneStoryboardUserPrompt({
       genre_preset: state.genre_preset,
       hardware_tier: state.hardware_tier,
-      creative_brief: state.creative_brief,
+      creative_brief:
+      state.visual_style?.enabled && (state.visual_style.prompt_zh || state.visual_style.prompt_en)
+        ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
+        : state.creative_brief,
       scene,
       sceneIndex,
       totalScenes: state.scenes.length,
@@ -2175,13 +2198,17 @@ export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifes
     genre_preset: state.genre_preset,
     hardware_tier: state.hardware_tier,
     assets: state.assets.map((asset) => {
+      const styledPrompt =
+        asset.type === "voice" || !asset.prompt
+          ? asset.prompt
+          : applyVisualStyleToPrompt(asset.prompt, state.visual_style, "asset");
       const clean: ManifestAsset = {
         asset_id: asset.asset_id,
         name: asset.name,
         type: asset.type,
         tier: asset.tier,
         status: asset.status,
-        prompt: asset.prompt,
+        prompt: styledPrompt,
         output_rel_path: asset.output_rel_path,
       };
       if (asset.prompt_zh && asset.prompt_zh.trim()) {
@@ -2210,7 +2237,7 @@ export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifes
         last_frame_rel_path: clip.last_frame_rel_path ?? null,
         previz_rel_path: clip.previz_rel_path,
         final_rel_path: clip.final_rel_path,
-        prompt: clip.prompt,
+        prompt: clip.prompt ? applyVisualStyleToPrompt(clip.prompt, state.visual_style, "clip") : clip.prompt,
       };
       if (clip.prompt_zh && clip.prompt_zh.trim()) {
         clean.prompt_zh = clip.prompt_zh.trim();

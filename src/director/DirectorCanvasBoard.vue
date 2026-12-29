@@ -136,6 +136,24 @@
               <span class="cb-chip">{{ state.hardware_tier }}</span>
               <span class="cb-chip">{{ activeUnitId || "全剧" }}</span>
             </div>
+            <label class="cb-style-row" @pointerdown.stop>
+              <span>🎨 全局画风</span>
+              <select
+                class="cb-style-select"
+                :value="state.visual_style && state.visual_style.enabled ? state.visual_style.preset_id : 'none'"
+                @change="onCanvasStylePresetChange($event)"
+              >
+                <option value="none">未锁定（自由发挥）</option>
+                <option
+                  v-for="preset in visualStylePresets"
+                  :key="preset.preset_id"
+                  :value="preset.preset_id"
+                >
+                  {{ preset.name_zh }}
+                </option>
+                <option value="custom">自定义风格</option>
+              </select>
+            </label>
             <p class="cb-brief-text">
               {{ state.creative_brief || "尚未填写创意简述，可在「列表工作台」左侧共创台补充。" }}
             </p>
@@ -237,6 +255,26 @@
             <p class="cb-prompt-preview" :title="asset.prompt_zh || asset.prompt">
               {{ (asset.prompt_zh || asset.prompt || "").slice(0, 72) }}
             </p>
+
+            <div v-if="asset.type === 'character'" class="cb-facelock-bar">
+              <span v-if="faceLockForAsset(asset)" class="cb-facelock-pill ok">
+                📎 锁脸参考: {{ faceLockForAsset(asset).partnerAssetId }}
+              </span>
+              <span
+                v-else-if="!/_detail$/i.test(asset.asset_id) && hasDetailAsset(asset.asset_id)"
+                class="cb-facelock-pill hint"
+              >
+                💡 建议先定版 {{ asset.asset_id }}_detail 锁脸
+              </span>
+              <button
+                v-else-if="!/_detail$/i.test(asset.asset_id)"
+                type="button"
+                class="cb-mini-btn accent"
+                @click="$emit('create-detail-asset', asset)"
+              >
+                + 面部特写卡
+              </button>
+            </div>
 
             <div class="cb-card-actions">
               <button
@@ -355,6 +393,15 @@ import Vue, { type PropType } from "vue";
 
 import { enforceCharacterTurnaroundPrompt } from "./agentParser";
 import {
+  VISUAL_STYLE_PRESETS,
+  applyVisualStyleToPrompt,
+  createVisualStyleFromPreset,
+  resolveCharacterFaceLockRef,
+  sortAssetsForFaceFirstGeneration,
+  type CharacterFaceLockRef,
+  type VisualStylePresetId,
+} from "./visualStyle";
+import {
   buildAutoCanvasLayout,
   clampZoom,
   computeFitViewport,
@@ -438,6 +485,7 @@ export default Vue.extend({
       batchProgressText: "" as string,
       zhBackfillRunning: false as boolean,
       zhBackfillProgress: "" as string,
+      visualStylePresets: VISUAL_STYLE_PRESETS,
       noticeText: "" as string,
       noticeKind: "info" as "info" | "ok" | "warn" | "danger",
       isPanning: false as boolean,
@@ -465,9 +513,10 @@ export default Vue.extend({
       };
     },
     missingVisualAssets(): ManifestAsset[] {
-      return this.activeAssets.filter(
+      const missing = this.activeAssets.filter(
         (a) => a.type !== "voice" && !this.assetHasApproved(a.asset_id),
       );
+      return sortAssetsForFaceFirstGeneration(missing);
     },
     missingClips(): DirectorClip[] {
       return this.activeClips.filter((c) => !this.clipVideoRelPath(c.clip_id));
@@ -681,16 +730,30 @@ export default Vue.extend({
     missingRefIdsForClip(clip: DirectorClip): string[] {
       return (clip.ref_asset_ids || []).filter((id) => !this.assetHasApproved(id));
     },
+    hasDetailAsset(assetId: string): boolean {
+      const detailId = `${assetId.replace(/_detail$/i, "")}_detail`;
+      return this.activeAssets.some((a) => a.asset_id === detailId);
+    },
+    faceLockForAsset(asset: ManifestAsset): CharacterFaceLockRef | null {
+      return resolveCharacterFaceLockRef(asset, this.mediaScan.assets);
+    },
+    onCanvasStylePresetChange(event: Event): void {
+      const presetId = (event.target as HTMLSelectElement).value as VisualStylePresetId;
+      this.$emit("update-visual-style", createVisualStyleFromPreset(presetId));
+    },
     async onGenerateSingleAsset(asset: ManifestAsset): Promise<void> {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
       this.runningCardId = `asset:${asset.asset_id}`;
       try {
         const rawPrompt = (asset.prompt || asset.prompt_zh || "").trim();
         if (!rawPrompt) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
-        const promptText = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
+        const turnaroundPrompt = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
+        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, "asset");
+        const faceLock = this.faceLockForAsset(asset);
+        const isDetailPortrait = asset.type === "character" && /_detail$/i.test(asset.asset_id);
         const [widthStr, heightStr] = this.assetResolution.split("x");
-        const width = Number(widthStr) || 2560;
-        const height = Number(heightStr) || 1440;
+        const width = isDetailPortrait && this.assetResolution === "2560x1440" ? 2048 : Number(widthStr) || 2560;
+        const height = isDetailPortrait && this.assetResolution === "2560x1440" ? 2048 : Number(heightStr) || 1440;
         const submitted = await requestGenerateAsset(
           {
             project_root: this.projectRoot.trim(),
@@ -698,11 +761,17 @@ export default Vue.extend({
             prompt: promptText,
             width,
             height,
+            ref_rel_paths: faceLock ? [faceLock.refRelPath] : [],
             auto_approve: !this.assetHasApproved(asset.asset_id),
           },
           this.bridgeUrl,
         );
-        this.setNotice(`已提交资产 ${asset.asset_id}（M_A），等待本机 3090 Ti 完成...`, "info");
+        this.setNotice(
+          faceLock
+            ? `已提交资产 ${asset.asset_id}（已挂锁脸参考 ${faceLock.partnerAssetId}），等待 3090 Ti 完成...`
+            : `已提交资产 ${asset.asset_id}（M_A），等待本机 3090 Ti 完成...`,
+          "info",
+        );
         const job = await pollJobUntilDone(submitted.prompt_id, {
           baseUrl: this.bridgeUrl,
           shouldAbort: () => this.batchAbortRequested,
@@ -745,8 +814,9 @@ export default Vue.extend({
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
       this.runningCardId = `clip:${clip.clip_id}`;
       try {
-        const promptText = (clip.prompt || clip.prompt_zh || "").trim();
-        if (!promptText) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
+        const rawClipPrompt = (clip.prompt || clip.prompt_zh || "").trim();
+        if (!rawClipPrompt) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
+        const promptText = applyVisualStyleToPrompt(rawClipPrompt, this.state.visual_style, "clip");
         const refRelPaths = (clip.ref_asset_ids || [])
           .map((id) => this.mediaScan.assets?.[id]?.approved)
           .filter((p): p is string => Boolean(p));
@@ -1364,5 +1434,46 @@ export default Vue.extend({
   font-size: 12px;
   opacity: 0.68;
   padding: 12px 4px;
+}
+
+.cb-style-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.cb-style-select {
+  flex: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.45);
+  color: inherit;
+  font-size: 11px;
+}
+
+.cb-facelock-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cb-facelock-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.cb-facelock-pill.ok {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.cb-facelock-pill.hint {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.3);
 }
 </style>

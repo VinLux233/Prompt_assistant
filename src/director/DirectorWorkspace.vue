@@ -201,6 +201,8 @@
       @update-layout="onCanvasLayoutUpdate"
       @edit-asset-prompt="onCanvasEditAsset"
       @edit-clip-prompt="onCanvasEditClip"
+      @create-detail-asset="onCreateCharacterDetail"
+      @update-visual-style="onUpdateVisualStyle"
     />
     <div v-else class="dw-ide-grid">
       <!-- 【左栏】① 创意共创与 Living Spec -->
@@ -372,6 +374,14 @@
       <main class="ide-col ide-center glass-island">
         <div class="center-header">
           <div class="center-tabs" role="tablist" aria-label="核心主编区切换">
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeCenterTab === 'style' }"
+              @click="activeCenterTab = 'style'"
+            >
+              <span>🎨 风格{{ activeVisualStyle.enabled ? ` · ${activeVisualStyle.name_zh}` : "" }}</span>
+            </button>
             <button
               type="button"
               class="tab-btn"
@@ -698,8 +708,68 @@
 
         <!-- 中栏独立垂直滚动区 -->
         <div class="center-scroll">
+          <!-- Tab 0: 全局画面风格强设定 -->
+          <div v-if="activeCenterTab === 'style'" class="style-panel">
+            <div class="tab-tip">
+              全局画面风格锁会同时注入 <strong>AI 提示词生成</strong>、<strong>本地 ComfyUI 生图/视频</strong> 与 <strong>v1.1 清单导出</strong>。切换风格后，现有资产与分镜无需重拆，直接重抽即可统一画风。
+            </div>
+            <div class="glass-card style-lock-card">
+              <div class="card-top">
+                <strong>全局画面风格强锁</strong>
+                <label class="style-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="activeVisualStyle.enabled"
+                    @change="onToggleVisualStyleEnabled($event)"
+                  />
+                  <span>{{ activeVisualStyle.enabled ? "已开启（全剧生效）" : "未开启（自由发挥）" }}</span>
+                </label>
+              </div>
+              <div class="style-preset-grid">
+                <button
+                  v-for="preset in visualStylePresets"
+                  :key="preset.preset_id"
+                  type="button"
+                  class="style-preset-card"
+                  :class="{ active: activeVisualStyle.enabled && activeVisualStyle.preset_id === preset.preset_id }"
+                  @click="onSelectVisualStylePreset(preset.preset_id)"
+                >
+                  <strong>{{ preset.name_zh }}</strong>
+                  <span>{{ preset.short_desc }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="style-preset-card"
+                  :class="{ active: activeVisualStyle.enabled && activeVisualStyle.preset_id === 'custom' }"
+                  @click="onSelectVisualStylePreset('custom')"
+                >
+                  <strong>✨ 自定义风格</strong>
+                  <span>自由填写专属画风描述与英文锁词</span>
+                </button>
+              </div>
+              <div v-if="activeVisualStyle.enabled" class="style-editor">
+                <label class="field-label">中文风格设定（供导演审阅与 AI 编剧理解）</label>
+                <textarea
+                  :value="activeVisualStyle.prompt_zh"
+                  rows="2"
+                  class="script-area comfy-area"
+                  placeholder="例如：中式多层剪纸动画风格，手工宣纸质感、层叠投影景深..."
+                  @input="onEditVisualStyleField('prompt_zh', $event)"
+                />
+                <label class="field-label">英文画风锁词（自动叠加到 ComfyUI 生图与视频提示词）</label>
+                <textarea
+                  :value="activeVisualStyle.prompt_en"
+                  rows="3"
+                  class="script-area comfy-area en-prompt-area"
+                  placeholder="例如：Layered paper-cut shadow box animation style, handcrafted matte paper fibers..."
+                  @input="onEditVisualStyleField('prompt_en', $event)"
+                />
+              </div>
+            </div>
+          </div>
+
           <!-- Tab 1: 剧本场次（按当前集隔离展示） -->
-          <div v-if="activeCenterTab === 'scenes'" class="scene-list">
+          <div v-else-if="activeCenterTab === 'scenes'" class="scene-list">
             <div class="tab-tip">
               修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次或集数。
             </div>
@@ -867,6 +937,15 @@
                       class="inline-input"
                       placeholder="资产显示名称"
                     />
+                    <button
+                      v-if="asset.type === 'character' && !/_detail$/i.test(asset.asset_id) && !hasDetailAsset(asset.asset_id)"
+                      type="button"
+                      class="dw-btn small accent"
+                      title="先生成面部定妆特写锁脸，再参考生成全身三视图"
+                      @click="onCreateCharacterDetail(asset)"
+                    >
+                      + 面部特写卡
+                    </button>
                     <span v-if="asset.type === 'voice'" class="voice-tip">跳过出图</span>
                   </div>
                   <code class="rel-path">{{ asset.output_rel_path }}</code>
@@ -1587,6 +1666,14 @@ import {
 import DirectorCanvasBoard from "./DirectorCanvasBoard.vue";
 import type { CanvasLayoutState } from "./canvasLayout";
 import {
+  VISUAL_STYLE_PRESETS,
+  createCharacterDetailAsset,
+  createDefaultVisualStyle,
+  createVisualStyleFromPreset,
+  type VisualStyleConfig,
+  type VisualStylePresetId,
+} from "./visualStyle";
+import {
   filterEpisodeUnits,
   getAdjacentUnitId,
   getUnitProgressStatus,
@@ -1718,7 +1805,8 @@ export default Vue.extend({
       state: initial as DirectorWorkspaceState,
       projects: listProjects() as ProjectSummary[],
       viewMode: "list" as "list" | "canvas",
-      activeCenterTab: "scenes" as "scenes" | "assets" | "clips",
+      activeCenterTab: "scenes" as "style" | "scenes" | "assets" | "clips",
+      visualStylePresets: VISUAL_STYLE_PRESETS,
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
       showEpisodeGrid: false as boolean,
@@ -1840,6 +1928,9 @@ export default Vue.extend({
     byokEnabled(): boolean {
       return isAIConfigured(this.aiConfig);
     },
+    activeVisualStyle(): VisualStyleConfig {
+      return this.state.visual_style || createDefaultVisualStyle();
+    },
     activeUnitObj(): EpisodeUnit | null {
       if (!this.state.episode_units || this.state.episode_units.length === 0) return null;
       return (
@@ -1908,6 +1999,43 @@ export default Vue.extend({
   methods: {
     onCanvasLayoutUpdate(layout: CanvasLayoutState): void {
       this.$set(this.state, "canvas_layout", layout);
+    },
+    onUpdateVisualStyle(style: VisualStyleConfig): void {
+      this.$set(this.state, "visual_style", style);
+    },
+    onSelectVisualStylePreset(presetId: VisualStylePresetId): void {
+      this.$set(this.state, "visual_style", createVisualStyleFromPreset(presetId));
+    },
+    onToggleVisualStyleEnabled(event: Event): void {
+      const checked = (event.target as HTMLInputElement).checked;
+      const curr = this.state.visual_style || createDefaultVisualStyle();
+      this.$set(this.state, "visual_style", {
+        ...curr,
+        enabled: checked,
+        ...(checked && curr.preset_id === "none" ? createVisualStyleFromPreset("cinematic_live") : {}),
+      });
+    },
+    onEditVisualStyleField(field: "prompt_zh" | "prompt_en", event: Event): void {
+      const value = (event.target as HTMLTextAreaElement).value;
+      const curr = this.state.visual_style || createVisualStyleFromPreset("custom");
+      this.$set(this.state, "visual_style", {
+        ...curr,
+        [field]: value,
+      });
+    },
+    hasDetailAsset(assetId: string): boolean {
+      const detailId = `${assetId.replace(/_detail$/i, "")}_detail`;
+      return this.state.assets.some((a) => a.asset_id === detailId);
+    },
+    onCreateCharacterDetail(charAsset: ManifestAsset): void {
+      if (this.hasDetailAsset(charAsset.asset_id)) return;
+      const detail = createCharacterDetailAsset(charAsset);
+      const idx = this.state.assets.findIndex((a) => a.asset_id === charAsset.asset_id);
+      if (idx >= 0) {
+        this.state.assets.splice(idx, 0, detail);
+      } else {
+        this.state.assets.unshift(detail);
+      }
     },
     onCanvasEditAsset(_assetId: string): void {
       this.viewMode = "list";
@@ -4069,5 +4197,66 @@ export default Vue.extend({
   background: rgba(56, 189, 248, 0.24);
   color: #7dd3fc;
   opacity: 1;
+}
+
+.style-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.style-lock-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.style-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.style-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.style-preset-card {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.style-preset-card strong {
+  font-size: 12px;
+}
+
+.style-preset-card span {
+  font-size: 11px;
+  opacity: 0.72;
+  line-height: 1.35;
+}
+
+.style-preset-card.active {
+  border-color: rgba(56, 189, 248, 0.7);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.style-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 </style>

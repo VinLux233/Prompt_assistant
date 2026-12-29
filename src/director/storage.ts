@@ -1,4 +1,5 @@
 import type { CanvasLayoutState } from "./canvasLayout";
+import type { VisualStyleConfig } from "./visualStyle";
 import { lintManifest } from "./linter";
 import type {
   GenrePreset,
@@ -48,6 +49,7 @@ export interface StoredProjectSnapshot {
   clips: DirectorClip[];
   agent_logs: DirectorAgentLog[];
   coCreationMessages: CoCreationMessage[];
+  visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
   updatedAt: string;
 }
@@ -192,6 +194,7 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
         timestamp: String(msg.timestamp),
       })),
     ),
+    ...(state.visual_style ? { visual_style: deepClone(state.visual_style) } : {}),
     ...(state.canvas_layout ? { canvas_layout: deepClone(state.canvas_layout) } : {}),
     updatedAt: new Date().toISOString(),
   };
@@ -215,6 +218,7 @@ function hydrateSnapshot(snap: StoredProjectSnapshot): DirectorWorkspaceState {
     clips: deepClone(snap.clips || []),
     agent_logs: deepClone(snap.agent_logs || []),
     coCreationMessages: deepClone(snap.coCreationMessages || []),
+    ...(snap.visual_style ? { visual_style: deepClone(snap.visual_style) } : {}),
     ...(snap.canvas_layout ? { canvas_layout: deepClone(snap.canvas_layout) } : {}),
     lastAgentUndo: null,
     lastAgentError: null,
