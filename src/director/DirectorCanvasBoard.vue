@@ -1093,7 +1093,7 @@ export default Vue.extend({
         const rawPrompt = (asset.prompt || asset.prompt_zh || "").trim();
         if (!rawPrompt) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
         const turnaroundPrompt = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
-        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, "asset");
+        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, asset.type);
         const faceLock = this.faceLockForAsset(asset);
         const isDetailPortrait = asset.type === "character" && /_detail$/i.test(asset.asset_id);
         const [widthStr, heightStr] = this.assetResolution.split("x");

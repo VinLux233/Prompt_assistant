@@ -2258,7 +2258,7 @@ export async function translateVisualStyleZhToEn(
       {
         role: "system",
         content:
-          "你是电影美术总监。请将用户的中文画风描述编译为一段高密度、适合 MiniMax-H3 生图与视频模型的英文画风锁词（聚焦材质工艺、色彩体系、光影质感与媒介风格，不包含具体角色或剧情），仅输出严格 JSON：{\"prompt_en\":\"...\"}。",
+          "你是电影美术总监。请将用户的中文画风描述编译为一段高密度、适合 MiniMax-H3 生图与视频模型的英文画风锁词（严格聚焦艺术媒介、表面材质工艺、色彩体系与渲染光影质感；绝不包含具体山川、宫殿、建筑、天空等环境背景物体，也不包含具体角色或剧情，以免污染角色纯色棚拍定妆图），仅输出严格 JSON：{\"prompt_en\":\"...\"}。",
       },
       { role: "user", content: `中文画面风格设定：\n${zh}` },
     ]);
@@ -2296,7 +2296,7 @@ export async function expandVisualStyleWithAI(
       {
         role: "system",
         content:
-          '你是奥斯卡级电影美术总监。请将用户的简短画面风格想法扩写为电影级、可直接用于全片统一的视觉风格铁律（重点细化：艺术媒介与手工/物理材质、主辅色彩体系与高级配色比例、光影类型与空气感/景深、镜头质感；绝不包含具体人物或剧情）。同时输出高质量中文审阅版与高密度英文模型锁词版，仅输出严格 JSON：{"prompt_zh":"...","prompt_en":"..."}。',
+          '你是奥斯卡级电影美术总监。请将用户的简短画面风格想法扩写为电影级、可直接用于全片统一的视觉风格铁律（重点细化：艺术媒介与手工/物理材质、主辅色彩体系与高级配色比例、表面笔触/边缘工艺与光影渲染质感；严禁写入具体山川、宫殿、天空、室内外环境背景物体，也绝不包含具体人物或剧情，确保角色纯色三视图不被背景环境污染）。同时输出高质量中文审阅版与高密度英文模型锁词版，仅输出严格 JSON：{"prompt_zh":"...","prompt_en":"..."}。',
       },
       {
         role: "user",
@@ -2408,7 +2408,7 @@ export async function rewriteAssetPromptWithAI(
     }
     if (nextEn) {
       const turnaround = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, nextEn);
-      asset.prompt = applyVisualStyleToPrompt(turnaround, state.visual_style, "asset");
+      asset.prompt = applyVisualStyleToPrompt(turnaround, state.visual_style, asset.type);
     }
     asset.prompt_zh_dirty = false;
     pushLog(
@@ -2499,7 +2499,7 @@ export function toProjectManifest(state: DirectorWorkspaceState): ProjectManifes
       const styledPrompt =
         asset.type === "voice" || !asset.prompt
           ? asset.prompt
-          : applyVisualStyleToPrompt(asset.prompt, state.visual_style, "asset");
+          : applyVisualStyleToPrompt(asset.prompt, state.visual_style, asset.type);
       const clean: ManifestAsset = {
         asset_id: asset.asset_id,
         name: asset.name,

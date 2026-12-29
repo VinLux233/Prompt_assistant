@@ -2996,7 +2996,7 @@ export default Vue.extend({
         );
         if (res.ok) {
           asset.prompt_zh = res.prompt_zh;
-          asset.prompt = applyVisualStyleToPrompt(res.prompt_en, this.state.visual_style, "asset");
+          asset.prompt = applyVisualStyleToPrompt(res.prompt_en, this.state.visual_style, asset.type);
           asset.prompt_zh_dirty = false;
           this.exportMessage = `✓ 已从参考图反推资产 ${assetId} 的中英文提示词（并已叠加当前全局画风）`;
         } else {
@@ -3026,7 +3026,7 @@ export default Vue.extend({
       this.busyAgentKey = `gen_asset:${asset.asset_id}`;
       try {
         const turnaroundPrompt = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
-        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, "asset");
+        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, asset.type);
         const isDetailPortrait = asset.type === "character" && /_detail$/i.test(asset.asset_id);
         const width = isDetailPortrait ? 2048 : 2560;
         const height = isDetailPortrait ? 2048 : 1440;

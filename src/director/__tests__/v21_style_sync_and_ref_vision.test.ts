@@ -8,6 +8,7 @@ import {
   type DirectorAIConfig,
 } from "../state";
 import {
+  applyVisualStyleToPrompt,
   createVisualStyleFromPreset,
   syncVisualStyleToAssets,
 } from "../visualStyle";
@@ -133,5 +134,48 @@ describe("v2.1 style sync to assets, AI expand/reimagine & reference image visio
     expect(res.ok).toBe(true);
     expect(state.visual_style.prompt_zh).toContain("多层立体纸雕");
     expect(state.visual_style.prompt_en).toContain("paper-cut shadow box");
+  });
+
+  it("applyVisualStyleToPrompt isolates character/prop studio backgrounds from landscape words in visual_style while keeping full style on scenes", () => {
+    const landscapeStyle = {
+      enabled: true,
+      preset_id: "custom" as const,
+      name_zh: "青绿剪纸",
+      prompt_zh: "中式多层剪纸风格，青绿山水与朱红宫殿，手工宣纸肌理与金箔浮雕。",
+      prompt_en:
+        "Chinese multi-layered paper-cut style, mineral blue-green landscape and layered mountains with vermilion palace architecture, handcrafted xuan paper fibers and gold-leaf embossing.",
+    };
+
+    const charPrompt =
+      "Character turnaround reference sheet, THREE identical full-body standing figures on a plain solid neutral light-gray studio background, vermilion phoenix.";
+    const styledChar = applyVisualStyleToPrompt(charPrompt, landscapeStyle, "character");
+
+    // Pure-background character anchor must stay at the very start (highest model attention)
+    expect(styledChar.startsWith("Character turnaround reference sheet")).toBe(true);
+    // Landscape/architecture words must be stripped from character style injection
+    expect(styledChar.toLowerCase()).not.toContain("landscape");
+    expect(styledChar.toLowerCase()).not.toContain("mountains");
+    expect(styledChar.toLowerCase()).not.toContain("palace");
+    expect(styledChar.toLowerCase()).not.toContain("architecture");
+    // Craft & material words must be preserved
+    expect(styledChar.toLowerCase()).toContain("paper-cut");
+    expect(styledChar.toLowerCase()).toContain("gold-leaf");
+    expect(styledChar).toContain("STRICT BACKGROUND OVERRIDE");
+
+    // Scenes must still receive full landscape/environment visual style
+    const scenePrompt = "Wide establishing vista of misty eaves.";
+    const styledScene = applyVisualStyleToPrompt(scenePrompt, landscapeStyle, "scene");
+    expect(styledScene).toContain("[Visual Style:");
+    expect(styledScene.toLowerCase()).toContain("landscape");
+    expect(styledScene.toLowerCase()).toContain("mountains");
+
+    // syncVisualStyleToAssets must be idempotent for characters (no duplicated suffix)
+    const state = createDemoWorkspaceState();
+    state.assets[0].type = "character";
+    state.assets[0].prompt = charPrompt;
+    syncVisualStyleToAssets(state.assets, landscapeStyle);
+    const once = state.assets[0].prompt;
+    syncVisualStyleToAssets(state.assets, landscapeStyle);
+    expect(state.assets[0].prompt).toBe(once);
   });
 });

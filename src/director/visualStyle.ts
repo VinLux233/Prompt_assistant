@@ -129,31 +129,52 @@ export function createVisualStyleFromPreset(presetId: VisualStylePresetId): Visu
   };
 }
 
+const STUDIO_ENV_TERM_RE =
+  /\b(?:landscape(?:s)?|mountain(?:s)?|hill(?:s)?|peak(?:s)?|scenery|scenic|environment(?:al|s)?|world(?:s)?|diorama(?:s)?|shadow\s+box(?:es)?|background(?:s)?|sky|skies|cloud(?:s)?|mist(?:y)?|fog(?:gy)?|pavilion(?:s)?|palace(?:s)?|temple(?:s)?|architecture|architectural|building(?:s)?|forest(?:s)?|river(?:s)?|valley(?:s)?|cityscape(?:s)?|room(?:s)?|interior(?:s)?|exterior(?:s)?|miniature\s+set(?:s)?|depth\s+of\s+field|atmospheric\s+perspective)\b/gi;
+
+export function sanitizeStyleForIsolatedSubject(styleEn: string): string {
+  return (styleEn || "")
+    .replace(STUDIO_ENV_TERM_RE, "")
+    .replace(/\b(?:with|and|of|in|on|over|under|through|against)\s*(?=[,.;]|$)/gi, "")
+    .replace(/,\s*,+/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s,;]+|[\s,;]+$/g, "")
+    .trim();
+}
+
 export function applyVisualStyleToPrompt(
   prompt: string,
   style?: VisualStyleConfig | null,
-  kind: "asset" | "clip" = "asset",
+  kind: "asset" | "clip" | "character" | "prop" | "scene" | "voice" = "asset",
 ): string {
-  const base = (prompt || "").trim();
-  if (!base || !style || !style.enabled) return base;
+  const raw = (prompt || "").trim();
+  if (!raw || !style || !style.enabled || kind === "voice") return raw;
   const styleEn = (style.prompt_en || "").trim();
-  if (!styleEn) return base;
+  if (!styleEn) return raw;
+
+  if (kind === "character" || kind === "prop") {
+    const cleanBase = stripVisualStylePrefix(raw);
+    if (!cleanBase) return raw;
+    const subjectStyle = sanitizeStyleForIsolatedSubject(styleEn) || styleEn;
+    const studioSuffix = `[Subject Craft & Material Style ONLY (apply exclusively to the subject body): ${subjectStyle}. STRICT BACKGROUND OVERRIDE: completely empty flat uniform solid neutral studio cyclorama backdrop only, isolated subject.]`;
+    return `${cleanBase} ${studioSuffix}`;
+  }
 
   const marker = `[Visual Style: ${styleEn}]`;
-  if (base.includes(marker) || base.toLowerCase().includes(styleEn.toLowerCase())) {
-    return base;
+  if (raw.includes(marker) || raw.toLowerCase().includes(styleEn.toLowerCase())) {
+    return raw;
   }
 
   if (kind === "clip") {
-    const headerMatch = /^integrated_multimodal_description:\s*\r?\n?/i.exec(base);
+    const headerMatch = /^integrated_multimodal_description:\s*\r?\n?/i.exec(raw);
     if (headerMatch) {
       const header = headerMatch[0];
-      const rest = base.slice(header.length);
+      const rest = raw.slice(header.length);
       return `${header}${marker}\n${rest}`;
     }
   }
 
-  return `${marker} ${base}`;
+  return `${marker} ${raw}`;
 }
 
 export interface CharacterFaceLockRef {
@@ -217,10 +238,16 @@ export function sortAssetsForFaceFirstGeneration(assets: ManifestAsset[]): Manif
 }
 
 const EN_STYLE_PREFIX_RE = /^\[Visual Style:\s*[^\]]*\]\s*/i;
+const EN_SUBJECT_STYLE_SUFFIX_RE = /\s*\[Subject Craft & Material Style ONLY[^\]]*\]\s*$/i;
 const ZH_STYLE_PREFIX_RE = /^【画风锁：[^】]*】\s*/;
 
 export function stripVisualStylePrefix(text: string): string {
-  return (text || "").trim().replace(EN_STYLE_PREFIX_RE, "").replace(ZH_STYLE_PREFIX_RE, "").trim();
+  return (text || "")
+    .trim()
+    .replace(EN_STYLE_PREFIX_RE, "")
+    .replace(EN_SUBJECT_STYLE_SUFFIX_RE, "")
+    .replace(ZH_STYLE_PREFIX_RE, "")
+    .trim();
 }
 
 export function syncVisualStyleToAssets(
@@ -235,7 +262,7 @@ export function syncVisualStyleToAssets(
     const cleanZh = stripVisualStylePrefix(asset.prompt_zh || "");
 
     if (style?.enabled && style.prompt_en?.trim()) {
-      asset.prompt = applyVisualStyleToPrompt(cleanEn || asset.name || asset.asset_id, style, "asset");
+      asset.prompt = applyVisualStyleToPrompt(cleanEn || asset.name || asset.asset_id, style, asset.type);
     } else if (cleanEn) {
       asset.prompt = cleanEn;
     }
