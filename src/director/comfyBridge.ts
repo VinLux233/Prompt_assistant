@@ -335,6 +335,15 @@ export async function requestApproveClip(
   return postJson(`${base}/director_bridge/approve_clip`, payload, fetchImpl);
 }
 
+export async function requestPickDirectory(
+  payload: { initial_dir?: string; title?: string } = {},
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ selected_dir: string; cancelled: boolean }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/pick_directory`, payload, fetchImpl);
+}
+
 export async function pollJobUntilDone(
   promptId: string,
   options?: {

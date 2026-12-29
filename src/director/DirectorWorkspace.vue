@@ -111,12 +111,23 @@
             </div>
             <label class="hub-field">
               <span>HDD 工程存放父目录（设置一次后自动记忆，无需每次导 ZIP）</span>
-              <input
-                v-model="hubForm.parent_dir"
-                type="text"
-                class="inline-input"
-                placeholder="例如：您的硬盘视频项目根目录（仅存在本机浏览器）"
-              />
+              <div class="hub-dir-row">
+                <input
+                  v-model="hubForm.parent_dir"
+                  type="text"
+                  class="inline-input"
+                  placeholder="点击右侧「浏览文件夹」选择硬盘目录，或手动粘贴路径"
+                />
+                <button
+                  type="button"
+                  class="dw-btn small accent"
+                  :disabled="!hubBridgeOnline || hubPickingDir"
+                  :title="hubBridgeOnline ? '打开本机系统文件夹选择框' : '请先启动本机 ComfyUI'"
+                  @click="onPickHubParentDir"
+                >
+                  {{ hubPickingDir ? "选择中..." : "📂 浏览文件夹" }}
+                </button>
+              </div>
               <small v-if="hubForm.parent_dir.trim() && hubForm.project_id.trim()" class="hub-path-preview">
                 将自动创建工程目录：<code>{{ hubForm.parent_dir.trim().replace(/[\\/]+$/, "") }}\{{ hubForm.project_id.trim() }}</code>
               </small>
@@ -1839,6 +1850,7 @@ import {
   loadSavedProjectRoot,
   pingBridge,
   requestInitProject,
+  requestPickDirectory,
   saveParentDir,
   saveProjectRoot,
 } from "./comfyBridge";
@@ -1985,6 +1997,7 @@ export default Vue.extend({
       showProjectHub: true as boolean,
       hubBridgeOnline: false as boolean,
       hubCreating: false as boolean,
+      hubPickingDir: false as boolean,
       hubError: "" as string,
       hubForm: {
         title: "" as string,
@@ -2203,6 +2216,28 @@ export default Vue.extend({
     },
     getSavedRootForProject(projectId: string): string {
       return loadSavedProjectRoot(projectId);
+    },
+    async onPickHubParentDir(): Promise<void> {
+      if (!this.hubBridgeOnline || this.hubPickingDir) return;
+      this.hubPickingDir = true;
+      this.hubError = "";
+      try {
+        const res = await requestPickDirectory(
+          {
+            initial_dir: this.hubForm.parent_dir.trim(),
+            title: "选择工程存放父目录（将在此目录下新建项目文件夹）",
+          },
+          DEFAULT_COMFY_BRIDGE_URL,
+        );
+        if (!res.cancelled && res.selected_dir) {
+          this.hubForm.parent_dir = res.selected_dir;
+          saveParentDir(res.selected_dir);
+        }
+      } catch (err) {
+        this.hubError = `打开系统文件夹浏览器失败：${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        this.hubPickingDir = false;
+      }
     },
     onOpenProjectFromHub(projectId: string): void {
       const loaded = loadProjectSnapshot(projectId);
@@ -4599,6 +4634,7 @@ export default Vue.extend({
 }
 
 .dw-hub-project-card {
+  flex-shrink: 0;
   text-align: left;
   padding: 10px 12px;
   border-radius: 10px;
@@ -4608,7 +4644,18 @@ export default Vue.extend({
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.hub-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-dir-row .inline-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .dw-hub-project-card:hover,

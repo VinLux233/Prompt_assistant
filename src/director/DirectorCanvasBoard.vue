@@ -22,6 +22,15 @@
             placeholder="输入本机 HDD 项目文件夹路径（仅存本机浏览器）"
             @change="onProjectRootChange"
           />
+          <button
+            type="button"
+            class="cb-btn"
+            :disabled="!bridgeOnline || pickingRootDir"
+            title="打开系统文件夹浏览器选择项目目录"
+            @click="onPickCanvasProjectRoot"
+          >
+            {{ pickingRootDir ? "..." : "📂" }}
+          </button>
         </label>
 
         <button
@@ -550,6 +559,7 @@ import {
   requestApproveClip,
   requestGenerateAsset,
   requestGenerateClip,
+  requestPickDirectory,
   requestRoughCut,
   requestSaveProject,
   runSerialQueue,
@@ -618,6 +628,7 @@ export default Vue.extend({
       renderStage: "previz" as "previz" | "final",
       scanning: false as boolean,
       savingProject: false as boolean,
+      pickingRootDir: false as boolean,
       runningCardId: "" as string,
       batchRunning: false as boolean,
       batchAbortRequested: false as boolean,
@@ -860,6 +871,24 @@ export default Vue.extend({
       saveProjectRoot(this.state.project_id, this.projectRoot);
       if (this.bridgeOnline && this.projectRoot.trim()) {
         this.onScanProject();
+      }
+    },
+    async onPickCanvasProjectRoot(): Promise<void> {
+      if (!this.bridgeOnline || this.pickingRootDir) return;
+      this.pickingRootDir = true;
+      try {
+        const res = await requestPickDirectory(
+          { initial_dir: this.projectRoot.trim(), title: "选择项目工程目录" },
+          this.bridgeUrl,
+        );
+        if (!res.cancelled && res.selected_dir) {
+          this.projectRoot = res.selected_dir;
+          this.onProjectRootChange();
+        }
+      } catch (err) {
+        this.setNotice(`打开文件夹选择框失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.pickingRootDir = false;
       }
     },
     async refreshBridgePing(): Promise<void> {
