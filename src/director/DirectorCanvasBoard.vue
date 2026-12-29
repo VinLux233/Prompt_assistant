@@ -75,6 +75,11 @@
       </div>
 
       <div class="cb-toolbar-right">
+        <select v-model="assetResolution" class="cb-stage-select" aria-label="资产出图分辨率">
+          <option value="2560x1440">出图 4MP (2560×1440)</option>
+          <option value="2048x2048">出图 1:1 (2048×2048)</option>
+          <option value="1920x1088">出图 2K (1920×1088)</option>
+        </select>
         <select v-model="renderStage" class="cb-stage-select" aria-label="视频生成阶段">
           <option value="previz">预览轨 (03_previz)</option>
           <option value="final">精修轨 (04_final_shots)</option>
@@ -424,6 +429,7 @@ export default Vue.extend({
       mediaScan: { project_root: "", assets: {}, clips: {} } as ProjectMediaScan,
       mediaCacheBust: Date.now() as number,
       selectedCandidateIdx: {} as Record<string, number>,
+      assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
       renderStage: "previz" as "previz" | "final",
       scanning: false as boolean,
       runningCardId: "" as string,
@@ -682,13 +688,16 @@ export default Vue.extend({
         const rawPrompt = (asset.prompt || asset.prompt_zh || "").trim();
         if (!rawPrompt) throw new Error(`资产 ${asset.asset_id} 提示词为空`);
         const promptText = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
+        const [widthStr, heightStr] = this.assetResolution.split("x");
+        const width = Number(widthStr) || 2560;
+        const height = Number(heightStr) || 1440;
         const submitted = await requestGenerateAsset(
           {
             project_root: this.projectRoot.trim(),
             asset_id: asset.asset_id,
             prompt: promptText,
-            width: 1280,
-            height: 720,
+            width,
+            height,
             auto_approve: !this.assetHasApproved(asset.asset_id),
           },
           this.bridgeUrl,
