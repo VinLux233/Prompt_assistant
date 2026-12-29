@@ -1750,6 +1750,15 @@
             <div class="vertical-btns">
               <button
                 type="button"
+                class="dw-btn small accent full-btn"
+                :disabled="visualAssets.length === 0 || state.clips.length === 0"
+                title="自动为尚未挂载参考图的 Ref2VA 分镜按提示词关键词匹配现有视觉资产（支持撤销）"
+                @click="onAutoBindClipRefs"
+              >
+                🔗 一键自动挂载分镜参考图
+              </button>
+              <button
+                type="button"
                 class="dw-btn small warn full-btn"
                 :disabled="preflightStats.fl2vaCount === 0"
                 @click="onConvertAllToRef2VA"
@@ -2199,6 +2208,7 @@ import {
   VALID_FRAME_PRESETS,
   addAsset,
   addClip,
+  autoBindClipRefAssets,
   clearUnreadyVoiceRefs,
   convertAllClipsToRef2VA,
   enforceClipConstraints,
@@ -3459,6 +3469,15 @@ export default Vue.extend({
     onVoiceRefChange(clip: DirectorClip, event: Event): void {
       const val = (event.target as HTMLSelectElement).value;
       clip.voice_ref_asset_id = val ? val : null;
+    },
+    onAutoBindClipRefs(): void {
+      const res = autoBindClipRefAssets(this.state);
+      if (res.boundCount > 0) {
+        this.lastPreflightUndo = res.undoSnapshot;
+        this.exportMessage = `✓ 已自动为 ${res.boundCount} 个 Ref2VA 镜头匹配并挂载视觉参考图`;
+      } else {
+        this.exportMessage = "全部 Ref2VA 镜头均已挂载有效视觉参考图，无需补挂";
+      }
     },
     onConvertAllToRef2VA(): void {
       const res = convertAllClipsToRef2VA(this.state);

@@ -575,7 +575,8 @@ import {
   type ProjectMediaScan,
 } from "./comfyBridge";
 import { buildScopedManifest } from "./exporter";
-import type { ManifestAsset } from "./schema";
+import { autoBindClipRefAssets, matchVisualAssetsForClip } from "./preflight";
+import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import {
   batchBackfillMissingZh,
   syncSingleItemEnToZh,
@@ -1163,9 +1164,28 @@ export default Vue.extend({
         if (!rawClipPrompt) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
         const styledClipPrompt = applyVisualStyleToPrompt(rawClipPrompt, this.state.visual_style, "clip");
         const promptText = applyNarrationToH3Prompt(styledClipPrompt, clip.narration_zh);
-        const refRelPaths = (clip.ref_asset_ids || [])
+        let refRelPaths = (clip.ref_asset_ids || [])
           .map((id) => this.mediaScan.assets?.[id]?.approved)
           .filter((p): p is string => Boolean(p));
+        if (refRelPaths.length === 0) {
+          // 自动兜底：按分镜提示词从已定版的磁盘资产中智能匹配并回写挂载，避免因清理旧资产后空引用阻断
+          const approvedAssets = this.activeAssets.filter(
+            (a) => a.type !== "voice" && Boolean(this.mediaScan.assets?.[a.asset_id]?.approved),
+          );
+          if (approvedAssets.length > 0) {
+            const matchedIds = matchVisualAssetsForClip(
+              clip,
+              approvedAssets,
+              Math.min(4, REF2VA_MAX_REFS[this.state.hardware_tier]),
+            );
+            if (matchedIds.length > 0) {
+              this.$set(clip, "ref_asset_ids", matchedIds);
+              refRelPaths = matchedIds
+                .map((id) => this.mediaScan.assets?.[id]?.approved)
+                .filter((p): p is string => Boolean(p));
+            }
+          }
+        }
         if (refRelPaths.length === 0) {
           throw new Error(`分镜 ${clip.clip_id} 缺少已定版的视觉参考图，请先生成并定版关联资产`);
         }
@@ -1244,6 +1264,18 @@ export default Vue.extend({
     async onBatchGenerateClips(): Promise<void> {
       const targets = [...this.activeClips];
       if (targets.length === 0) return;
+      // 批跑前自动为尚未挂载参考图的 Ref2VA 镜头匹配已定版资产，并同步连线显示
+      const approvedIds = new Set(
+        this.activeAssets
+          .filter((a) => a.type !== "voice" && Boolean(this.mediaScan.assets?.[a.asset_id]?.approved))
+          .map((a) => a.asset_id),
+      );
+      if (approvedIds.size > 0) {
+        const bound = autoBindClipRefAssets(this.state, { approvedAssetIds: approvedIds });
+        if (bound.boundCount > 0) {
+          this.setNotice(`已自动为 ${bound.boundCount} 个分镜挂载对应已定版参考图，开始渲染...`, "info");
+        }
+      }
       this.batchRunning = true;
       this.batchAbortRequested = false;
       const res = await runSerialQueue(

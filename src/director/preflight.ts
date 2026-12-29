@@ -301,6 +301,132 @@ export function clearUnreadyVoiceRefs(state: DirectorWorkspaceState): ClearVoice
   return { clearedCount, undoSnapshot };
 }
 
+export interface AutoBindRefsResult {
+  boundCount: number;
+  undoSnapshot: PreflightUndoSnapshot;
+}
+
+function extractAssetKeywords(asset: ManifestAsset): string[] {
+  const keywords = new Set<string>();
+  const rawName = (asset.name || "").trim();
+  if (rawName) {
+    for (const part of rawName.split(/[·・\-_—/｜|\s()（）【】[\],，。]+/)) {
+      const clean = part.trim();
+      if (!clean) continue;
+      if (clean.length >= 2) {
+        keywords.add(clean.toLowerCase());
+      }
+      // Extract 2-char Chinese core tokens (e.g. 麻雀, 凤凰, 瓦当, 山峦, 金箔, 光尘)
+      if (/^[\u4e00-\u9fff]{3,}$/.test(clean)) {
+        for (let i = 0; i <= clean.length - 2; i += 1) {
+          const gram = clean.slice(i, i + 2);
+          if (!/三视|定妆|特写|正脸|锁脸|形态|风格|背景|镜头|剪影|主定/.test(gram)) {
+            keywords.add(gram);
+          }
+        }
+      }
+    }
+  }
+  const rawId = (asset.asset_id || "").trim().toLowerCase();
+  if (rawId) {
+    keywords.add(rawId);
+    for (const part of rawId.split(/[_-]+/)) {
+      if (part.length >= 3 && !/^(main|detail|char|character|scene|prop|asset|hero|ref)$/.test(part)) {
+        keywords.add(part);
+      }
+    }
+  }
+  return Array.from(keywords);
+}
+
+export function matchVisualAssetsForClip(
+  clip: Pick<DirectorClip, "prompt" | "prompt_zh" | "narration_zh">,
+  visualAssets: ManifestAsset[],
+  maxRefs = 4,
+): string[] {
+  const candidates = visualAssets.filter((a) => a.type !== "voice");
+  if (candidates.length === 0) return [];
+
+  // Prefer main turnaround over _detail when matching general mentions
+  const primaryCandidates = candidates.filter((a) => !/_detail$/i.test(a.asset_id));
+  const pool = primaryCandidates.length > 0 ? primaryCandidates : candidates;
+
+  const haystack = `${clip.prompt_zh || ""} ${clip.prompt || ""} ${clip.narration_zh || ""}`.toLowerCase();
+  const scored: Array<{ id: string; score: number; order: number }> = [];
+
+  pool.forEach((asset, idx) => {
+    const kws = extractAssetKeywords(asset);
+    let score = 0;
+    for (const kw of kws) {
+      if (haystack.includes(kw)) {
+        score += kw.length >= 4 ? 3 : 2;
+      }
+    }
+    if (score > 0) {
+      scored.push({ id: asset.asset_id, score, order: idx });
+    }
+  });
+
+  if (scored.length > 0) {
+    scored.sort((a, b) => b.score - a.score || a.order - b.order);
+    return scored.slice(0, Math.max(1, maxRefs)).map((s) => s.id);
+  }
+
+  // Fallback: primary hero character + first scene (or first available visual assets)
+  const fallback: string[] = [];
+  const firstChar = pool.find((a) => a.type === "character");
+  const firstScene = pool.find((a) => a.type === "scene");
+  if (firstChar) fallback.push(firstChar.asset_id);
+  if (firstScene && !fallback.includes(firstScene.asset_id)) fallback.push(firstScene.asset_id);
+  for (const a of pool) {
+    if (fallback.length >= Math.min(2, Math.max(1, maxRefs))) break;
+    if (!fallback.includes(a.asset_id)) fallback.push(a.asset_id);
+  }
+  return fallback.slice(0, Math.max(1, maxRefs));
+}
+
+export function autoBindClipRefAssets(
+  state: DirectorWorkspaceState,
+  options?: { approvedAssetIds?: Set<string> },
+): AutoBindRefsResult {
+  const undoSnapshot: PreflightUndoSnapshot = {
+    actionLabel: "一键自动挂载分镜参考图",
+    clips: deepCloneClips(state.clips),
+  };
+
+  const allVisual = state.assets.filter((a) => a.type !== "voice");
+  const validVisualIds = new Set(allVisual.map((a) => a.asset_id));
+  const pool =
+    options?.approvedAssetIds && options.approvedAssetIds.size > 0
+      ? allVisual.filter((a) => options.approvedAssetIds!.has(a.asset_id))
+      : allVisual;
+
+  const maxRefs = Math.min(4, REF2VA_MAX_REFS[state.hardware_tier]);
+  let boundCount = 0;
+
+  if (pool.length === 0) {
+    return { boundCount: 0, undoSnapshot };
+  }
+
+  for (const clip of state.clips) {
+    if (clip.track !== "Ref2VA") continue;
+    const existingValid = (clip.ref_asset_ids || []).filter((id) =>
+      options?.approvedAssetIds && options.approvedAssetIds.size > 0
+        ? options.approvedAssetIds.has(id)
+        : validVisualIds.has(id),
+    );
+    if (existingValid.length > 0) continue;
+
+    const matched = matchVisualAssetsForClip(clip, pool, maxRefs);
+    if (matched.length > 0) {
+      clip.ref_asset_ids = matched;
+      boundCount += 1;
+    }
+  }
+
+  return { boundCount, undoSnapshot };
+}
+
 export function restorePreflightUndo(
   state: DirectorWorkspaceState,
   snapshot: PreflightUndoSnapshot | null,

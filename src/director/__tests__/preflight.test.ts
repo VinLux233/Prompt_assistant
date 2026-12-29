@@ -6,6 +6,7 @@ import {
   VALID_FRAME_PRESETS,
   addAsset,
   addClip,
+  autoBindClipRefAssets,
   clearUnreadyVoiceRefs,
   convertAllClipsToRef2VA,
   getPreflightStats,
@@ -107,6 +108,52 @@ describe("director preflight, CRUD & promptBridge (TDD)", () => {
     // Undo restores voice ref
     expect(restorePreflightUndo(state, res.undoSnapshot)).toBe(true);
     expect(getPreflightStats(state).voiceRefCount).toBe(1);
+  });
+
+  it("autoBindClipRefAssets binds matching visual assets to Ref2VA clips with empty/stale refs and supports fallback", () => {
+    const state = createDemoWorkspaceState();
+    state.assets = [
+      {
+        asset_id: "sparrow_main",
+        name: "麻雀·主定妆三视图",
+        type: "character",
+        tier: "hero",
+        status: "approved",
+        prompt: "sparrow",
+        output_rel_path: "01_assets/sparrow_main.png",
+      },
+      {
+        asset_id: "scene_eaves_tile",
+        name: "朱红瓦当屋檐",
+        type: "scene",
+        tier: "hero",
+        status: "approved",
+        prompt: "vermilion eaves",
+        output_rel_path: "01_assets/scene_eaves_tile.png",
+      },
+      {
+        asset_id: "prop_golden_dust",
+        name: "金箔光尘",
+        type: "prop",
+        tier: "hero",
+        status: "approved",
+        prompt: "gold dust",
+        output_rel_path: "01_assets/prop_golden_dust.png",
+      },
+    ];
+    const clip = state.clips[1];
+    clip.track = "Ref2VA";
+    clip.ref_asset_ids = [];
+    clip.prompt_zh = "9:16竖屏特写，朱红瓦当屋檐下，一只灰褐麻雀盯着金箔光尘。";
+    clip.prompt = "Close-up of a sparrow under vermilion eaves watching gold dust.";
+
+    const res = autoBindClipRefAssets(state);
+    expect(res.boundCount).toBe(1);
+    expect(clip.ref_asset_ids).toContain("sparrow_main");
+    expect(clip.ref_asset_ids).toContain("scene_eaves_tile");
+    expect(clip.ref_asset_ids).toContain("prop_golden_dust");
+    expect(restorePreflightUndo(state, res.undoSnapshot)).toBe(true);
+    expect(state.clips[1].ref_asset_ids).toEqual([]);
   });
 
   it("writes, notifies, and consumes prompts via promptBridge", () => {
