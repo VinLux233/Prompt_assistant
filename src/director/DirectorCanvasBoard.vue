@@ -54,22 +54,22 @@
 
         <button
           type="button"
-          class="cb-btn"
-          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || missingVisualAssets.length === 0"
-          :title="missingVisualAssets.length ? `串行生成 ${missingVisualAssets.length} 个未出图资产（M_A）` : '全部视觉资产均已出图'"
+          class="cb-btn accent"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || allVisualAssets.length === 0"
+          :title="allVisualAssets.length ? `串行生成/重抽全部 ${allVisualAssets.length} 个视觉资产（自动先定脸再出三视图，保留历史候选版本）` : '当前无视觉资产'"
           @click="onBatchGenerateAssets"
         >
-          🎨 补全资产 ({{ missingVisualAssets.length }})
+          🎨 一键生成资产 ({{ allVisualAssets.length }})
         </button>
 
         <button
           type="button"
-          class="cb-btn"
-          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || missingClips.length === 0"
-          :title="missingClips.length ? `串行生成 ${missingClips.length} 个未出片分镜（Ref2VA）` : '全部分镜均已出片'"
+          class="cb-btn accent"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || activeClips.length === 0"
+          :title="activeClips.length ? `串行生成/重抽全部 ${activeClips.length} 个分镜镜头（保留历史抽卡版本）` : '当前无分镜镜头'"
           @click="onBatchGenerateClips"
         >
-          🎬 补全分镜 ({{ missingClips.length }})
+          🎬 一键生成所有分镜 ({{ activeClips.length }})
         </button>
 
         <button
@@ -323,7 +323,13 @@
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
                 @click="onGenerateSingleAsset(asset)"
               >
-                {{ runningCardId === `asset:${asset.asset_id}` ? "生成中..." : "✨ 生成/重抽" }}
+                {{
+                  runningCardId === `asset:${asset.asset_id}`
+                    ? "生成中..."
+                    : assetPreviewUrl(asset.asset_id)
+                      ? "🔄 单独刷新"
+                      : "✨ 生成"
+                }}
               </button>
               <button
                 v-if="asset.type !== 'voice' && activeCandidateRelPath(asset.asset_id)"
@@ -668,6 +674,10 @@ export default Vue.extend({
         backgroundSize: `${step}px ${step}px`,
         backgroundPosition: `${Math.round(x)}px ${Math.round(y)}px`,
       };
+    },
+    allVisualAssets(): ManifestAsset[] {
+      const visual = this.activeAssets.filter((a) => a.type !== "voice");
+      return sortAssetsForFaceFirstGeneration(visual);
     },
     missingVisualAssets(): ManifestAsset[] {
       const missing = this.activeAssets.filter(
@@ -1205,7 +1215,7 @@ export default Vue.extend({
       }
     },
     async onBatchGenerateAssets(): Promise<void> {
-      const targets = [...this.missingVisualAssets];
+      const targets = [...this.allVisualAssets];
       if (targets.length === 0) return;
       this.batchRunning = true;
       this.batchAbortRequested = false;
@@ -1228,11 +1238,11 @@ export default Vue.extend({
       } else if (res.failedIndex !== null) {
         this.setNotice(`资产批跑在第 ${res.failedIndex + 1} 项中止：${res.error}`, "danger");
       } else {
-        this.setNotice(`全部 ${res.completed} 项缺失资产已生成并定版`, "ok");
+        this.setNotice(`全部 ${res.completed} 项视觉资产已生成完毕（历史候选均已保留，可翻页挑选定版）`, "ok");
       }
     },
     async onBatchGenerateClips(): Promise<void> {
-      const targets = [...this.missingClips];
+      const targets = [...this.activeClips];
       if (targets.length === 0) return;
       this.batchRunning = true;
       this.batchAbortRequested = false;
@@ -1255,7 +1265,7 @@ export default Vue.extend({
       } else if (res.failedIndex !== null) {
         this.setNotice(`分镜批跑在第 ${res.failedIndex + 1} 镜中止：${res.error}`, "danger");
       } else {
-        this.setNotice(`全部 ${res.completed} 镜已渲染完成`, "ok");
+        this.setNotice(`全部 ${res.completed} 镜已渲染完成（历史抽卡版本均已保留）`, "ok");
       }
     },
     onAbortQueue(): void {

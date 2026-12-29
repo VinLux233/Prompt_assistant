@@ -1338,6 +1338,16 @@
                       >
                         {{ busyAgentKey === `ref_asset:${asset.asset_id}` ? "识图中..." : "🖼 参考图反推" }}
                       </button>
+                      <button
+                        v-if="hubBridgeOnline && activeProjectRoot"
+                        type="button"
+                        class="dw-btn small primary"
+                        :disabled="Boolean(busyAgentKey)"
+                        title="直接调用本机 ComfyUI 为该资产单独重新生成一张新候选图（保留历史候选版本）"
+                        @click="onRefreshSingleAssetInTab(asset)"
+                      >
+                        {{ busyAgentKey === `gen_asset:${asset.asset_id}` ? "出图中..." : "🔄 单独刷新出图" }}
+                      </button>
                     </div>
                   </div>
                   <div class="en-prompt-drawer">
@@ -2140,12 +2150,15 @@ import {
   loadSavedParentDir,
   loadSavedProjectRoot,
   pingBridge,
+  pollJobUntilDone,
+  requestGenerateAsset,
   requestInitProject,
   requestPickDirectory,
   requestSaveProject,
   saveParentDir,
   saveProjectRoot,
 } from "./comfyBridge";
+import { enforceCharacterTurnaroundPrompt } from "./agentParser";
 import {
   auditProjectCinematicQuality,
   type FilmAuditIssue,
@@ -2999,6 +3012,46 @@ export default Vue.extend({
           scene_id: null,
           message: `参考图反推失败：${err instanceof Error ? err.message : String(err)}`,
         };
+      } finally {
+        this.busyAgentKey = "";
+      }
+    },
+    async onRefreshSingleAssetInTab(asset: ManifestAsset): Promise<void> {
+      if (this.busyAgentKey || !this.hubBridgeOnline || !this.activeProjectRoot) return;
+      const rawPrompt = (asset.prompt || asset.prompt_zh || "").trim();
+      if (!rawPrompt) {
+        this.exportMessage = `资产 ${asset.asset_id} 提示词为空，无法出图`;
+        return;
+      }
+      this.busyAgentKey = `gen_asset:${asset.asset_id}`;
+      try {
+        const turnaroundPrompt = enforceCharacterTurnaroundPrompt(asset.type, asset.asset_id, rawPrompt);
+        const promptText = applyVisualStyleToPrompt(turnaroundPrompt, this.state.visual_style, "asset");
+        const isDetailPortrait = asset.type === "character" && /_detail$/i.test(asset.asset_id);
+        const width = isDetailPortrait ? 2048 : 2560;
+        const height = isDetailPortrait ? 2048 : 1440;
+        const submitted = await requestGenerateAsset(
+          {
+            project_root: this.activeProjectRoot,
+            asset_id: asset.asset_id,
+            prompt: promptText,
+            width,
+            height,
+            ref_rel_paths: [],
+            auto_approve: false,
+          },
+          DEFAULT_COMFY_BRIDGE_URL,
+        );
+        this.exportMessage = `已提交 ${asset.name || asset.asset_id} 到本机 ComfyUI 出图，等待完成...`;
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: DEFAULT_COMFY_BRIDGE_URL,
+        });
+        if (job.status === "error") {
+          throw new Error(job.error || "ComfyUI 出图失败");
+        }
+        this.exportMessage = `✓ 资产 ${asset.name || asset.asset_id} 已单独刷新出图！切到「无限画板」即可对比新旧候选并定版。`;
+      } catch (err) {
+        this.exportMessage = `单独刷新出图失败：${err instanceof Error ? err.message : String(err)}`;
       } finally {
         this.busyAgentKey = "";
       }
