@@ -1,5 +1,5 @@
 <template>
-  <div class="DirectorWorkspace">
+  <div class="DirectorWorkspace" :class="{ 'canvas-mode': viewMode === 'canvas' }">
     <!-- 顶部合一工具栏（1 行紧凑玻璃条） -->
     <header class="dw-topbar glass-island">
       <div class="topbar-left">
@@ -4197,6 +4197,19 @@ export default Vue.extend({
   background: rgba(56, 189, 248, 0.24);
   color: #7dd3fc;
   opacity: 1;
+}
+
+.DirectorWorkspace.canvas-mode {
+  position: fixed;
+  top: 68px;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  width: auto;
+  height: auto;
+  max-width: none;
+  z-index: 40;
+  overflow: visible;
 }
 
 .style-panel {

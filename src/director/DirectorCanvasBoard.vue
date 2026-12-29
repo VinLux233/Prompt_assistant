@@ -1081,10 +1081,8 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   flex: 1;
-  width: calc(100vw - 24px);
-  max-width: none;
-  margin-left: calc(50% - 50vw + 12px);
-  min-height: calc(100vh - 132px);
+  width: 100%;
+  min-height: 0;
   gap: 8px;
 }
 
