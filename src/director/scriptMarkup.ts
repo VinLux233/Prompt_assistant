@@ -111,6 +111,7 @@ export function parseUnifiedScript(
   }
 
   const assetMap = new Map<string, ParsedScriptAsset>();
+  const nameToIdMap = new Map<string, string>();
   const scenes: ParsedScriptScene[] = [];
   let autoAssetCounter = 1;
   let totalNarrations = 0;
@@ -137,16 +138,21 @@ export function parseUnifiedScript(
       const inner = tagMatch[2].trim();
       const parts = inner.split("|").map((s) => s.trim());
 
+      const rawIdPart = parts[0] || "";
+      const displayName = (parts.length >= 2 ? parts[1] : parts[0]) || rawIdPart;
+      const dedupKey = `${assetType}:${displayName.toLowerCase()}`;
+      const existingIdByName = nameToIdMap.get(dedupKey);
+
       let assetId: string;
-      let displayName: string;
-      if (parts.length >= 2) {
-        assetId = sanitizeAssetId(parts[0], assetType, autoAssetCounter);
-        displayName = parts[1] || assetId;
+      if (existingIdByName) {
+        assetId = existingIdByName;
       } else {
-        assetId = sanitizeAssetId(parts[0], assetType, autoAssetCounter);
-        displayName = parts[0] || assetId;
+        assetId = sanitizeAssetId(rawIdPart, assetType, autoAssetCounter);
+        if (!assetMap.has(assetId)) {
+          autoAssetCounter += 1;
+        }
+        nameToIdMap.set(dedupKey, assetId);
       }
-      autoAssetCounter += 1;
 
       if (!seenInScene.has(assetId)) {
         seenInScene.add(assetId);

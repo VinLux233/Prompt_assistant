@@ -61,6 +61,21 @@ describe("Phase B: unified script markup parser & 0-token asset/scene extraction
     expect(parsed.stats).toEqual({ sceneCount: 2, assetCount: 5, narrationCount: 2 });
   });
 
+  it("deduplicates repeated Chinese-only asset tags like @角色[麻雀|灰褐麻雀] across scenes", () => {
+    const script = [
+      "## SC01 瓦缝漏光",
+      "@角色[麻雀|灰褐麻雀] 追着 @道具[金箔光尘|金箔光尘]。",
+      "## SC02 撞破纸墙",
+      "@角色[麻雀|灰褐麻雀] 再次冲向 @道具[金箔光尘|金箔光尘]。",
+    ].join("\n");
+    const parsed = parseUnifiedScript(script);
+    expect(parsed.assets).toHaveLength(2);
+    expect(parsed.assets[0].name).toBe("灰褐麻雀");
+    expect(parsed.assets[0].scene_ids).toEqual(["SC01", "SC02"]);
+    expect(parsed.assets[1].name).toBe("金箔光尘");
+    expect(parsed.assets[1].scene_ids).toEqual(["SC01", "SC02"]);
+  });
+
   it("applyParsedScriptToState preserves locked scenes and existing edited assets while adding new ones", () => {
     const state = createDemoWorkspaceState();
     state.scenes = [
