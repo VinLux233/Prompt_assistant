@@ -9,9 +9,106 @@ import tvSeriesMd from "./genres/tv_series.md?raw";
 import coCreateMd from "./stages/co_create.md?raw";
 import scriptWriteMd from "./stages/script_write.md?raw";
 import visualCraftMd from "./stages/visual_craft.md?raw";
+import artDirectorMd from "./specialists/art_director.md?raw";
+import cinematographerMd from "./specialists/cinematographer.md?raw";
+import continuityGatekeeperMd from "./specialists/continuity_gatekeeper.md?raw";
+import h3CompilerMd from "./specialists/h3_compiler.md?raw";
+import storyCriticMd from "./specialists/story_critic.md?raw";
 
 export const SKILL_STAGES = ["co_create", "script_write", "visual_craft"] as const;
 export type SkillStage = (typeof SKILL_STAGES)[number];
+
+export const SPECIALIST_SKILL_IDS = [
+  "story_critic",
+  "art_director",
+  "cinematographer",
+  "continuity_gatekeeper",
+  "h3_compiler",
+] as const;
+export type SpecialistSkillId = (typeof SPECIALIST_SKILL_IDS)[number];
+
+export interface SpecialistSkillMeta {
+  id: SpecialistSkillId;
+  label: string;
+  roleSummary: string;
+  content: string;
+}
+
+const SPECIALIST_SKILL_MAP: Record<SpecialistSkillId, SpecialistSkillMeta> = {
+  story_critic: {
+    id: "story_critic",
+    label: "Skill 1 · 剧作与共鸣审片官",
+    roleSummary: "高分电影欲望阻力、信息差、潜台词与情绪弧线审稿",
+    content: storyCriticMd.trim(),
+  },
+  art_director: {
+    id: "art_director",
+    label: "Skill 2 · 电影美术总监",
+    roleSummary: "资产设定集级材质/磨损/光比/焦段与先定脸再出三视图",
+    content: artDirectorMd.trim(),
+  },
+  cinematographer: {
+    id: "cinematographer",
+    label: "Skill 3 · 电影摄影指导",
+    roleSummary: "6要素运镜调度、推拉摇移升降跟焦与三段动作时间轴",
+    content: cinematographerMd.trim(),
+  },
+  continuity_gatekeeper: {
+    id: "continuity_gatekeeper",
+    label: "Skill 4 · 剪辑与连续性审片官",
+    roleSummary: "渲染前拦截固定镜头堆叠、缺场景参考与轴线/旁白问题",
+    content: continuityGatekeeperMd.trim(),
+  },
+  h3_compiler: {
+    id: "h3_compiler",
+    label: "Skill 5 · H3 音画自然段编译器",
+    roleSummary: "中文描述+画风锁+中文旁白编译为 MiniMax-H3 英文自然段与三段式 IR",
+    content: h3CompilerMd.trim(),
+  },
+};
+
+export function listSpecialistSkills(): SpecialistSkillMeta[] {
+  return SPECIALIST_SKILL_IDS.map((id) => SPECIALIST_SKILL_MAP[id]);
+}
+
+export function composeSpecialistSystemPrompt(input: {
+  specialist: SpecialistSkillId;
+  genre: GenrePreset;
+  livingSpec?: LivingSpecContext | null;
+  customSkill?: string | null;
+  schemaInstruction?: string | null;
+}): string {
+  const g = GENRE_SKILL_MAP[input.genre] || GENRE_SKILL_MAP.commercial_tvc;
+  const spec = SPECIALIST_SKILL_MAP[input.specialist];
+  const parts: string[] = [g.content, spec.content];
+
+  if (input.livingSpec) {
+    const specLines: string[] = [];
+    if (input.livingSpec.title?.trim()) specLines.push(`- 标题：${input.livingSpec.title.trim()}`);
+    if (input.livingSpec.genre_preset) specLines.push(`- 体裁：${input.livingSpec.genre_preset}`);
+    if (input.livingSpec.hardware_tier) {
+      const aspect = input.livingSpec.genre_preset === "short_drama" ? "9:16 竖屏" : "16:9 横屏";
+      specLines.push(`- 硬件档位与画幅：${input.livingSpec.hardware_tier} / ${aspect}`);
+    }
+    if (input.livingSpec.creative_brief?.trim()) {
+      specLines.push(`- 创意简报：${input.livingSpec.creative_brief.trim()}`);
+    }
+    if (specLines.length > 0) {
+      parts.push(`# 当前项目 Living Spec\n${specLines.join("\n")}`);
+    }
+  }
+
+  if (input.schemaInstruction?.trim()) {
+    parts.push(`# 输出格式约束\n${input.schemaInstruction.trim()}`);
+  }
+
+  const custom = (input.customSkill || "").trim();
+  if (custom) {
+    parts.push(`# 用户自定义编剧 Skill（高优先级叠加）\n${custom}`);
+  }
+
+  return parts.join("\n\n");
+}
 
 export interface SkillAttribution {
   project: string;

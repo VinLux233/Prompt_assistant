@@ -1554,6 +1554,36 @@
             </div>
           </div>
 
+          <!-- 区块 A2：🎬 电影级审片门禁（0-Token 实时审美与运镜体检） -->
+          <div class="console-block glass-card">
+            <div class="block-title">🎬 电影级审片门禁 (0-Token)</div>
+            <div class="lint-summary">
+              <span
+                class="status-pill"
+                :class="filmAuditReport.score >= 85 ? 'ok' : filmAuditReport.score >= 60 ? 'warn' : 'danger'"
+              >
+                审美评分 {{ filmAuditReport.score }}/100
+              </span>
+              <span class="status-pill info">
+                动态运镜 {{ Math.round(filmAuditReport.dynamicCameraRatio * 100) }}%
+              </span>
+            </div>
+            <ul v-if="filmAuditReport.issues.length > 0" class="issue-list warnings">
+              <li
+                v-for="(item, idx) in filmAuditReport.issues.slice(0, 6)"
+                :key="`audit-${idx}`"
+                class="audit-item"
+                @click="onJumpToAuditIssue(item)"
+              >
+                <strong>[{{ item.targetId }}]</strong> {{ item.message }}
+                <div class="audit-suggest">💡 {{ item.suggestion }}</div>
+              </li>
+            </ul>
+            <div v-else class="ok-hint">
+              运镜、参考图、锁脸与中文旁白均通过电影级审片门禁！
+            </div>
+          </div>
+
           <!-- 区块 B：实机防坑预检 -->
           <div class="console-block glass-card">
             <div class="block-title">实机防坑预检</div>
@@ -1790,6 +1820,21 @@
             </div>
           </div>
 
+          <div class="specialist-skills-section">
+            <div class="skill-card-head">
+              <strong>🎬 5 大专职电影 Skill 矩阵（按阶段自动精准挂载，零上下文浪费）</strong>
+            </div>
+            <div class="builtin-skill-list">
+              <div v-for="sp in specialistSkills" :key="sp.id" class="glass-card skill-card">
+                <div class="skill-card-head">
+                  <span class="mono-tag">{{ sp.id }}</span>
+                  <strong>{{ sp.label }}</strong>
+                </div>
+                <pre class="skill-pre">{{ sp.content }}</pre>
+              </div>
+            </div>
+          </div>
+
           <div class="custom-skill-section">
             <div class="skill-card-head">
               <strong>用户自定义叠加 Skill（.md，仅存浏览器 localStorage）</strong>
@@ -1949,6 +1994,11 @@ import {
   saveProjectRoot,
 } from "./comfyBridge";
 import {
+  auditProjectCinematicQuality,
+  type FilmAuditIssue,
+  type FilmAuditReport,
+} from "./filmAudit";
+import {
   SCRIPT_MARKUP_SNIPPETS,
   applyParsedScriptToState,
   parseUnifiedScript,
@@ -2024,6 +2074,7 @@ import {
   BUILTIN_SKILL_ATTRIBUTIONS,
   SKILL_STAGES,
   getActiveBuiltinSkills,
+  listSpecialistSkills,
   type BuiltinSkillMeta,
   type SkillStage,
 } from "./skills";
@@ -2153,6 +2204,7 @@ export default Vue.extend({
       skillStages: SKILL_STAGES,
       skillPreviewStage: "co_create" as SkillStage,
       skillAttributions: BUILTIN_SKILL_ATTRIBUTIONS,
+      specialistSkills: listSpecialistSkills(),
       sceneRewriteNotes: {} as Record<string, string>,
       showRawOutput: false as boolean,
       storyboardRunning: false as boolean,
@@ -2280,6 +2332,10 @@ export default Vue.extend({
     lintResult(): LintResult {
       return lintManifest(this.compiledManifest);
     },
+    filmAuditReport(): FilmAuditReport {
+      const scope = this.state.episode_units.length > 0 ? this.exportScope : "all";
+      return auditProjectCinematicQuality(this.state, scope);
+    },
     visualAssets(): ManifestAsset[] {
       return this.state.assets.filter((a) => a.type !== "voice");
     },
@@ -2345,6 +2401,13 @@ export default Vue.extend({
     onApplyUnifiedScriptToState(): void {
       const res = applyParsedScriptToState(this.state, this.parsedUnifiedScript);
       this.exportMessage = `0-Token 解析完成：同步 ${res.updatedScenes} 场、新增 ${res.addedAssets} 个资产（保留 ${res.preservedLockedScenes} 个已锁定场次）`;
+    },
+    onJumpToAuditIssue(issue: FilmAuditIssue): void {
+      if (issue.targetType === "asset") {
+        this.activeCenterTab = "assets";
+      } else if (issue.targetType === "clip") {
+        this.activeCenterTab = "clips";
+      }
     },
     async refreshHubBridgePing(): Promise<void> {
       const res = await pingBridge(DEFAULT_COMFY_BRIDGE_URL);
@@ -4940,5 +5003,22 @@ export default Vue.extend({
   font-size: 13px;
   line-height: 1.65;
   resize: vertical;
+}
+
+.audit-item {
+  cursor: pointer;
+}
+
+.audit-suggest {
+  font-size: 11px;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+
+.specialist-skills-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
 }
 </style>

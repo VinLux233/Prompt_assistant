@@ -11,8 +11,10 @@ import {
 } from "./schema";
 import {
   composeDirectorSystemPrompt,
+  composeSpecialistSystemPrompt,
   type LivingSpecContext,
   type SkillStage,
+  type SpecialistSkillId,
 } from "./skills";
 
 export type JsonExtractResult<T = unknown> =
@@ -321,15 +323,33 @@ export function buildEnToZhTranslatorUserPrompt(input: {
   ].join("\n\n");
 }
 
+const PROMPT_KEY_SPECIALIST_MAP: Partial<Record<AgentPromptKey, SpecialistSkillId>> = {
+  asset_coordinator: "art_director",
+  project_asset_coordinator: "art_director",
+  storyboard_director: "cinematographer",
+  qa_reviewer: "continuity_gatekeeper",
+  prompt_translator: "h3_compiler",
+};
+
 export function buildAgentSystemPrompt(
   promptKey: AgentPromptKey,
   genre: GenrePreset,
   livingSpec?: LivingSpecContext | null,
   customSkill?: string | null,
 ): string {
-  const stage = PROMPT_KEY_STAGE_MAP[promptKey];
   const schemaInstruction =
     promptKey === "co_creation" ? undefined : DIRECTOR_AGENT_PROMPTS[promptKey];
+  const specialist = PROMPT_KEY_SPECIALIST_MAP[promptKey];
+  if (specialist) {
+    return composeSpecialistSystemPrompt({
+      specialist,
+      genre,
+      livingSpec,
+      customSkill,
+      schemaInstruction,
+    });
+  }
+  const stage = PROMPT_KEY_STAGE_MAP[promptKey];
   return composeDirectorSystemPrompt({
     genre,
     stage,
