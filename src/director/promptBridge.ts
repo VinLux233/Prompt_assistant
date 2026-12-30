@@ -206,6 +206,8 @@ export function applyCommittedRefineToState(
 export interface ConceptBridgePayload {
   promptZh: string;
   promptEn: string;
+  negativePromptZh?: string;
+  negativePromptEn?: string;
   source: string;
   timestamp: string;
 }
@@ -227,14 +229,20 @@ function notifyConceptListeners(): void {
 export function sendPromptToConceptStudio(input: {
   promptZh?: string;
   promptEn?: string;
+  negativePromptZh?: string;
+  negativePromptEn?: string;
   source?: string;
 }): ConceptBridgePayload | null {
   const promptZh = String(input.promptZh || "").trim();
   const promptEn = String(input.promptEn || "").trim();
+  const negativePromptZh = String(input.negativePromptZh || "").trim();
+  const negativePromptEn = String(input.negativePromptEn || "").trim();
   if (!promptZh && !promptEn) return null;
   pendingConceptPrompt = {
     promptZh,
     promptEn,
+    negativePromptZh,
+    negativePromptEn,
     source: input.source || "词库助手",
     timestamp: new Date().toISOString(),
   };

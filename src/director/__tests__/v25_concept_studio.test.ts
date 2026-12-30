@@ -116,12 +116,17 @@ describe('v2.5 Concept Studio bridge helpers', () => {
       engine: 'z_image_turbo',
       prompt: 'A quiet lantern alley',
       promptZh: '静谧的灯笼小巷',
+      negativePrompt: 'watermark, text',
+      negativePromptZh: '水印，文字',
       width: 1536,
       height: 864,
       seed: 42,
     });
     expect(gen.prompt_id).toBe('cp-99');
     expect(gen.expected_output_rel_path).toBe('01_assets/concept_001.png');
+    const firstCallBody = JSON.parse(String((mockFetch.mock.calls[0]?.[1] as RequestInit)?.body || '{}'));
+    expect(firstCallBody.negative_prompt).toBe('watermark, text');
+    expect(firstCallBody.negative_prompt_zh).toBe('水印，文字');
 
     const items = await requestListConcepts('X:/Media/Concepts');
     expect(items).toHaveLength(1);
@@ -138,6 +143,8 @@ describe('v2.5 Concept Studio bridge helpers', () => {
     const sent = sendPromptToConceptStudio({
       promptZh: '白衣尖耳少女坐于青石台',
       promptEn: 'A maiden with pointed ears sitting on a stone platform',
+      negativePromptZh: '多余手指，水印',
+      negativePromptEn: 'extra fingers, watermark',
       source: '词库助手',
     });
     expect(sent).not.toBeNull();
@@ -146,6 +153,8 @@ describe('v2.5 Concept Studio bridge helpers', () => {
 
     const consumed = consumePendingConceptPrompt();
     expect(consumed?.promptEn).toContain('pointed ears');
+    expect(consumed?.negativePromptZh).toBe('多余手指，水印');
+    expect(consumed?.negativePromptEn).toBe('extra fingers, watermark');
     expect(consumePendingConceptPrompt()).toBeNull();
     unsub();
   });

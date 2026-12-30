@@ -1023,7 +1023,7 @@
                 </div>
             </div>
 
-            <!-- 第二段：中文自然语言描述台 (核心桥梁) -->
+            <!-- 第二段：正向中文自然语言精修（大尺寸主编辑区） -->
             <div class="inspector-nl-bridge">
                 <div class="nl-head">
                     <span class="nl-title">
@@ -1045,123 +1045,99 @@
                 <textarea
                     v-model="chineseDescription"
                     class="nl-textarea"
-                    rows="3"
+                    rows="9"
                     placeholder="点击「✨ 串连为中文」自动编织画面描述，或直接在此输入/补充动作、空间关系与细节..."
                 ></textarea>
             </div>
 
-            <!-- 第三段：ComfyUI 双模编译输出 -->
-            <div class="inspector-output">
-                <div class="out-bar">
+            <!-- 第三段：负向提示词中文精修（大尺寸中文避坑区 + 快捷预设） -->
+            <div class="inspector-nl-bridge neg-nl-bridge">
+                <div class="nl-head">
+                    <span class="nl-title neg-title">
+                        <span>③ 负向提示词中文精修</span>
+                        <span class="neg-cnt">{{ negativeTokenCount }}</span>
+                    </span>
+                    <div class="neg-head-right">
+                        <label class="auto-neg-toggle" title="根据所选支点、画风与出图规范自动推导负向词">
+                            <input type="checkbox" v-model="autoNegativeEnabled" />
+                            <span>自动推导</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="neg-presets-row">
+                    <button
+                        v-for="np in negativePresets"
+                        :key="np.id"
+                        type="button"
+                        class="neg-preset-btn"
+                        :class="{ active: isNegPresetActive(np.id) }"
+                        :title="np.en"
+                        @click="toggleNegativePreset(np)"
+                    >
+                        {{ np.label }}
+                    </button>
+                </div>
+                <textarea
+                    v-model="negativeChineseDescription"
+                    class="nl-textarea neg-nl-textarea"
+                    rows="4"
+                    placeholder="用中文写不想出现的画面元素（如：水印、模糊文字、多余手指、人物畸变、现代高楼...），将随同发送到概念工作台并生效..."
+                ></textarea>
+            </div>
+
+            <!-- 第四段：极简双按钮输出（后台编译英文，前端只管中文） -->
+            <div class="inspector-output inspector-output-compact">
+                <div class="out-bar out-bar-two-col">
                     <button
                         type="button"
-                        class="compile-nl-btn"
+                        class="compile-nl-btn out-primary-btn"
                         :disabled="(!chineseDescription.trim() && capsules.length === 0) || isCompilingNL"
                         @click="triggerCompileNL"
-                        title="结合第二步中文精修内容与选中胶囊，编译为 ComfyUI 提示词"
+                        title="在后台结合中文精修与选中胶囊，编译为 ComfyUI 英文提示词"
                     >
                         <span>{{ isCompilingNL ? "编译中..." : "⚡ 转为 ComfyUI 提示词" }}</span>
                     </button>
-                    <div class="mode-pills">
-                        <button
-                            type="button"
-                            class="m-pill"
-                            :class="{ active: outputMode === 'sdxl' }"
-                            @click="outputMode = 'sdxl'"
-                        >
-                            SDXL
-                        </button>
-                        <button
-                            type="button"
-                            class="m-pill"
-                            :class="{ active: outputMode === 'flux' }"
-                            @click="outputMode = 'flux'"
-                        >
-                            Flux
-                        </button>
-                    </div>
-                    <span class="out-chars">{{ displayOutput.length }}c</span>
-                    <button
-                        v-if="hasWildcardSyntax"
-                        type="button"
-                        class="roll-btn"
-                        title="预览本次通配符随机抽卡结果"
-                        @click="refreshWildcardRoll"
-                    >
-                        🎲
-                    </button>
                     <button
                         type="button"
-                        class="copy-btn"
-                        :class="{ copied: justCopied, disabled: !displayOutput }"
-                        :disabled="!displayOutput"
-                        @click="doCopyOutput"
-                    >
-                        <Icon :icon="justCopied ? 'radix-icons:check' : 'radix-icons:clipboard-copy'" />
-                        <span>{{ justCopied ? "已复制" : "一键复制" }}</span>
-                    </button>
-                    <button
-                        type="button"
-                        class="send-director-btn"
+                        class="send-director-btn out-primary-btn"
                         :disabled="!displayOutput && !chineseDescription"
-                        title="发送当前中/英文提示词到概念工作台直接出图"
+                        title="携带正向+负向中英文提示词直达概念工作台出图"
                         @click="doSendToConceptStudio"
                     >
                         <span>🎨 发送到概念工作台</span>
                     </button>
                 </div>
-                <div class="out-preview" :class="{ empty: !displayOutput }">
-                    {{ displayOutput || "等待选择支点与标签，或输入中文自然语言..." }}
+                <div class="out-backend-bar">
+                    <span class="out-backend-status">
+                        {{ displayOutput ? `✓ 后台英文词已就绪 (${displayOutput.length}c)` : "尚未编译英文（也可直接透传中文）" }}
+                    </span>
+                    <button
+                        v-if="displayOutput"
+                        type="button"
+                        class="out-peek-btn"
+                        @click="showBackendEnPreview = !showBackendEnPreview"
+                    >
+                        {{ showBackendEnPreview ? "收起英文" : "查看英文" }}
+                    </button>
                 </div>
-                <div v-if="hasWildcardSyntax && wildcardPreviewText" class="wildcard-roll-box">
-                    <span class="roll-tag">抽卡预览</span>
-                    <span class="roll-text">{{ wildcardPreviewText }}</span>
+                <div v-if="showBackendEnPreview && displayOutput" class="out-preview">
+                    {{ displayOutput }}
                 </div>
             </div>
 
-            <!-- 交互式 Negative Prompt 红色胶囊工作区（默认展开） -->
+            <!-- 折叠式负向胶囊细节（需要微调权重时可展开） -->
             <div class="inspector-negative">
                 <div class="neg-bar" @click="negativeExpanded = !negativeExpanded">
                     <div class="neg-left">
                         <Icon :icon="negativeExpanded ? 'radix-icons:chevron-down' : 'radix-icons:chevron-right'" />
-                        <span>Negative Prompt</span>
+                        <span>高级负向胶囊与权重</span>
                         <span class="neg-cnt">{{ negativeTokenCount }}</span>
-                    </div>
-                    <div class="neg-right-actions" @click.stop>
-                        <label class="auto-neg-toggle" title="根据所选支点、画风与出图规范自动推导负向词">
-                            <input type="checkbox" v-model="autoNegativeEnabled" />
-                            <span>自动推导</span>
-                        </label>
-                        <button
-                            type="button"
-                            class="copy-neg"
-                            :class="{ copied: justCopiedNeg, disabled: !compiledNegative }"
-                            :disabled="!compiledNegative"
-                            @click="doCopyNegative"
-                        >
-                            {{ justCopiedNeg ? "已复制" : "复制负向" }}
-                        </button>
                     </div>
                 </div>
 
                 <div v-show="negativeExpanded" class="neg-workspace">
                     <div v-if="outputMode === 'flux'" class="flux-neg-hint">
                         Flux 模式通常无需负向词（已默认关闭自动推导，仍可手动添加）
-                    </div>
-
-                    <!-- 4 个快捷负向预设按钮 -->
-                    <div class="neg-presets-row">
-                        <button
-                            v-for="np in negativePresets"
-                            :key="np.id"
-                            type="button"
-                            class="neg-preset-btn"
-                            :class="{ active: isNegPresetActive(np.id) }"
-                            :title="np.en"
-                            @click="toggleNegativePreset(np)"
-                        >
-                            {{ np.label }}
-                        </button>
                     </div>
 
                     <!-- 暗红色玻璃态负向胶囊 + 虚框输入 -->
@@ -1843,6 +1819,8 @@ export default Vue.extend({
             activeGlobalTabId: (opsCategories[0] && opsCategories[0].id) || "asset_spec_tab",
             capsules: [] as ICascadeCapsule[],
             chineseDescription: "" as string,
+            negativeChineseDescription: "" as string,
+            showBackendEnPreview: false as boolean,
             nlEngineUsed: "local" as "local" | "ai",
             isComposingChinese: false,
             isCompilingNL: false,
@@ -3554,12 +3532,34 @@ export default Vue.extend({
             const promptEn = (this.displayOutput || "").trim()
             const promptZh = (this.chineseDescription || "").trim()
             if (!promptEn && !promptZh) return
+            const negZhParts: string[] = []
+            if (this.negativeChineseDescription.trim()) {
+                negZhParts.push(this.negativeChineseDescription.trim())
+            }
+            const activeNegLabels = (this.negativeCapsules || [])
+                .filter((c: any) => !c.disabled)
+                .map((c: any) => c.label || c.en)
+                .filter(Boolean)
+            if (activeNegLabels.length > 0 && negZhParts.length === 0) {
+                negZhParts.push(activeNegLabels.join("，"))
+            }
+            const negativePromptZh = negZhParts.join("，")
+            const negEnParts: string[] = []
+            if (this.compiledNegative && this.compiledNegative.trim()) {
+                negEnParts.push(this.compiledNegative.trim())
+            }
+            if (this.negativeChineseDescription.trim()) {
+                negEnParts.push(this.negativeChineseDescription.trim())
+            }
+            const negativePromptEn = negEnParts.join(", ")
             sendPromptToConceptStudio({
                 promptZh,
                 promptEn,
+                negativePromptZh,
+                negativePromptEn,
                 source: "词库助手",
             })
-            this.showToast("🎨 已发送至概念工作台")
+            this.showToast("🎨 已发送正向+负向提示词至概念工作台")
         },
         doCommitRefineToDirector() {
             if (!this.directorRefineSession) return
@@ -5356,18 +5356,19 @@ export default Vue.extend({
 
             .nl-textarea {
                 width: 100%;
-                min-height: 66px;
-                max-height: 112px;
+                min-height: 200px;
+                max-height: 360px;
                 resize: vertical;
                 background: var(--pa-glass-input);
                 border: 1px solid var(--pa-border-subtle);
                 border-radius: 10px;
-                padding: 8px 10px;
-                font-size: 12px;
-                line-height: 1.5;
+                padding: 10px 12px;
+                font-size: 13px;
+                line-height: 1.65;
                 color: var(--pa-text-1);
                 outline: none;
                 font-family: inherit;
+                box-sizing: border-box;
 
                 &:focus {
                     border-color: rgba(167, 139, 250, 0.6);
@@ -5375,6 +5376,54 @@ export default Vue.extend({
 
                 &::placeholder {
                     color: var(--pa-text-dim);
+                }
+            }
+
+            &.neg-nl-bridge {
+                .neg-title {
+                    color: #fda4af;
+                }
+                .neg-nl-textarea {
+                    min-height: 92px;
+                    max-height: 180px;
+                    border-color: rgba(244, 63, 94, 0.28);
+                    &:focus {
+                        border-color: rgba(244, 63, 94, 0.65);
+                    }
+                }
+            }
+        }
+
+        .inspector-output-compact {
+            .out-bar-two-col {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+            }
+            .out-primary-btn {
+                justify-content: center;
+                padding: 9px 10px;
+                font-size: 12.5px;
+                border-radius: 10px;
+            }
+            .out-backend-bar {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-top: 6px;
+                font-size: 11px;
+                color: var(--pa-text-muted);
+            }
+            .out-peek-btn {
+                background: transparent;
+                border: 1px dashed var(--pa-border);
+                border-radius: 6px;
+                padding: 2px 8px;
+                color: #7dd3fc;
+                font-size: 11px;
+                cursor: pointer;
+                &:hover {
+                    border-color: #38bdf8;
                 }
             }
         }

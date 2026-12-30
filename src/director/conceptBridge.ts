@@ -22,6 +22,8 @@ export interface ConceptItem {
   engine: string;
   prompt: string;
   prompt_zh: string;
+  negative_prompt?: string;
+  negative_prompt_zh?: string;
   width: number;
   height: number;
   seed: number;
@@ -36,6 +38,8 @@ export interface GenerateConceptRequest {
   engine?: ConceptEngine;
   prompt: string;
   promptZh?: string;
+  negativePrompt?: string;
+  negativePromptZh?: string;
   width?: number;
   height?: number;
   seed?: number;
@@ -147,6 +151,8 @@ export async function requestGenerateConcept(
       engine: req.engine || DEFAULT_CONCEPT_ENGINE,
       prompt: req.prompt,
       prompt_zh: req.promptZh || "",
+      negative_prompt: req.negativePrompt || "",
+      negative_prompt_zh: req.negativePromptZh || "",
       width: req.width ?? 1536,
       height: req.height ?? 864,
       seed: req.seed,

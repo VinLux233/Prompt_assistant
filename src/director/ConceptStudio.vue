@@ -57,7 +57,7 @@
             @click="engine = 'z_image_turbo'"
           >
             <div class="cs-engine-title">⚡ Z-Image-Turbo</div>
-            <div class="cs-engine-sub">~18秒极速狂抽 · 构图灵感</div>
+            <div class="cs-engine-sub">~18秒极速抽卡</div>
           </button>
           <button
             type="button"
@@ -66,15 +66,15 @@
             @click="engine = 'minimax_h3'"
           >
             <div class="cs-engine-title">🎨 MiniMax-H3</div>
-            <div class="cs-engine-sub">高精定稿 · 支持多图参考</div>
+            <div class="cs-engine-sub">高精 / 多图参考</div>
           </button>
         </div>
       </div>
 
-      <!-- Bilingual Prompt Area -->
-      <div class="cs-section">
+      <!-- Chinese-First Prompt Area -->
+      <div class="cs-section cs-prompt-main">
         <div class="cs-row-between">
-          <label class="cs-label">中文创意描述（可写中文）</label>
+          <label class="cs-label">中文创意描述（正向主编辑）</label>
           <div class="cs-inline-actions">
             <button
               type="button"
@@ -90,7 +90,7 @@
               class="cs-btn xs primary-soft"
               :disabled="aiBusy || !promptZh.trim()"
               @click="translateZhToEnWithAI"
-              title="将中文描述编译为流畅英文电影级提示词"
+              title="将中文描述编译为流畅英文自然段（供后台 ComfyUI 调用）"
             >
               🔄 译为英文
             </button>
@@ -98,28 +98,38 @@
         </div>
         <textarea
           v-model="promptZh"
-          class="cs-textarea"
-          rows="4"
-          placeholder="描述你想看的概念画面，例如：中式多层手工剪纸山峦日出，朱红飞檐与青绿层叠纸山，暖金丁达尔光穿透镜深..."
+          class="cs-textarea cs-zh-main-area"
+          rows="9"
+          placeholder="直接用中文描述你想看的概念画面，例如：中式多层手工剪纸山峦日出，朱红飞檐与青绿层叠纸山，暖金丁达尔光穿透镜深..."
         ></textarea>
 
-        <div class="cs-row-between" style="margin-top: 8px">
-          <label class="cs-label">英文生图提示词（发给 ComfyUI）</label>
-          <button
-            v-if="promptEn.trim()"
-            type="button"
-            class="cs-btn xs"
-            @click="copyText(promptEn)"
-          >
-            📋 复制
-          </button>
+        <div class="cs-row-between" style="margin-top: 6px">
+          <label class="cs-label cs-neg-label">负向避坑词（中文，不想出现的画面元素）</label>
         </div>
         <textarea
-          v-model="promptEn"
-          class="cs-textarea mono"
-          rows="4"
-          placeholder="English prompt sent to ComfyUI (留空时若写了中文将直接透传中文给 Qwen3 编码器)"
+          v-model="negativePromptZh"
+          class="cs-textarea cs-neg-area"
+          rows="3"
+          placeholder="例如：水印、模糊文字、多余手指、畸变、现代建筑..."
         ></textarea>
+
+        <div class="cs-en-collapse">
+          <button
+            type="button"
+            class="cs-en-toggle"
+            @click="showLeftEnPrompt = !showLeftEnPrompt"
+          >
+            <span>{{ showLeftEnPrompt ? "▾" : "▸" }} 后台英文模型词（自动发给 ComfyUI）</span>
+            <span class="cs-en-status">{{ promptEn.trim() ? `已就绪 · ${promptEn.trim().length}c` : "出图时直通中文" }}</span>
+          </button>
+          <textarea
+            v-if="showLeftEnPrompt"
+            v-model="promptEn"
+            class="cs-textarea mono"
+            rows="4"
+            placeholder="后台英文正向提示词（留空时直接透传中文给 Qwen3 编码器）"
+          ></textarea>
+        </div>
       </div>
 
       <!-- Resolution, Batch & Seed -->
@@ -354,15 +364,26 @@
             <label class="cs-label">中文描述</label>
             <button type="button" class="cs-btn xs" @click="copyText(selectedItem.prompt_zh)">复制</button>
           </div>
-          <div class="cs-readonly-box">{{ selectedItem.prompt_zh }}</div>
+          <div class="cs-readonly-box cs-zh-readonly">{{ selectedItem.prompt_zh }}</div>
         </div>
 
-        <div class="cs-inspector-block" v-if="selectedItem.prompt">
-          <div class="cs-row-between">
-            <label class="cs-label">英文提示词</label>
-            <button type="button" class="cs-btn xs" @click="copyText(selectedItem.prompt)">复制</button>
+        <div class="cs-inspector-block" v-if="selectedItem.negative_prompt_zh || selectedItem.negative_prompt">
+          <label class="cs-label cs-neg-label">负向避坑词</label>
+          <div class="cs-readonly-box cs-neg-readonly">
+            {{ selectedItem.negative_prompt_zh || selectedItem.negative_prompt }}
           </div>
-          <div class="cs-readonly-box mono">{{ selectedItem.prompt }}</div>
+        </div>
+
+        <div class="cs-en-collapse" v-if="selectedItem.prompt">
+          <button
+            type="button"
+            class="cs-en-toggle"
+            @click="showRightEnPrompt = !showRightEnPrompt"
+          >
+            <span>{{ showRightEnPrompt ? "▾" : "▸" }} 查看后台英文提示词</span>
+            <span class="cs-en-status">{{ selectedItem.prompt.length }}c</span>
+          </button>
+          <div v-if="showRightEnPrompt" class="cs-readonly-box mono">{{ selectedItem.prompt }}</div>
         </div>
 
         <div class="cs-inspector-actions">
@@ -591,6 +612,10 @@ export default Vue.extend({
       engine: DEFAULT_CONCEPT_ENGINE as ConceptEngine,
       promptZh: "",
       promptEn: "",
+      negativePromptZh: "",
+      negativePromptEn: "",
+      showLeftEnPrompt: false,
+      showRightEnPrompt: false,
       resolutionKey: CONCEPT_RESOLUTION_PRESETS[0].key as string,
       resolutionPresets: CONCEPT_RESOLUTION_PRESETS,
       batchCount: 1 as number,
@@ -747,6 +772,8 @@ export default Vue.extend({
     applyIncomingConceptPrompt(payload: ConceptBridgePayload) {
       if (payload.promptZh) this.promptZh = payload.promptZh;
       if (payload.promptEn) this.promptEn = payload.promptEn;
+      if (payload.negativePromptZh !== undefined) this.negativePromptZh = payload.negativePromptZh;
+      if (payload.negativePromptEn !== undefined) this.negativePromptEn = payload.negativePromptEn;
       this.setNotice(`🎨 已接收来自「${payload.source}」的提示词，可直接点击「🚀 立即出图」！`, "ok");
     },
     setNotice(msg: string, type: "info" | "ok" | "error" = "info") {
@@ -903,6 +930,8 @@ export default Vue.extend({
               engine: this.engine,
               prompt: this.effectivePrompt,
               promptZh: this.promptZh.trim(),
+              negativePrompt: (this.negativePromptEn.trim() || this.negativePromptZh.trim()),
+              negativePromptZh: this.negativePromptZh.trim(),
               width: this.activePreset.width,
               height: this.activePreset.height,
               seed,
@@ -940,6 +969,8 @@ export default Vue.extend({
     loadItemIntoEditor(item: ConceptItem) {
       if (item.prompt_zh) this.promptZh = item.prompt_zh;
       if (item.prompt) this.promptEn = item.prompt;
+      this.negativePromptZh = item.negative_prompt_zh || "";
+      this.negativePromptEn = item.negative_prompt || "";
       if (item.seed) this.seedInput = String(item.seed);
       this.setNotice(`已载入 ${item.concept_id} 的提示词与种子到左侧。`, "ok");
     },
@@ -947,6 +978,8 @@ export default Vue.extend({
       this.engine = "minimax_h3";
       this.promptZh = item.prompt_zh || this.promptZh;
       this.promptEn = item.prompt || this.promptEn;
+      this.negativePromptZh = item.negative_prompt_zh || this.negativePromptZh;
+      this.negativePromptEn = item.negative_prompt || this.negativePromptEn;
       this.seedInput = item.seed ? String(item.seed) : "";
       this.batchCount = 1;
       await this.$nextTick();
@@ -1147,7 +1180,7 @@ export default Vue.extend({
 
 .concept-studio {
   display: grid;
-  grid-template-columns: 360px 1fr 340px;
+  grid-template-columns: 390px minmax(0, 1fr) 370px;
   gap: 12px;
   flex: 1;
   min-height: 0;
@@ -1156,7 +1189,7 @@ export default Vue.extend({
   color: var(--pa-text-2);
 
   @media (max-width: 1180px) {
-    grid-template-columns: 320px 1fr;
+    grid-template-columns: 340px minmax(0, 1fr);
     height: auto;
     min-height: calc(100vh - 68px);
   }
@@ -1171,6 +1204,8 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
   padding: 14px;
   gap: 12px;
 }
@@ -1247,21 +1282,73 @@ export default Vue.extend({
 
 .cs-textarea {
   resize: vertical;
-  line-height: 1.5;
+  line-height: 1.55;
   &.mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11.5px;
+  }
+  &.cs-zh-main-area {
+    min-height: 185px;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  &.cs-neg-area {
+    min-height: 66px;
+    font-size: 12.5px;
+    border-color: rgba(244, 63, 94, 0.28);
+    &:focus {
+      border-color: rgba(244, 63, 94, 0.65);
+    }
+  }
+}
+
+.cs-neg-label {
+  color: #fda4af;
+}
+
+.cs-en-collapse {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cs-en-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px dashed var(--pa-border);
+  background: rgba(15, 23, 42, 0.22);
+  color: var(--pa-text-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  &:hover {
+    color: var(--pa-text-1);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  .cs-en-status {
+    font-size: 10.5px;
+    color: #7dd3fc;
   }
 }
 
 .cs-engine-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
 .cs-engine-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   text-align: left;
+  min-width: 0;
+  overflow: hidden;
   padding: 9px 10px;
   border-radius: 12px;
   border: 1px solid var(--pa-border);
@@ -1281,12 +1368,19 @@ export default Vue.extend({
     font-size: 12.5px;
     font-weight: 700;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
   .cs-engine-sub {
     font-size: 10.5px;
     color: var(--pa-text-muted);
     margin-top: 3px;
     line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 }
 
@@ -1732,15 +1826,26 @@ export default Vue.extend({
 }
 
 .cs-readonly-box {
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 8px 10px;
-  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--pa-glass-input);
   border: 1px solid var(--pa-border-subtle);
-  max-height: 120px;
+  max-height: 150px;
   overflow-y: auto;
   word-break: break-word;
+  &.cs-zh-readonly {
+    min-height: 130px;
+    max-height: 280px;
+    font-size: 13px;
+    line-height: 1.68;
+  }
+  &.cs-neg-readonly {
+    max-height: 90px;
+    border-color: rgba(244, 63, 94, 0.3);
+    color: #fecdd3;
+  }
   &.mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
