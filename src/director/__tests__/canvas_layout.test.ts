@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildAutoCanvasLayout,
   clampZoom,
+  computeCanvasGroupHeaders,
+  computeCanvasStageBounds,
   computeFitViewport,
   computeReferenceWires,
   mergeCanvasLayout,
@@ -146,5 +148,49 @@ describe("canvasLayout", () => {
     const lint = lintManifest(manifest);
     expect(lint.valid).toBe(true);
     expect(lint.errors).toEqual([]);
+  });
+
+  it("groups assets by character/scene/prop/voice with non-overlapping spacing and groups clips into rows by scene_id", () => {
+    const demo = createDemoWorkspaceState();
+    const assets = [
+      { ...demo.assets[0], asset_id: "prop_1", type: "prop" as const, name: "金箔光尘" },
+      { ...demo.assets[0], asset_id: "char_1", type: "character" as const, name: "麻雀1" },
+      { ...demo.assets[0], asset_id: "char_2", type: "character" as const, name: "麻雀2" },
+      { ...demo.assets[0], asset_id: "char_3", type: "character" as const, name: "凤凰" },
+      { ...demo.assets[1], asset_id: "scene_1", type: "scene" as const, name: "朱红瓦当" },
+    ];
+    const clips = [
+      { ...demo.clips[0], clip_id: "SH01_C01", scene_id: "SC01", width: 576, height: 1024 },
+      { ...demo.clips[0], clip_id: "SH01_C02", scene_id: "SC01", width: 576, height: 1024 },
+      { ...demo.clips[1], clip_id: "SH02_C01", scene_id: "SC02", width: 576, height: 1024 },
+    ];
+
+    const cards = buildAutoCanvasLayout(assets, clips);
+    // Characters placed above scenes, scenes above props; 2-col asset spacing >= 420px
+    expect(cards["asset:char_1"].y).toBe(cards["asset:char_2"].y);
+    expect(cards["asset:char_3"].y - cards["asset:char_1"].y).toBeGreaterThanOrEqual(420);
+    expect(cards["asset:scene_1"].y).toBeGreaterThan(cards["asset:char_3"].y);
+    expect(cards["asset:prop_1"].y).toBeGreaterThan(cards["asset:scene_1"].y);
+
+    // Clips grouped by scene_id: SC01 clips share same row y, SC02 is in a lower row
+    expect(cards["clip:SH01_C01"].y).toBe(cards["clip:SH01_C02"].y);
+    expect(cards["clip:SH01_C02"].x).toBeGreaterThan(cards["clip:SH01_C01"].x);
+    expect(cards["clip:SH02_C01"].y - cards["clip:SH01_C01"].y).toBeGreaterThanOrEqual(450);
+
+    // Group headers generated for each non-empty asset group and scene row
+    const headers = computeCanvasGroupHeaders(cards, assets, clips, [
+      { scene_id: "SC01", title: "瓦缝漏光", script: "", locked: false, needs_update: false },
+      { scene_id: "SC02", title: "撞破纸墙", script: "", locked: false, needs_update: false },
+    ]);
+    expect(headers.some((h) => h.kind === "asset_group" && h.label.includes("角色"))).toBe(true);
+    expect(headers.some((h) => h.kind === "asset_group" && h.label.includes("场景"))).toBe(true);
+    expect(headers.some((h) => h.kind === "asset_group" && h.label.includes("道具"))).toBe(true);
+    expect(headers.some((h) => h.kind === "scene_group" && h.label.includes("SC01"))).toBe(true);
+    expect(headers.some((h) => h.kind === "scene_group" && h.label.includes("SC02"))).toBe(true);
+
+    // Stage bounds expand dynamically to contain all cards
+    const bounds = computeCanvasStageBounds(cards);
+    expect(bounds.width).toBeGreaterThan(cards.rough_cut.x);
+    expect(bounds.height).toBeGreaterThan(cards["clip:SH02_C01"].y);
   });
 });

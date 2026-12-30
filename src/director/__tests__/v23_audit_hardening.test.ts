@@ -146,9 +146,9 @@ describe("v2.3 Full-Stack Audit P0 Hardening (TDD)", () => {
     expect(state.stale_asset_ids).toEqual(["prod_tea_can"]);
 
     const portraitClips = [
-      { ...c, clip_id: "C1", width: 576, height: 1024 },
-      { ...c, clip_id: "C2", width: 576, height: 1024 },
-      { ...c, clip_id: "C3", width: 576, height: 1024 },
+      { ...c, clip_id: "C1", scene_id: "SC01", width: 576, height: 1024 },
+      { ...c, clip_id: "C2", scene_id: "SC01", width: 576, height: 1024 },
+      { ...c, clip_id: "C3", scene_id: "SC02", width: 576, height: 1024 },
     ];
     const layout = buildAutoCanvasLayout(state.assets, portraitClips);
     expect(layout["clip:C3"].y - layout["clip:C1"].y).toBeGreaterThanOrEqual(440);

@@ -171,8 +171,13 @@
       <div class="cb-grid-bg" :style="gridStyle" />
 
       <div class="cb-stage" :style="stageTransformStyle">
-        <!-- SVG 贝塞尔引用曲线层 -->
-        <svg class="cb-wires-svg" width="8000" height="6000" viewBox="0 0 8000 6000">
+        <!-- SVG 贝塞尔引用曲线层（动态覆盖全画布，绝不裁切） -->
+        <svg
+          class="cb-wires-svg"
+          :width="stageBounds.width"
+          :height="stageBounds.height"
+          :viewBox="`0 0 ${stageBounds.width} ${stageBounds.height}`"
+        >
           <path
             v-for="wire in wires"
             :key="wire.id"
@@ -181,22 +186,68 @@
           />
         </svg>
 
-        <!-- 卡片 1：风格设定卡 (Living Spec) -->
+        <!-- 资产分类 / 场次分排 视觉分组标题栏 -->
+        <div
+          v-for="hdr in groupHeaders"
+          :key="hdr.id"
+          class="cb-group-banner"
+          :class="hdr.kind"
+          :style="{
+            transform: `translate3d(${Math.round(hdr.x)}px, ${Math.round(hdr.y)}px, 0)`,
+            width: `${Math.round(hdr.width)}px`,
+          }"
+        >
+          <span class="cb-group-label">{{ hdr.label }}</span>
+          <span class="cb-group-count">{{ hdr.count }} 项</span>
+        </div>
+
+        <!-- 卡片 1：项目总览 & 风格设定卡 (Living Spec) -->
         <section
           v-if="layout.cards.spec"
           class="cb-card cb-card-spec glass-card"
-          :style="cardStyle('spec', 290)"
+          :style="cardStyle('spec', 360)"
         >
           <header class="cb-card-head" @pointerdown.stop="startCardDrag('spec', $event)">
-            <span class="cb-card-badge spec">风格设定</span>
+            <span class="cb-card-badge spec">项目总览</span>
             <strong class="cb-card-title">{{ state.title || state.project_id }}</strong>
+            <span class="cb-spec-tag">{{ state.project_id }}</span>
           </header>
           <div class="cb-card-body">
             <div class="cb-meta-chips">
               <span class="cb-chip">{{ state.genre_preset }}</span>
               <span class="cb-chip">{{ state.hardware_tier }}</span>
+              <span class="cb-chip">{{ state.target_duration_sec || 90 }}s 目标</span>
               <span class="cb-chip">{{ activeUnitId || "全剧" }}</span>
             </div>
+
+            <!-- 4 格实时生产进度仪表盘 -->
+            <div class="cb-kpi-grid">
+              <div class="cb-kpi-cell">
+                <span class="cb-kpi-num">{{ activeScenes.length }}</span>
+                <span class="cb-kpi-lbl">剧本场次</span>
+              </div>
+              <div class="cb-kpi-cell">
+                <span class="cb-kpi-num">{{ approvedVisualAssetCount }}/{{ allVisualAssets.length }}</span>
+                <span class="cb-kpi-lbl">视觉定版</span>
+              </div>
+              <div class="cb-kpi-cell">
+                <span class="cb-kpi-num">{{ readyClipRelPaths.length }}/{{ activeClips.length }}</span>
+                <span class="cb-kpi-lbl">分镜出片</span>
+              </div>
+              <div class="cb-kpi-cell" :class="{ warn: staleVisualAssets.length + staleClips.length > 0 }">
+                <span class="cb-kpi-num">{{ staleVisualAssets.length + staleClips.length }}</span>
+                <span class="cb-kpi-lbl">待重绘项</span>
+              </div>
+            </div>
+
+            <!-- 资产分类明细 -->
+            <div class="cb-asset-breakdown">
+              <span class="cb-bd-pill type-character">角色 {{ assetTypeCounts.character }}</span>
+              <span class="cb-bd-pill type-scene">场景 {{ assetTypeCounts.scene }}</span>
+              <span class="cb-bd-pill type-prop">道具 {{ assetTypeCounts.prop }}</span>
+              <span v-if="assetTypeCounts.voice > 0" class="cb-bd-pill type-voice">音色 {{ assetTypeCounts.voice }}</span>
+            </div>
+
             <label class="cb-style-row" @pointerdown.stop>
               <span>🎨 全局画风</span>
               <select
@@ -215,34 +266,64 @@
                 <option value="custom">自定义风格</option>
               </select>
             </label>
-            <p class="cb-brief-text">
-              {{ state.creative_brief || "尚未填写创意简述，可在「列表工作台」左侧共创台补充。" }}
-            </p>
+            <div
+              v-if="state.visual_style && state.visual_style.enabled && state.visual_style.prompt_zh"
+              class="cb-style-summary"
+              :title="state.visual_style.prompt_zh"
+            >
+              {{ state.visual_style.prompt_zh }}
+            </div>
+
+            <div class="cb-brief-block" @pointerdown.stop>
+              <div class="cb-brief-label">创意简报 / 世界观</div>
+              <p class="cb-brief-text">
+                {{ state.creative_brief || "尚未填写创意简述，可在「列表工作台」左侧共创台补充。" }}
+              </p>
+            </div>
           </div>
         </section>
 
-        <!-- 卡片 2：分镜脚本表卡 -->
+        <!-- 卡片 2：结构化分镜脚本表卡 -->
         <section
           v-if="layout.cards.script"
           class="cb-card cb-card-script glass-card"
-          :style="cardStyle('script', 380)"
+          :style="cardStyle('script', 580)"
         >
           <header class="cb-card-head" @pointerdown.stop="startCardDrag('script', $event)">
-            <span class="cb-card-badge script">分镜脚本</span>
-            <strong class="cb-card-title">场次 {{ activeScenes.length }} · 镜头 {{ activeClips.length }}</strong>
+            <span class="cb-card-badge script">分镜脚本表</span>
+            <strong class="cb-card-title">共 {{ activeScenes.length }} 场 · {{ activeClips.length }} 镜</strong>
+            <span class="cb-spec-tag">已出片 {{ readyClipRelPaths.length }}/{{ activeClips.length }}</span>
           </header>
-          <div class="cb-card-body cb-script-list">
+          <div class="cb-card-body cb-script-table-wrap" @pointerdown.stop>
             <div v-if="activeScenes.length === 0" class="cb-empty-hint">
               当前暂无场次剧本，可切回「列表工作台」生成或新增。
             </div>
-            <div v-for="sc in activeScenes" :key="sc.scene_id" class="cb-scene-row">
-              <div class="cb-scene-head">
-                <span class="cb-mono">{{ sc.scene_id }}</span>
-                <span class="cb-scene-title">{{ sc.title }}</span>
-                <span v-if="sc.locked" class="cb-lock-tag">🔒</span>
-              </div>
-              <p class="cb-scene-snippet">{{ (sc.script || "").slice(0, 96) }}{{ (sc.script || "").length > 96 ? "…" : "" }}</p>
-            </div>
+            <table v-else class="cb-script-table">
+              <thead>
+                <tr>
+                  <th style="width: 62px">场次</th>
+                  <th style="width: 112px">标题</th>
+                  <th>剧本内容概要</th>
+                  <th style="width: 58px; text-align: center">镜数</th>
+                  <th style="width: 64px; text-align: center">状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="sc in sceneTableRows" :key="sc.scene_id">
+                  <td><span class="cb-mono">{{ sc.scene_id }}</span></td>
+                  <td class="cb-td-title" :title="sc.title">{{ sc.title }}</td>
+                  <td class="cb-td-script" :title="sc.script">{{ sc.snippet }}</td>
+                  <td class="cb-td-center">
+                    <span class="cb-mono">{{ sc.doneClips }}/{{ sc.totalClips }}</span>
+                  </td>
+                  <td class="cb-td-center">
+                    <span v-if="sc.needs_update" class="cb-tbl-pill warn">待更新</span>
+                    <span v-else-if="sc.locked" class="cb-tbl-pill ok">🔒 锁定</span>
+                    <span v-else class="cb-tbl-pill muted">草稿</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -571,9 +652,13 @@ import {
 import {
   buildAutoCanvasLayout,
   clampZoom,
+  computeCanvasGroupHeaders,
+  computeCanvasStageBounds,
+  computeCanvasStructureKey,
   computeFitViewport,
   computeReferenceWires,
   mergeCanvasLayout,
+  type CanvasGroupHeader,
   type CanvasLayoutState,
   type CanvasWire,
 } from "./canvasLayout";
@@ -684,6 +769,58 @@ export default Vue.extend({
     };
   },
   computed: {
+    canvasStructureKey(): string {
+      return computeCanvasStructureKey(this.activeAssets, this.activeClips);
+    },
+    stageBounds(): { width: number; height: number } {
+      return computeCanvasStageBounds(this.layout.cards);
+    },
+    groupHeaders(): CanvasGroupHeader[] {
+      return computeCanvasGroupHeaders(
+        this.layout.cards,
+        this.activeAssets,
+        this.activeClips,
+        this.activeScenes,
+      );
+    },
+    assetTypeCounts(): Record<"character" | "scene" | "prop" | "voice", number> {
+      const counts = { character: 0, scene: 0, prop: 0, voice: 0 };
+      for (const a of this.activeAssets) {
+        if (a.type in counts) {
+          counts[a.type] += 1;
+        }
+      }
+      return counts;
+    },
+    approvedVisualAssetCount(): number {
+      return this.allVisualAssets.filter((a) => this.assetHasApproved(a.asset_id)).length;
+    },
+    sceneTableRows(): Array<{
+      scene_id: string;
+      title: string;
+      script: string;
+      snippet: string;
+      locked: boolean;
+      needs_update: boolean;
+      totalClips: number;
+      doneClips: number;
+    }> {
+      return this.activeScenes.map((sc) => {
+        const sceneClips = this.activeClips.filter((c) => c.scene_id === sc.scene_id);
+        const doneClips = sceneClips.filter((c) => Boolean(this.clipVideoRelPath(c.clip_id))).length;
+        const clean = (sc.script || "").replace(/\s+/g, " ").trim();
+        return {
+          scene_id: sc.scene_id,
+          title: sc.title || sc.scene_id,
+          script: sc.script || "",
+          snippet: clean.length > 72 ? `${clean.slice(0, 72)}…` : clean || "（空）",
+          locked: Boolean(sc.locked),
+          needs_update: Boolean(sc.needs_update),
+          totalClips: sceneClips.length,
+          doneClips,
+        };
+      });
+    },
     wires(): CanvasWire[] {
       return computeReferenceWires(this.layout.cards, this.activeAssets, this.activeClips);
     },
@@ -783,6 +920,11 @@ export default Vue.extend({
         }
       }
     },
+    canvasStructureKey(newKey: string, oldKey: string) {
+      if (newKey && newKey !== oldKey) {
+        this.syncLayoutFromProps(true);
+      }
+    },
     activeAssets() {
       this.syncLayoutFromProps();
     },
@@ -794,6 +936,11 @@ export default Vue.extend({
     window.addEventListener("pointermove", this.onGlobalPointerMove);
     window.addEventListener("pointerup", this.onGlobalPointerUp);
     window.addEventListener("keydown", this.onCanvasKeydown);
+    // Auto-sync layout if list view added/removed/re-grouped assets or clips since last visit
+    const currentKey = this.canvasStructureKey;
+    if (this.layout.structure_key !== currentKey) {
+      this.syncLayoutFromProps(true);
+    }
     this.refreshBridgePing();
   },
   beforeDestroy(): void {
@@ -806,12 +953,27 @@ export default Vue.extend({
       this.noticeText = text;
       this.noticeKind = kind;
     },
-    syncLayoutFromProps(): void {
-      this.layout = mergeCanvasLayout(
-        this.state.canvas_layout || this.layout,
-        this.activeAssets,
-        this.activeClips,
-      );
+    syncLayoutFromProps(forceRearrange = false): void {
+      const currentKey = this.canvasStructureKey;
+      const shouldRearrange =
+        forceRearrange ||
+        (Boolean(this.layout.structure_key) && this.layout.structure_key !== currentKey);
+      if (shouldRearrange) {
+        this.layout = {
+          viewport: this.layout.viewport || { x: 24, y: 24, zoom: 0.72 },
+          cards: buildAutoCanvasLayout(this.activeAssets, this.activeClips),
+          structure_key: currentKey,
+        };
+        this.emitLayout();
+      } else {
+        const merged = mergeCanvasLayout(
+          this.state.canvas_layout || this.layout,
+          this.activeAssets,
+          this.activeClips,
+        );
+        merged.structure_key = currentKey;
+        this.layout = merged;
+      }
     },
     emitLayout(): void {
       this.$emit("update-layout", JSON.parse(JSON.stringify(this.layout)) as CanvasLayoutState);
@@ -892,6 +1054,7 @@ export default Vue.extend({
     },
     onAutoArrange(): void {
       this.layout.cards = buildAutoCanvasLayout(this.activeAssets, this.activeClips);
+      this.layout.structure_key = this.canvasStructureKey;
       this.onFitView();
     },
     onFitView(): void {
@@ -2061,5 +2224,219 @@ export default Vue.extend({
   border-color: rgba(251, 191, 36, 0.5);
   background: rgba(251, 191, 36, 0.16);
   color: #fde68a;
+}
+
+.cb-group-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+}
+
+.cb-group-banner.asset_group {
+  border-color: rgba(168, 85, 247, 0.42);
+  background: rgba(88, 28, 135, 0.28);
+  color: #e9d5ff;
+}
+
+.cb-group-banner.scene_group {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(12, 74, 110, 0.34);
+  color: #bae6fd;
+}
+
+.cb-group-count {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.cb-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.cb-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.cb-kpi-cell.warn {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.cb-kpi-num {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cb-kpi-lbl {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.cb-asset-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cb-bd-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.6);
+  color: #cbd5e1;
+}
+
+.cb-bd-pill.type-character {
+  border-color: rgba(236, 72, 153, 0.4);
+  color: #f9a8d4;
+}
+
+.cb-bd-pill.type-scene {
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+
+.cb-bd-pill.type-prop {
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fcd34d;
+}
+
+.cb-bd-pill.type-voice {
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+.cb-style-summary {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cb-brief-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cb-brief-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.cb-brief-block .cb-brief-text {
+  max-height: 130px;
+  overflow-y: auto;
+  margin: 0;
+  padding-right: 4px;
+}
+
+.cb-script-table-wrap {
+  max-height: 460px;
+  overflow-y: auto;
+  padding: 0 !important;
+}
+
+.cb-script-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.cb-script-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgba(15, 23, 42, 0.94);
+  color: #94a3b8;
+  font-weight: 600;
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.cb-script-table tbody tr {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.cb-script-table tbody tr:nth-child(even) {
+  background: rgba(15, 23, 42, 0.26);
+}
+
+.cb-script-table tbody td {
+  padding: 7px 8px;
+  vertical-align: top;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+
+.cb-td-title {
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.cb-td-script {
+  color: #cbd5e1;
+}
+
+.cb-td-center {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cb-tbl-pill {
+  display: inline-block;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.cb-tbl-pill.ok {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.cb-tbl-pill.warn {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+
+.cb-tbl-pill.muted {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
 }
 </style>
