@@ -1,5 +1,5 @@
 import { markAssetsStale, markClipsStale } from "./pipelineValve";
-import { matchVisualAssetsForClip } from "./preflight";
+import { detectTimeSplitInClipPrompt, matchVisualAssetsForClip } from "./preflight";
 import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import { getClipsForUnit, type DirectorClip, type DirectorWorkspaceState } from "./state";
 import {
@@ -15,7 +15,8 @@ export type FilmAuditIssueCode =
   | "ENGLISH_DIALOGUE_LEAK"
   | "MONOTONOUS_RHYTHM"
   | "MISSING_FACE_LOCK_DETAIL"
-  | "SCALE_PROPORTION_RISK";
+  | "SCALE_PROPORTION_RISK"
+  | "SINGLE_SHOT_TIME_SPLIT";
 
 export interface FilmAuditIssue {
   code: FilmAuditIssueCode;
@@ -154,6 +155,17 @@ export function auditProjectCinematicQuality(
           });
         }
       }
+    }
+
+    if (detectTimeSplitInClipPrompt(combinedText)) {
+      issues.push({
+        code: "SINGLE_SHOT_TIME_SPLIT",
+        severity: "warn",
+        targetType: "clip",
+        targetId: clip.clip_id,
+        message: `镜头 ${clip.clip_id} 包含多段时间切镜（如 0-2s / 2-5s 或 [Shot 2]），单镜生成极易画面崩坏`,
+        suggestion: "删去时间段切分，保持单镜一镜到底；需要切换机位或景别请拆成下一张独立分镜。",
+      });
     }
 
     if (!clip.narration_zh?.trim() && ENGLISH_QUOTE_SPEECH_RE.test(clip.prompt || "")) {

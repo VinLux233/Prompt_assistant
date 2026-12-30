@@ -1,0 +1,125 @@
+import { describe, it, expect } from "vitest";
+import { createBlankProject } from "../storage";
+import {
+  refreshAssetsFromUnifiedScript,
+  createNamedAsset,
+} from "../scriptMarkup";
+import {
+  CLIP_DURATION_SECONDS_PRESETS,
+  detectTimeSplitInClipPrompt,
+  framesToNearestSeconds,
+  secondsToValidFrames,
+} from "../preflight";
+import { auditProjectCinematicQuality } from "../filmAudit";
+import { buildSceneStoryboardUserPrompt } from "../agentParser";
+
+describe("v2.6 Director Workspace streamline", () => {
+  it("refreshAssetsFromUnifiedScript incrementally adds new assets while deduplicating by ID and name without overwriting approved assets", () => {
+    const state = createBlankProject("proj_v26", "剪纸世界");
+    state.assets = [
+      {
+        asset_id: "char_sparrow",
+        name: "灰褐麻雀",
+        type: "character",
+        tier: "hero",
+        status: "approved",
+        prompt: "Approved turnaround prompt",
+        prompt_zh: "已定版麻雀描述",
+        output_rel_path: "01_assets/char_sparrow.png",
+      },
+    ];
+    state.unified_script = [
+      "## SC01 瓦缝漏光",
+      "@角色[sparrow_alias|灰褐麻雀] 蹲在 @场景[eaves|朱红瓦当] 上，盯着 @道具[dust|金箔光尘]。",
+    ].join("\n");
+
+    const res = refreshAssetsFromUnifiedScript(state);
+    expect(res.addedCount).toBe(2); // eaves + dust only; sparrow deduplicated by Chinese name!
+    expect(res.skippedCount).toBe(1);
+    expect(state.assets).toHaveLength(3);
+
+    // Existing approved asset must remain untouched
+    const existing = state.assets.find((a) => a.asset_id === "char_sparrow");
+    expect(existing?.status).toBe("approved");
+    expect(existing?.prompt_zh).toBe("已定版麻雀描述");
+
+    // New assets added cleanly
+    expect(state.assets.some((a) => a.name === "朱红瓦当" && a.type === "scene")).toBe(true);
+    expect(state.assets.some((a) => a.name === "金箔光尘" && a.type === "prop")).toBe(true);
+  });
+
+  it("createNamedAsset creates a user-named asset with unique safe ID", () => {
+    const state = createBlankProject("proj_v26", "测试");
+    const a1 = createNamedAsset(state, { name: "白衣剑客", type: "character" });
+    const a2 = createNamedAsset(state, { name: "竹林古寺", type: "scene" });
+    expect(a1.name).toBe("白衣剑客");
+    expect(a1.asset_id).toMatch(/^character_[0-9]+$/);
+    expect(a2.name).toBe("竹林古寺");
+    expect(a2.asset_id).toMatch(/^scene_[0-9]+$/);
+    expect(state.assets).toHaveLength(2);
+  });
+
+  it("maps clip duration seconds <-> valid 17k+5 H3 frame counts", () => {
+    expect(CLIP_DURATION_SECONDS_PRESETS.map((p) => p.seconds)).toEqual([3, 5, 6, 7, 10]);
+    expect(secondsToValidFrames(3)).toBe(73);
+    expect(secondsToValidFrames(5)).toBe(124);
+    expect(secondsToValidFrames(6)).toBe(141);
+    expect(secondsToValidFrames(7)).toBe(175);
+    expect(secondsToValidFrames(10)).toBe(243);
+    expect(framesToNearestSeconds(124)).toBe(5);
+    expect(framesToNearestSeconds(175)).toBe(7);
+  });
+
+  it("detects forbidden multi-segment time splits (0-2s / 2-5s) in clip prompts and flags them in audit", () => {
+    expect(detectTimeSplitInClipPrompt("0-2s 麻雀低头啄米；2-5s 镜头切至金箔光尘飞起")).toBe(true);
+    expect(detectTimeSplitInClipPrompt("0-1.5秒 特写眼神，1.5-3秒 切远景宫殿")).toBe(true);
+    expect(detectTimeSplitInClipPrompt("[Shot 1] Wide shot. [Shot 2] Close up.")).toBe(true);
+    expect(detectTimeSplitInClipPrompt("缓慢推镜头，麻雀抬头望向瓦缝间飘落的金箔光尘，暖金逆光。")).toBe(false);
+
+    const state = createBlankProject("proj_v26", "测试");
+    state.clips = [
+      {
+        clip_id: "SH010_C01",
+        scene_id: "SC01",
+        track: "Ref2VA",
+        width: 576,
+        height: 1024,
+        frames: 124,
+        accel_preset: "pdd_8step",
+        sampler: "euler",
+        steps: 8,
+        ref_asset_ids: [],
+        previz_rel_path: "03_previz/SH010_C01.mp4",
+        final_rel_path: "04_final_shots/SH010_C01.mp4",
+        prompt: "0-2s sparrow looks down; 2-5s cut to golden dust rising.",
+        prompt_zh: "0-2秒 麻雀低头；2-5秒 切至金箔升起",
+        needs_update: false,
+      },
+    ];
+    const report = auditProjectCinematicQuality(state);
+    expect(report.issues.some((i) => i.code === "SINGLE_SHOT_TIME_SPLIT")).toBe(true);
+  });
+
+  it("instructs storyboard LLM prompt to strictly forbid multi-second time cuts within one clip", () => {
+    const state = createBlankProject("proj_v26", "测试");
+    const scene = {
+      scene_id: "SC01",
+      title: "瓦缝漏光",
+      script: "麻雀抬头望向瓦缝中的金箔光尘。",
+      locked: false,
+      needs_update: false,
+    };
+    const prompt = buildSceneStoryboardUserPrompt({
+      scene,
+      sceneIndex: 0,
+      totalScenes: 1,
+      visualAssets: [],
+      hardware_tier: state.hardware_tier,
+      genre_preset: state.genre_preset,
+      creative_brief: state.creative_brief,
+      target_duration_sec: state.target_duration_sec,
+    });
+    expect(prompt).toContain("严禁");
+    expect(prompt).toMatch(/0-2s|几秒到几秒|单镜/);
+  });
+});

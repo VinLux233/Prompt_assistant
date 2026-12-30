@@ -553,7 +553,8 @@
               :class="{ active: activeCenterTab === 'style' }"
               @click="activeCenterTab = 'style'"
             >
-              <span>🎨 风格{{ activeVisualStyle.enabled ? ` · ${activeVisualStyle.name_zh}` : "" }}</span>
+              <span>🎨 风格</span>
+              <span v-if="activeVisualStyle.enabled" class="style-on-dot" :title="`已锁定：${activeVisualStyle.name_zh}`" />
             </button>
             <button
               type="button"
@@ -561,7 +562,7 @@
               :class="{ active: activeCenterTab === 'scenes' }"
               @click="activeCenterTab = 'scenes'"
             >
-              <span>剧本 ({{ state.scenes.length }})</span>
+              <span>📝 剧本 ({{ visibleScenes.length }})</span>
               <span v-if="dirtySceneCount > 0" class="dirty-dot" title="有待更新场次" />
             </button>
             <button
@@ -570,7 +571,7 @@
               :class="{ active: activeCenterTab === 'assets' }"
               @click="activeCenterTab = 'assets'"
             >
-              <span>资产 ({{ state.assets.length }})</span>
+              <span>🎭 资产 ({{ state.assets.length }})</span>
             </button>
             <button
               type="button"
@@ -578,21 +579,13 @@
               :class="{ active: activeCenterTab === 'clips' }"
               @click="activeCenterTab = 'clips'"
             >
-              <span>分镜 ({{ state.clips.length }})</span>
+              <span>🎬 分镜 ({{ visibleClips.length }})</span>
               <span v-if="dirtyClipCount > 0" class="dirty-dot" title="有待重编镜头" />
             </button>
           </div>
 
-          <!-- 当前 Tab 专属动作条（含全局折叠/展开与显性撤销） -->
+          <!-- 当前 Tab 专属动作条（各司其职，零跨页重复） -->
           <div class="inline-actions">
-            <button
-              type="button"
-              class="dw-btn small"
-              :title="allCardsCollapsed ? '展开全部卡片正文' : '折叠全部卡片以便快速扫读'"
-              @click="allCardsCollapsed = !allCardsCollapsed"
-            >
-              {{ allCardsCollapsed ? "⊞ 全部展开" : "⊟ 全部折叠" }}
-            </button>
             <button
               v-if="state.lastAgentUndo"
               type="button"
@@ -602,67 +595,62 @@
               ↩ 撤销
             </button>
             <template v-if="activeCenterTab === 'scenes'">
-              <button type="button" class="dw-btn small" @click="onAddScene">+ 新增场次</button>
+              <button
+                type="button"
+                class="dw-btn small"
+                :class="{ accent: isAllVisibleScenesLocked }"
+                :disabled="visibleScenes.length === 0"
+                @click="onToggleLockAllVisibleScenes"
+              >
+                {{ isAllVisibleScenesLocked ? "🔓 解锁剧本" : "🔒 锁定剧本" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small warn"
+                title="以当前通篇剧本为唯一基准重置下游资产与分镜（旧图安全归档，支持撤销）"
+                @click="showResetValveModal = true"
+              >
+                🔄 以剧本重置下游
+              </button>
             </template>
             <template v-else-if="activeCenterTab === 'assets'">
               <button
-                v-if="dirtyAssetZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'asset')"
-                type="button"
-                class="dw-btn small warn"
-                :disabled="Boolean(busyAgentKey) || zhSyncRunning"
-                title="批量将已修改的中文资产描述编译为完整流畅的英文自然段"
-                @click="onBatchSyncZhToEn('asset')"
-              >
-                {{
-                  zhSyncRunning && zhSyncTargetType === "asset"
-                    ? zhSyncProgressLabel || "同步中..."
-                    : `🔄 同步 ${dirtyAssetZhCount} 条中文到英文`
-                }}
-              </button>
-              <button
-                v-if="zhSyncRunning && zhSyncTargetType === 'asset'"
-                type="button"
-                class="dw-btn small danger"
-                @click="onStopBatchZhSync"
-              >
-                停止
-              </button>
-              <button type="button" class="dw-btn small" @click="onAddAsset">+ 新增资产</button>
-              <button
-                v-if="activeVisualStyle.enabled && visualAssets.length > 0"
                 type="button"
                 class="dw-btn small primary"
-                :disabled="Boolean(busyAgentKey) || Boolean(styleActionBusy)"
-                title="把当前全局画风同步写入全部视觉资产的中英文提示词（自动替换旧风格前缀）"
-                @click="onSyncStyleToAllAssets"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                title="从当前通篇剧本提取角色、场景与道具资产"
+                @click="onExtractAssets('active_unit')"
               >
-                {{ styleActionBusy === "sync_style" ? "同步画风中..." : `⚡ 同步画风 (${visualAssets.length})` }}
+                {{ busyAgentKey === "extract_assets:active_unit" ? "提取中..." : "✨ 提取资产" }}
+              </button>
+              <button
+                type="button"
+                class="dw-btn small accent"
+                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
+                title="修改剧本后增量补齐新出现的资产（按 ID 与名称双重去重，绝不覆盖已定版资产）"
+                @click="onRefreshAssetsDedup"
+              >
+                🔄 刷新资产
+              </button>
+              <button
+                type="button"
+                class="dw-btn small"
+                :class="{ accent: showNewAssetForm }"
+                @click="showNewAssetForm = !showNewAssetForm"
+              >
+                + 新增资产
               </button>
             </template>
             <template v-else-if="activeCenterTab === 'clips'">
               <button
-                v-if="dirtyClipZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'clip')"
                 type="button"
-                class="dw-btn small warn"
-                :disabled="Boolean(busyAgentKey) || zhSyncRunning"
-                title="批量将已修改的中文分镜描述编译为完整流畅的英文自然段"
-                @click="onBatchSyncZhToEn('clip')"
+                class="dw-btn small primary"
+                :disabled="Boolean(busyAgentKey) || visibleScenes.length === 0"
+                title="按当前集剧本拆解为单镜分镜（严禁单镜内多段时间切镜）"
+                @click="onGenerateStoryboards('active_unit', 'missing_or_dirty')"
               >
-                {{
-                  zhSyncRunning && zhSyncTargetType === "clip"
-                    ? zhSyncProgressLabel || "同步中..."
-                    : `🔄 同步 ${dirtyClipZhCount} 条中文到英文`
-                }}
+                {{ storyboardProgressLabel || "🎬 拆解本集分镜" }}
               </button>
-              <button
-                v-if="zhSyncRunning && zhSyncTargetType === 'clip'"
-                type="button"
-                class="dw-btn small danger"
-                @click="onStopBatchZhSync"
-              >
-                停止
-              </button>
-              <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
               <button
                 v-if="storyboardRunning"
                 type="button"
@@ -671,86 +659,22 @@
               >
                 停止
               </button>
+              <button
+                v-if="dirtyClipZhCount > 0 || (zhSyncRunning && zhSyncTargetType === 'clip')"
+                type="button"
+                class="dw-btn small warn"
+                :disabled="Boolean(busyAgentKey) || zhSyncRunning"
+                @click="onBatchSyncZhToEn('clip')"
+              >
+                {{
+                  zhSyncRunning && zhSyncTargetType === "clip"
+                    ? zhSyncProgressLabel || "同步中..."
+                    : `🔄 同步 ${dirtyClipZhCount} 条中文`
+                }}
+              </button>
+              <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
             </template>
           </div>
-        </div>
-
-        <!-- 轻量三步流程引导条 -->
-        <div class="flow-stepper">
-          <button
-            type="button"
-            class="flow-step"
-            :class="{ done: state.scenes.length > 0, active: activeCenterTab === 'scenes' }"
-            @click="activeCenterTab = 'scenes'"
-          >
-            ① 写剧本 ({{ visibleScenes.length }}/{{ state.scenes.length }})
-          </button>
-          <span class="flow-arrow">→</span>
-          <button
-            type="button"
-            class="flow-step"
-            :class="{ done: state.assets.length > 0, active: activeCenterTab === 'assets' }"
-            @click="activeCenterTab = 'assets'"
-          >
-            ② 提取资产 ({{ state.assets.length }})
-          </button>
-          <button
-            v-if="state.scenes.length > 0"
-            type="button"
-            class="dw-btn small accent"
-            :disabled="Boolean(busyAgentKey)"
-            title="增量提取当前集视觉资产并入全剧共享资产池"
-            @click="onExtractAssets('active_unit')"
-          >
-            {{ busyAgentKey === "extract_assets:active_unit" ? "提取中..." : "提取本集" }}
-          </button>
-          <button
-            v-if="state.scenes.length > 0 && state.episode_units.length > 1"
-            type="button"
-            class="dw-btn small"
-            :disabled="Boolean(busyAgentKey)"
-            title="通读全剧提取全部核心角色/场景/道具"
-            @click="onExtractAssets('all')"
-          >
-            提取全剧
-          </button>
-          <span class="flow-arrow">→</span>
-          <button
-            type="button"
-            class="flow-step"
-            :class="{ done: state.clips.length > 0, active: activeCenterTab === 'clips' }"
-            @click="activeCenterTab = 'clips'"
-          >
-            ③ 拆解分镜 ({{ visibleClips.length }}/{{ state.clips.length }})
-          </button>
-          <button
-            v-if="state.scenes.length > 0"
-            type="button"
-            class="dw-btn small accent"
-            :disabled="Boolean(busyAgentKey)"
-            title="只拆解当前集分镜，不影响其他集数"
-            @click="onGenerateStoryboards('active_unit', 'missing_or_dirty')"
-          >
-            {{ storyboardProgressLabel || "拆解本集" }}
-          </button>
-          <button
-            v-if="state.scenes.length > 0 && state.episode_units.length > 1 && !storyboardRunning"
-            type="button"
-            class="dw-btn small"
-            :disabled="Boolean(busyAgentKey)"
-            title="串行拆解全剧所有集数分镜"
-            @click="onGenerateStoryboards('all', 'missing_or_dirty')"
-          >
-            拆解全剧
-          </button>
-          <button
-            v-if="storyboardRunning"
-            type="button"
-            class="dw-btn small danger"
-            @click="onStopBatchStoryboard"
-          >
-            停止
-          </button>
         </div>
 
         <!-- 中栏紧凑 1 行步进选集条（在「剧本」和「分镜」Tab 下同步展示并联动） -->
@@ -1070,193 +994,74 @@
             </div>
           </div>
 
-          <!-- Tab 1: 剧本场次（支持「通篇连贯写作」与「分场卡片」双视图） -->
-          <div v-else-if="activeCenterTab === 'scenes'" class="scene-list">
-            <div class="unified-mode-bar">
-              <div class="dw-view-switch" role="tablist" aria-label="剧本编辑模式">
+          <!-- Tab 1: 方案 ① 连贯分节文档流（场次隔断清晰，上下一体阅读修改，不越权改资产/分镜） -->
+          <div v-else-if="activeCenterTab === 'scenes'" class="scene-list script-doc-shell">
+            <!-- 顶部场次快捷跳转锚点条 -->
+            <div class="script-outline-bar">
+              <div class="outline-pills">
                 <button
+                  v-for="sc in visibleScenes"
+                  :key="`nav-${sc.scene_id}`"
                   type="button"
-                  class="dw-view-btn"
-                  :class="{ active: scriptViewMode === 'unified' }"
-                  @click="switchScriptViewMode('unified')"
+                  class="outline-pill"
+                  @click="scrollToScriptSection(sc.scene_id)"
                 >
-                  📄 通篇连贯剧本
-                </button>
-                <button
-                  type="button"
-                  class="dw-view-btn"
-                  :class="{ active: scriptViewMode === 'cards' }"
-                  @click="switchScriptViewMode('cards')"
-                >
-                  🗂 分场卡片 ({{ visibleScenes.length }})
+                  <span class="op-id">{{ sc.scene_id }}</span>
+                  <span class="op-title">{{ sc.title || "未命名场次" }}</span>
                 </button>
               </div>
-              <div v-if="scriptViewMode === 'unified'" class="inline-actions">
-                <button
-                  type="button"
-                  class="dw-btn small"
-                  title="把当前已有分场卡片汇总为一份通篇剧本"
-                  @click="onLoadScenesIntoUnifiedScript"
-                >
-                  ↩ 从分场汇总
-                </button>
-                <button
-                  type="button"
-                  class="dw-btn small primary"
-                  :disabled="parsedUnifiedScript.stats.sceneCount === 0"
-                  title="纯前端正则秒级解析：0 Token 拆出场次与标注资产，绝不覆盖已锁定场次"
-                  @click="onApplyUnifiedScriptToState"
-                >
-                  ⚡ 0-Token 拆出场次与资产 ({{ parsedUnifiedScript.stats.sceneCount }}场/{{ parsedUnifiedScript.stats.assetCount }}资产)
-                </button>
-                <button
-                  type="button"
-                  class="dw-btn small warn"
-                  title="以当前通篇连贯剧本 + 全局画风为唯一基准，清空并按最新规则重建下游资产与分镜（旧图安全归档，支持撤销）"
-                  @click="showResetValveModal = true"
-                >
-                  🔄 以剧本重置下游
-                </button>
-              </div>
+              <button
+                v-if="!isAllVisibleScenesLocked"
+                type="button"
+                class="dw-btn small"
+                @click="onAddScene"
+              >
+                + 新增场次
+              </button>
             </div>
 
-            <!-- 通篇连贯剧本编辑器 -->
-            <div v-if="scriptViewMode === 'unified'" class="unified-editor-wrap glass-card">
-              <div class="markup-toolbar">
-                <span class="markup-tip">快捷标注：</span>
-                <button
-                  v-for="item in scriptMarkupSnippets"
-                  :key="item.label"
-                  type="button"
-                  class="dw-btn small"
-                  @click="insertScriptSnippet(item.snippet)"
-                >
-                  {{ item.label }}
-                </button>
-                <span class="markup-stats">
-                  实时识别：{{ parsedUnifiedScript.stats.sceneCount }} 场 ·
-                  {{ parsedUnifiedScript.stats.assetCount }} 资产 ·
-                  {{ parsedUnifiedScript.stats.narrationCount }} 旁白
-                </span>
-              </div>
-
-              <div v-if="parsedUnifiedScript.assets.length > 0" class="parsed-asset-pills">
-                <span
-                  v-for="a in parsedUnifiedScript.assets"
-                  :key="a.asset_id"
-                  class="parsed-pill"
-                  :class="`kind-${a.type}`"
-                >
-                  [{{ a.type }}] {{ a.name }} ({{ a.asset_id }})
-                </span>
-              </div>
-
-              <textarea
-                ref="unifiedScriptEl"
-                :value="state.unified_script || ''"
-                rows="18"
-                class="script-area unified-textarea"
-                placeholder="在此通篇连贯写剧本（避免前言不搭后语），用 ## SC01 标题 分场，用 @角色[lin_yue|林越] / @场景[iron_plaza|铁匠广场] / @道具[rod|能量棒] 标注资产，用 > 旁白：... 写中文旁白。写完点右上角「⚡ 0-Token 拆出场次与资产」！"
-                @input="onUnifiedScriptInput($event)"
-              />
-            </div>
-
-            <!-- 分场卡片视图 -->
-            <template v-else>
-            <div class="tab-tip">
-              修改已锁定场次剧本后，仅将该场关联镜头标为 <code>needs_update</code>，绝不污染其他场次或集数。
-            </div>
             <div v-if="visibleScenes.length === 0" class="empty-state-box">
               {{
                 activeUnitObj
-                  ? `${activeUnitObj.unit_id}（${activeUnitObj.title}）尚未展开剧本。点击上方「展开 ${activeUnitObj.unit_id} 剧本」或右上角「+ 新增场次」。`
-                  : "当前暂无剧本场次。在左侧创意共创台输入想法后点击「同步单元目录」或「展开本集剧本」，也可手动新增。"
+                  ? `${activeUnitObj.unit_id}（${activeUnitObj.title}）尚未展开剧本。点击上方「展开 ${activeUnitObj.unit_id} 剧本」或「+ 新增场次」。`
+                  : "当前暂无剧本场次。在左侧创意共创台输入想法后点击「展开本集剧本」，或点右上角「+ 新增场次」。"
               }}
             </div>
-            <div
-              v-for="scene in visibleScenes"
-              :key="scene.scene_id"
-              class="glass-card scene-card"
-              :class="{ dirty: scene.needs_update, compact: allCardsCollapsed }"
-            >
-              <div class="card-top">
-                <span class="mono-tag">{{ scene.scene_id }}</span>
-                <input v-model="scene.title" type="text" class="inline-title" />
-                <span v-if="scene.needs_update" class="status-pill danger">needs_update</span>
-                <span v-else-if="scene.locked" class="status-pill ok">已锁定</span>
-                <span v-else class="status-pill muted">草稿</span>
-                <button
-                  type="button"
-                  class="dw-btn small"
-                  title="放大至宽屏专注编辑弹窗"
-                  @click="openFocusModal('scene', scene.scene_id, `${scene.scene_id} · ${scene.title}`, scene.script)"
-                >
-                  ⤢
-                </button>
-                <button type="button" class="dw-btn small" @click="onToggleLock(scene.scene_id)">
-                  {{ scene.locked ? "解锁" : "锁定" }}
-                </button>
-                <button
-                  type="button"
-                  class="dw-btn small accent"
-                  :disabled="Boolean(busyAgentKey)"
-                  @click="triggerAgent('screenwriter', scene.scene_id)"
-                >
-                  {{ busyAgentKey === `screenwriter:${scene.scene_id}` ? "润色中..." : "创意编剧 Agent" }}
-                </button>
-                <button
-                  type="button"
-                  class="dw-btn small"
-                  :disabled="Boolean(busyAgentKey)"
-                  title="仅重拆本场分镜"
-                  @click="triggerAgent('storyboard_director', scene.scene_id)"
-                >
-                  {{ busyAgentKey === `storyboard_director:${scene.scene_id}` ? "拆镜中..." : "拆本场分镜" }}
-                </button>
-              </div>
-              <div v-if="allCardsCollapsed" class="collapsed-preview">{{ scene.script }}</div>
-              <template v-else>
+
+            <!-- 连贯分节文档流主体 -->
+            <div v-else class="script-doc-flow glass-card">
+              <div
+                v-for="scene in visibleScenes"
+                :id="`script-sec-${scene.scene_id}`"
+                :key="scene.scene_id"
+                class="script-section-block"
+                :class="{ locked: scene.locked }"
+              >
+                <div class="script-section-divider">
+                  <span class="sec-line" />
+                  <span class="sec-badge">{{ scene.scene_id }}</span>
+                  <input
+                    v-model="scene.title"
+                    type="text"
+                    class="sec-title-input"
+                    :readonly="scene.locked"
+                    placeholder="场次标题..."
+                    @input="syncUnifiedScriptFromScenes"
+                  />
+                  <span v-if="scene.locked" class="sec-lock-tag">🔒 已锁定</span>
+                  <span class="sec-line" />
+                </div>
                 <textarea
                   :value="scene.script"
-                  rows="4"
-                  class="script-area comfy-area"
-                  @input="onScriptInputWithResize(scene.scene_id, $event)"
+                  rows="5"
+                  class="script-doc-textarea"
+                  :readonly="scene.locked"
+                  placeholder="在此编写本场连贯剧本画面与旁白（支持 @角色[id|名] / @场景[id|名] / @道具[id|名] / > 旁白：...）"
+                  @input="onSectionScriptInput(scene.scene_id, $event)"
                   @focus="autoResizeTextarea($event)"
                 />
-                <div v-if="!scene.locked" class="scene-rewrite-wrap">
-                  <div class="quick-polish-pills">
-                    <button
-                      v-for="pill in quickPolishPills"
-                      :key="pill"
-                      type="button"
-                      class="polish-pill"
-                      @click="applyQuickPolishPill(scene.scene_id, pill)"
-                    >
-                      + {{ pill }}
-                    </button>
-                  </div>
-                  <div class="scene-rewrite-bar">
-                    <input
-                      v-model="sceneRewriteNotes[scene.scene_id]"
-                      type="text"
-                      class="inline-input rewrite-input"
-                      placeholder="输入本场定向修改意见（或点上方快捷润色胶囊）..."
-                      :disabled="Boolean(busyAgentKey)"
-                      @keyup.enter="onRewriteScene(scene.scene_id)"
-                    />
-                    <button
-                      type="button"
-                      class="dw-btn small accent"
-                      :disabled="Boolean(busyAgentKey) || !(sceneRewriteNotes[scene.scene_id] || '').trim()"
-                      @click="onRewriteScene(scene.scene_id)"
-                    >
-                      {{ busyAgentKey === `rewrite:${scene.scene_id}` ? "改写中..." : "改写本场" }}
-                    </button>
-                  </div>
-                </div>
-              </template>
+              </div>
             </div>
-            </template>
           </div>
 
           <!-- Tab 2: 资产统筹（2 列自适应网格） -->
@@ -1268,11 +1073,31 @@
               style="display: none"
               @change="onAssetRefImageSelected"
             />
-            <div class="tab-tip">
-              <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。改完画风后可点右上角 <strong>⚡ 同步画风</strong> 一键刷新全部资产。
+            <div v-if="showNewAssetForm" class="new-asset-bar glass-card">
+              <select v-model="newAssetType" class="mini-select" aria-label="新资产类型">
+                <option value="character">角色 (character)</option>
+                <option value="scene">场景 (scene)</option>
+                <option value="prop">道具 (prop)</option>
+              </select>
+              <input
+                v-model="newAssetName"
+                type="text"
+                class="inline-input"
+                placeholder="输入新资产名称（如：白衣剑客 / 竹林古寺）..."
+                @keyup.enter="onConfirmCreateNamedAsset"
+              />
+              <button
+                type="button"
+                class="dw-btn small primary"
+                :disabled="!newAssetName.trim()"
+                @click="onConfirmCreateNamedAsset"
+              >
+                ✓ 确认添加
+              </button>
+              <button type="button" class="dw-btn small" @click="showNewAssetForm = false">取消</button>
             </div>
             <div v-if="state.assets.length === 0" class="empty-state-box">
-              当前暂无资产。完成剧本后点击上方流程栏「提取本集」，或点击右上角「+ 新增资产」手动创建。
+              当前暂无资产。点击右上角「✨ 提取资产」从剧本生成，或点「+ 新增资产」自由命名创建。
             </div>
             <div class="asset-grid">
               <div v-for="asset in state.assets" :key="asset.asset_id" class="glass-card asset-card">
@@ -1353,66 +1178,48 @@
             </div>
           </div>
 
-          <!-- Tab 3: 分镜编译（按当前集隔离展示） -->
+          <!-- Tab 3: 极简分镜卡（只留场次、秒数、单镜画面与镜头语言、旁白；严禁多段时间切镜） -->
           <div v-else class="clip-list">
-            <div class="tab-tip">
-              支持 <code>↑/↓</code> 调整粗剪播放顺序、可视化勾选视觉参考图（受当前硬件档位上限保护），默认 <code>chain_from_prev: false</code>。
-            </div>
             <div v-if="visibleClips.length === 0" class="empty-state-box">
               {{
                 activeUnitObj
-                  ? `${activeUnitObj.unit_id} 当前暂无分镜镜头。点击上方「拆解本集」或右上角「+ 新增镜头」。`
-                  : "当前暂无分镜镜头。先完成剧本与资产，再点击「拆解本集」编译，或点击右上角「+ 新增镜头」手动创建。"
+                  ? `${activeUnitObj.unit_id} 当前暂无分镜镜头。点击右上角「🎬 拆解本集分镜」或「+ 新增镜头」。`
+                  : "当前暂无分镜镜头。先完成剧本与资产，再点击右上角「🎬 拆解本集分镜」。"
               }}
             </div>
             <div
               v-for="(clip, idx) in visibleClips"
               :key="clip.clip_id"
               class="glass-card clip-card"
-              :class="{ dirty: clip.needs_update, compact: allCardsCollapsed }"
+              :class="{ dirty: clip.needs_update || isClipTimeSplit(clip) }"
             >
               <div class="card-top">
-                <span class="mono-tag">#{{ idx + 1 }} {{ clip.clip_id }}</span>
-                <span class="status-pill muted">{{ clip.scene_id }}</span>
+                <span class="mono-tag">#{{ idx + 1 }}</span>
+                <strong class="clip-scene-label">{{ getSceneDisplayLabel(clip.scene_id) }}</strong>
+                <span class="mono-tag subtle">{{ clip.clip_id }}</span>
                 <select
-                  v-model="clip.track"
-                  class="mini-select"
-                  aria-label="镜头轨道"
-                  @change="onClipConstraintChange(clip)"
-                >
-                  <option v-for="tr in clipTracks" :key="tr" :value="tr">{{ tr }}</option>
-                </select>
-                <select
-                  v-model="clip.accel_preset"
-                  class="mini-select"
-                  aria-label="加速预设"
-                  @change="onClipConstraintChange(clip)"
+                  class="mini-select duration-select"
+                  :value="getClipSeconds(clip.frames)"
+                  aria-label="镜头时长（秒）"
+                  @change="onClipDurationSecondsChange(clip, $event)"
                 >
                   <option
-                    v-for="ap in accelPresets"
-                    :key="ap"
-                    :value="ap"
-                    :disabled="state.hardware_tier === 'entry_8g' && ap === 'accel_cache_only'"
+                    v-for="dp in clipDurationPresets"
+                    :key="dp.seconds"
+                    :value="dp.seconds"
                   >
-                    {{ ap }}
+                    ⏱ {{ dp.label }}
                   </option>
                 </select>
-                <span v-if="clip.needs_update" class="status-pill danger">needs_update</span>
-                <span v-else class="status-pill ok">synced</span>
                 <div class="inline-actions ml-auto">
                   <button
                     v-if="clip.prompt_zh_dirty || busyAgentKey === `sync_zh:clip:${clip.clip_id}`"
                     type="button"
                     class="dw-btn small warn"
                     :disabled="Boolean(busyAgentKey) || zhSyncRunning"
-                    title="将修改后的中文分镜描述编译为流畅英文自然段"
                     @click="onSyncSingleZhToEn('clip', clip.clip_id)"
                   >
-                    {{
-                      busyAgentKey === `sync_zh:clip:${clip.clip_id}`
-                        ? "编译中..."
-                        : "🔄 同步转英文"
-                    }}
+                    {{ busyAgentKey === `sync_zh:clip:${clip.clip_id}` ? "编译中..." : "🔄 同步英文" }}
                   </button>
                   <button
                     type="button"
@@ -1434,22 +1241,6 @@
                   </button>
                   <button
                     type="button"
-                    class="dw-btn small"
-                    title="放大至宽屏专注编辑弹窗"
-                    @click="openFocusModal('clip', clip.clip_id, `镜头 · ${clip.clip_id} (${clip.track})`, clip.prompt)"
-                  >
-                    ⤢
-                  </button>
-                  <button
-                    type="button"
-                    class="dw-btn small accent"
-                    title="带入提示词助手用专业词库精修后一键回填"
-                    @click="onStartRefine('clip', clip.clip_id, clip.clip_id, clip.prompt)"
-                  >
-                    ✨ 提示词助手精修
-                  </button>
-                  <button
-                    type="button"
                     class="dw-btn small danger"
                     @click="onRemoveClip(clip.clip_id)"
                   >
@@ -1458,139 +1249,61 @@
                 </div>
               </div>
 
-              <div v-if="allCardsCollapsed" class="collapsed-preview">
-                {{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f · {{ clip.prompt_zh || clip.prompt }}
-              </div>
-              <template v-else>
-              <div class="clip-params-row">
-                <label class="param-chip">
-                  <span>预设</span>
-                  <select
-                    class="mini-select"
-                    :value="`${clip.width}x${clip.height}`"
-                    @change="onResolutionPresetChange(clip, $event)"
-                  >
-                    <option :value="`${clip.width}x${clip.height}`">
-                      {{ clip.width }}×{{ clip.height }}
-                    </option>
-                    <option
-                      v-for="preset in resolutionPresets"
-                      :key="preset.label"
-                      :value="`${preset.width}x${preset.height}`"
-                    >
-                      {{ preset.label }}
-                    </option>
-                  </select>
-                </label>
-                <label class="param-chip">
-                  <span>宽</span>
-                  <input
-                    v-model.number="clip.width"
-                    type="number"
-                    step="32"
-                    min="64"
-                    class="num-input"
-                    @change="onClipConstraintChange(clip)"
-                  />
-                </label>
-                <label class="param-chip">
-                  <span>高</span>
-                  <input
-                    v-model.number="clip.height"
-                    type="number"
-                    step="32"
-                    min="64"
-                    class="num-input"
-                    @change="onClipConstraintChange(clip)"
-                  />
-                </label>
-                <label class="param-chip">
-                  <span>帧数</span>
-                  <select
-                    v-model.number="clip.frames"
-                    class="mini-select"
-                    @change="onClipConstraintChange(clip)"
-                  >
-                    <option v-if="!validFramePresets.includes(clip.frames)" :value="clip.frames">
-                      {{ clip.frames }}f
-                    </option>
-                    <option v-for="f in validFramePresets" :key="f" :value="f">{{ f }}f</option>
-                  </select>
-                </label>
-                <span class="status-pill muted">{{ clip.sampler }} · {{ clip.steps }}步</span>
+              <div v-if="isClipTimeSplit(clip)" class="time-split-alert">
+                ⚠ 检测到单镜内含多段时间切镜（如 0-2s / 2-5s 或 [Shot 2]）：单镜请只写一个连续机位，需要切镜请拆成下一张分镜！
               </div>
 
               <div class="clip-refs-editor">
                 <div class="ref-check-group">
                   <span class="ref-label">
-                    视觉参考 ({{ (clip.ref_asset_ids || []).length }}/{{ maxVisualRefs }}):
+                    关联资产 ({{ (clip.ref_asset_ids || []).length }}/{{ maxVisualRefs }}):
                   </span>
-                  <span v-if="clip.track === 'FL2VA'" class="voice-tip">FL2VA 禁 ref_asset_ids</span>
-                  <template v-else>
-                    <label
-                      v-for="va in visualAssets"
-                      :key="va.asset_id"
-                      class="ref-checkbox"
-                      :class="{ checked: (clip.ref_asset_ids || []).includes(va.asset_id) }"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="(clip.ref_asset_ids || []).includes(va.asset_id)"
-                        :disabled="
-                          !(clip.ref_asset_ids || []).includes(va.asset_id) &&
-                          (clip.ref_asset_ids || []).length >= maxVisualRefs
-                        "
-                        @change="toggleClipRefAsset(clip, va.asset_id)"
-                      />
-                      <span>{{ va.name || va.asset_id }}</span>
-                    </label>
-                    <span v-if="visualAssets.length === 0" class="voice-tip">请先新增视觉资产</span>
-                  </template>
-                </div>
-                <label class="param-chip">
-                  <span>音频</span>
-                  <select
-                    class="mini-select"
-                    :value="clip.voice_ref_asset_id || ''"
-                    @change="onVoiceRefChange(clip, $event)"
+                  <label
+                    v-for="va in visualAssets"
+                    :key="va.asset_id"
+                    class="ref-checkbox"
+                    :class="{ checked: (clip.ref_asset_ids || []).includes(va.asset_id) }"
                   >
-                    <option value="">无音频 (null)</option>
-                    <option v-for="vo in voiceAssets" :key="vo.asset_id" :value="vo.asset_id">
-                      {{ vo.name || vo.asset_id }}
-                    </option>
-                  </select>
-                </label>
+                    <input
+                      type="checkbox"
+                      :checked="(clip.ref_asset_ids || []).includes(va.asset_id)"
+                      :disabled="
+                        !(clip.ref_asset_ids || []).includes(va.asset_id) &&
+                        (clip.ref_asset_ids || []).length >= maxVisualRefs
+                      "
+                      @change="toggleClipRefAsset(clip, va.asset_id)"
+                    />
+                    <span>{{ va.name || va.asset_id }}</span>
+                  </label>
+                  <span v-if="visualAssets.length === 0" class="voice-tip">请先在「资产」页提取资产</span>
+                </div>
               </div>
 
-              <div class="clip-paths">
-                <code>{{ clip.previz_rel_path }}</code>
-                <code>{{ clip.final_rel_path }}</code>
-              </div>
-              <label class="narration-field">
-                <span>🎙 中文旁白/台词</span>
-                <input
-                  v-model="clip.narration_zh"
-                  type="text"
-                  class="inline-input"
-                  placeholder="填写该镜头中文旁白或台词（留空则纯环境音，防止 H3 乱说英文）"
-                />
-              </label>
               <textarea
                 :value="clip.prompt_zh || ''"
                 rows="3"
                 class="script-area comfy-area"
-                placeholder="可在此输入中文分镜画面与声音描述，点击上方「🔄 同步转英文」编译为电影级英文自然段..."
+                placeholder="单镜画面与镜头语言（如：缓慢推进特写，灰褐麻雀抬头望向瓦缝飘落的金箔光尘，暖金逆光）— 严禁写 0-2s / 2-5s 切镜..."
                 @input="onClipPromptZhInput(clip, $event)"
                 @focus="autoResizeTextarea($event)"
               />
+              <label class="narration-field">
+                <span>🎙 旁白 / 台词</span>
+                <input
+                  v-model="clip.narration_zh"
+                  type="text"
+                  class="inline-input"
+                  placeholder="中文旁白或台词（留空即纯环境音）"
+                />
+              </label>
               <div class="en-prompt-drawer">
                 <button
                   type="button"
                   class="en-drawer-toggle"
-                  @click="toggleEnPrompt(`clip:${clip.clip_id}`, !clip.prompt_zh)"
+                  @click="toggleEnPrompt(`clip:${clip.clip_id}`, false)"
                 >
-                  <span>{{ isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh) ? "▾" : "▸" }}</span>
-                  <span>英文模型提示词（发给 ComfyUI）</span>
+                  <span>{{ isEnPromptExpanded(`clip:${clip.clip_id}`, false) ? "▾" : "▸" }}</span>
+                  <span>后台英文模型词（自动发给 ComfyUI）</span>
                   <span v-if="clip.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
                 </button>
                 <button
@@ -1603,16 +1316,15 @@
                   🌐 译为中文
                 </button>
                 <textarea
-                  v-if="isEnPromptExpanded(`clip:${clip.clip_id}`, !clip.prompt_zh)"
+                  v-if="isEnPromptExpanded(`clip:${clip.clip_id}`, false)"
                   v-model="clip.prompt"
                   rows="3"
                   class="script-area comfy-area en-prompt-area"
-                  placeholder="英文单镜提示词..."
+                  placeholder="后台英文单镜提示词..."
                   @input="autoResizeTextarea($event)"
                   @focus="autoResizeTextarea($event)"
                 />
               </div>
-              </template>
             </div>
           </div>
         </div>
@@ -2200,7 +1912,9 @@ import {
 import {
   SCRIPT_MARKUP_SNIPPETS,
   applyParsedScriptToState,
+  createNamedAsset,
   parseUnifiedScript,
+  refreshAssetsFromUnifiedScript,
   serializeScenesToUnifiedScript,
   type ParsedUnifiedScript,
 } from "./scriptMarkup";
@@ -2241,6 +1955,7 @@ import {
 } from "./pipelineValve";
 import { lintManifest } from "./linter";
 import {
+  CLIP_DURATION_SECONDS_PRESETS,
   COMMON_RESOLUTION_PRESETS,
   VALID_FRAME_PRESETS,
   addAsset,
@@ -2248,12 +1963,15 @@ import {
   autoBindClipRefAssets,
   clearUnreadyVoiceRefs,
   convertAllClipsToRef2VA,
+  detectTimeSplitInClipPrompt,
   enforceClipConstraints,
+  framesToNearestSeconds,
   getPreflightStats,
   moveClipOrder,
   removeAsset,
   removeClip,
   restorePreflightUndo,
+  secondsToValidFrames,
   splitMultiShotLongClips,
   updateAssetType,
   type PreflightStats,
@@ -2423,6 +2141,10 @@ export default Vue.extend({
       visualStylePresets: VISUAL_STYLE_PRESETS,
       styleSlotLimits: STYLE_SLOT_LIMITS,
       styleSlotQuickTags: STYLE_SLOT_QUICK_TAGS,
+      clipDurationPresets: CLIP_DURATION_SECONDS_PRESETS,
+      showNewAssetForm: false as boolean,
+      newAssetType: "character" as AssetType,
+      newAssetName: "" as string,
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
       showEpisodeGrid: false as boolean,
@@ -2643,6 +2365,9 @@ export default Vue.extend({
     },
     dirtySceneCount(): number {
       return this.state.scenes.filter((s) => s.needs_update).length;
+    },
+    isAllVisibleScenesLocked(): boolean {
+      return this.visibleScenes.length > 0 && this.visibleScenes.every((s) => s.locked);
     },
     dirtyClipCount(): number {
       return this.state.clips.filter((c) => c.needs_update).length;
@@ -3462,6 +3187,58 @@ export default Vue.extend({
         this.suppressAutoSave = false;
       });
       this.showNotice(`🔒 已锁定同步来自概念工作台的定版资产 (${detail.assetId})`);
+    },
+    onToggleLockAllVisibleScenes(): void {
+      const targetLock = !this.isAllVisibleScenesLocked;
+      for (const sc of this.visibleScenes) {
+        sc.locked = targetLock;
+      }
+      this.showNotice(targetLock ? "🔒 已锁定本集剧本（防误改）" : "🔓 已解锁本集剧本，可继续编辑");
+    },
+    scrollToScriptSection(sceneId: string): void {
+      const el = document.getElementById(`script-sec-${sceneId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    syncUnifiedScriptFromScenes(): void {
+      this.state.unified_script = serializeScenesToUnifiedScript(this.visibleScenes);
+    },
+    onSectionScriptInput(sceneId: string, event: Event): void {
+      this.onScriptInputWithResize(sceneId, event);
+      this.syncUnifiedScriptFromScenes();
+    },
+    onRefreshAssetsDedup(): void {
+      this.syncUnifiedScriptFromScenes();
+      const res = refreshAssetsFromUnifiedScript(this.state);
+      if (res.addedCount > 0) {
+        this.showNotice(`🔄 增量刷新完成：新增 ${res.addedCount} 个资产（已自动去重跳过 ${res.skippedCount} 个已有资产）`);
+      } else {
+        this.showNotice(`✓ 资产库已是最新（已去重校验 ${res.skippedCount} 个剧本资产，无重复新增）`);
+      }
+    },
+    onConfirmCreateNamedAsset(): void {
+      const name = this.newAssetName.trim();
+      if (!name) return;
+      const created = createNamedAsset(this.state, { name, type: this.newAssetType });
+      this.newAssetName = "";
+      this.showNewAssetForm = false;
+      this.showNotice(`✓ 已新增资产「${created.name}」(${created.asset_id})`);
+    },
+    getSceneDisplayLabel(sceneId: string): string {
+      const sc = this.state.scenes.find((s) => s.scene_id === sceneId);
+      return sc && sc.title ? `${sc.scene_id} · ${sc.title}` : sceneId || "未分场";
+    },
+    getClipSeconds(frames: number): number {
+      return framesToNearestSeconds(frames);
+    },
+    onClipDurationSecondsChange(clip: DirectorClip, event: Event): void {
+      const sec = Number((event.target as HTMLSelectElement).value || 5);
+      clip.frames = secondsToValidFrames(sec);
+      this.onClipConstraintChange(clip);
+    },
+    isClipTimeSplit(clip: DirectorClip): boolean {
+      return detectTimeSplitInClipPrompt(`${clip.prompt_zh || ""} ${clip.prompt || ""}`);
     },
     openAssetInWorkshop(asset: ManifestAsset, targetTab: "assistant" | "concept"): void {
       const root =
@@ -6073,5 +5850,172 @@ export default Vue.extend({
   .scp-text {
     color: var(--pa-text-1);
   }
+}
+
+.style-on-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  margin-left: 5px;
+}
+
+/* 方案 ①：连贯分节文档流样式 */
+.script-doc-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.script-outline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.outline-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-border-subtle);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  .op-id {
+    font-family: ui-monospace, monospace;
+    font-size: 10.5px;
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+  &:hover {
+    border-color: rgba(56, 189, 248, 0.5);
+    color: var(--pa-text-1);
+  }
+}
+
+.script-doc-flow {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1;
+}
+
+.script-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  &.locked .script-doc-textarea {
+    opacity: 0.78;
+    cursor: default;
+  }
+}
+
+.script-section-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  .sec-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.35), transparent);
+  }
+  .sec-badge {
+    font-family: ui-monospace, monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .sec-title-input {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--pa-text-1);
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    width: 190px;
+    outline: none;
+    &:focus:not([readonly]) {
+      background: var(--pa-glass-input);
+      border-color: rgba(56, 189, 248, 0.5);
+    }
+  }
+  .sec-lock-tag {
+    font-size: 11px;
+    color: #34d399;
+  }
+}
+
+.script-doc-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+  color: var(--pa-text-1);
+  font-size: 13.5px;
+  line-height: 1.75;
+  resize: vertical;
+  outline: none;
+  font-family: inherit;
+  &:focus:not([readonly]) {
+    background: var(--pa-glass-input);
+    border-color: rgba(56, 189, 248, 0.4);
+  }
+}
+
+.new-asset-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.clip-scene-label {
+  font-size: 12.5px;
+  color: var(--pa-text-1);
+}
+
+.mono-tag.subtle {
+  opacity: 0.65;
+}
+
+.duration-select {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.time-split-alert {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 </style>

@@ -25,6 +25,53 @@ export const COMMON_RESOLUTION_PRESETS: readonly ResolutionPreset[] = [
 
 export const VALID_FRAME_PRESETS: readonly number[] = [73, 124, 141, 175, 209] as const;
 
+export const CLIP_DURATION_SECONDS_PRESETS = [
+  { seconds: 3, frames: 73, label: "3秒（快切）" },
+  { seconds: 5, frames: 124, label: "5秒（标准叙事）" },
+  { seconds: 6, frames: 141, label: "6秒（舒缓运镜）" },
+  { seconds: 7, frames: 175, label: "7秒（慢呼吸空镜）" },
+  { seconds: 10, frames: 243, label: "10秒（长镜头上限）" },
+] as const;
+
+export function secondsToValidFrames(seconds: number): number {
+  const exact = CLIP_DURATION_SECONDS_PRESETS.find((p) => p.seconds === seconds);
+  if (exact) return exact.frames;
+  let best: (typeof CLIP_DURATION_SECONDS_PRESETS)[number] = CLIP_DURATION_SECONDS_PRESETS[1];
+  let bestDiff = Math.abs(seconds - best.seconds);
+  for (const p of CLIP_DURATION_SECONDS_PRESETS) {
+    const diff = Math.abs(seconds - p.seconds);
+    if (diff < bestDiff) {
+      best = p;
+      bestDiff = diff;
+    }
+  }
+  return best.frames;
+}
+
+export function framesToNearestSeconds(frames: number): number {
+  let best: (typeof CLIP_DURATION_SECONDS_PRESETS)[number] = CLIP_DURATION_SECONDS_PRESETS[1];
+  let bestDiff = Math.abs(frames - best.frames);
+  for (const p of CLIP_DURATION_SECONDS_PRESETS) {
+    const diff = Math.abs(frames - p.frames);
+    if (diff < bestDiff) {
+      best = p;
+      bestDiff = diff;
+    }
+  }
+  return best.seconds;
+}
+
+const TIME_RANGE_TOKEN_RE = /\b\d+(?:\.\d+)?\s*[-–~～至到]\s*\d+(?:\.\d+)?\s*(?:s|sec|秒)/gi;
+const TIME_SPLIT_SHOT_TAG_RE = /\[Shot\s*[2-9]\d*\]/i;
+
+export function detectTimeSplitInClipPrompt(text: string): boolean {
+  const raw = String(text || "");
+  if (!raw.trim()) return false;
+  if (TIME_SPLIT_SHOT_TAG_RE.test(raw)) return true;
+  const matches = raw.match(TIME_RANGE_TOKEN_RE);
+  return Boolean(matches && matches.length >= 2);
+}
+
 export interface PreflightStats {
   totalClips: number;
   fl2vaCount: number;

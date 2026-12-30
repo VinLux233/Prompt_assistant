@@ -293,3 +293,60 @@ export function applyParsedScriptToState(
 
   return { updatedScenes, addedAssets, preservedLockedScenes };
 }
+
+export function refreshAssetsFromUnifiedScript(
+  state: DirectorWorkspaceState,
+): { addedCount: number; skippedCount: number } {
+  const sourceText = (state.unified_script || "").trim() || serializeScenesToUnifiedScript(state.scenes);
+  const parsed = parseUnifiedScript(sourceText, {
+    unitId: state.active_unit_id || undefined,
+  });
+
+  const existingIds = new Set(state.assets.map((a) => a.asset_id.trim().toLowerCase()));
+  const existingNames = new Set(
+    state.assets
+      .map((a) => (a.name || "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  let addedCount = 0;
+  let skippedCount = 0;
+  for (const tag of parsed.assets) {
+    const idKey = tag.asset_id.trim().toLowerCase();
+    const nameKey = (tag.name || "").trim().toLowerCase();
+    if (existingIds.has(idKey) || (nameKey && existingNames.has(nameKey))) {
+      skippedCount += 1;
+      continue;
+    }
+    state.assets.push(buildStarterAssetFromTag(tag));
+    existingIds.add(idKey);
+    if (nameKey) existingNames.add(nameKey);
+    addedCount += 1;
+  }
+
+  return { addedCount, skippedCount };
+}
+
+export function createNamedAsset(
+  state: DirectorWorkspaceState,
+  input: { name: string; type: AssetType },
+): ManifestAsset {
+  const cleanName = String(input.name || "").trim() || "未命名资产";
+  const type: AssetType = input.type || "prop";
+  const existingIds = new Set(state.assets.map((a) => a.asset_id));
+  let idx = 1;
+  let assetId = `${type}_01`;
+  while (existingIds.has(assetId)) {
+    idx += 1;
+    assetId = `${type}_${String(idx).padStart(2, "0")}`;
+  }
+  const starter = buildStarterAssetFromTag({
+    asset_id: assetId,
+    name: cleanName,
+    type,
+    tier: "hero",
+    scene_ids: [],
+  });
+  state.assets.push(starter);
+  return starter;
+}
