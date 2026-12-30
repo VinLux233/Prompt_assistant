@@ -1698,6 +1698,25 @@
                 动态运镜 {{ Math.round(filmAuditReport.dynamicCameraRatio * 100) }}%
               </span>
             </div>
+            <div v-if="filmAuditReport.issues.length > 0 || lastAuditUndo" class="vertical-btns">
+              <button
+                v-if="filmAuditReport.issues.length > 0"
+                type="button"
+                class="dw-btn small primary full-btn"
+                title="0-Token 一键自动补挂场景参考图、注入小主体真实比例尺锚点、补充动态运镜、清理英文对白泄漏与补建锁脸卡（支持撤销）"
+                @click="onAutoFixFilmAudit"
+              >
+                ✨ 一键修复全部审片问题 ({{ filmAuditReport.issues.length }})
+              </button>
+              <button
+                v-if="lastAuditUndo"
+                type="button"
+                class="dw-btn small full-btn"
+                @click="onUndoFilmAuditFix"
+              >
+                ↩ 撤销上次一键审片修复
+              </button>
+            </div>
             <ul v-if="filmAuditReport.issues.length > 0" class="issue-list warnings">
               <li
                 v-for="(item, idx) in filmAuditReport.issues.slice(0, 6)"
@@ -2170,8 +2189,11 @@ import {
 import { enforceCharacterTurnaroundPrompt } from "./agentParser";
 import {
   auditProjectCinematicQuality,
+  autoFixFilmAuditIssues,
+  restoreFilmAuditUndo,
   type FilmAuditIssue,
   type FilmAuditReport,
+  type FilmAuditUndoSnapshot,
 } from "./filmAudit";
 import {
   SCRIPT_MARKUP_SNIPPETS,
@@ -2444,6 +2466,7 @@ export default Vue.extend({
       unsubscribeBridge: null as (() => void) | null,
       unsubscribeCommittedRefine: null as (() => void) | null,
       lastPreflightUndo: null as PreflightUndoSnapshot | null,
+      lastAuditUndo: null as FilmAuditUndoSnapshot | null,
       genrePresets: GENRE_PRESETS,
       hardwareTiers: HARDWARE_TIERS,
       assetTypes: ASSET_TYPES,
@@ -2635,6 +2658,21 @@ export default Vue.extend({
         this.activeCenterTab = "assets";
       } else if (issue.targetType === "clip") {
         this.activeCenterTab = "clips";
+      }
+    },
+    onAutoFixFilmAudit(): void {
+      const res = autoFixFilmAuditIssues(this.state, this.exportScope);
+      if (res.fixedCount > 0) {
+        this.lastAuditUndo = res.undoSnapshot;
+        this.exportMessage = `✓ 审片一键修复完成（评分 ${res.beforeScore} → ${res.afterScore}）：${res.summary.join("、")}`;
+      } else {
+        this.exportMessage = "当前审片门禁已全部通过，无需修复";
+      }
+    },
+    onUndoFilmAuditFix(): void {
+      if (restoreFilmAuditUndo(this.state, this.lastAuditUndo)) {
+        this.lastAuditUndo = null;
+        this.exportMessage = "已撤销上次审片一键修复";
       }
     },
     async refreshHubBridgePing(): Promise<void> {

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { auditProjectCinematicQuality } from "../filmAudit";
+import {
+  auditProjectCinematicQuality,
+  autoFixFilmAuditIssues,
+  restoreFilmAuditUndo,
+} from "../filmAudit";
 import {
   SPECIALIST_SKILL_IDS,
   composeSpecialistSystemPrompt,
@@ -136,6 +140,19 @@ describe("Phase C: 5 specialist film Skills & cinematic pre-render audit gatekee
     });
     const scaleReport = auditProjectCinematicQuality(state, "all");
     expect(scaleReport.issues.map((i) => i.code)).toContain("SCALE_PROPORTION_RISK");
+
+    // One-click auto-fix should resolve all flagged audit issues cleanly to 100/100 and support undo
+    const beforeIssueCount = scaleReport.issues.length;
+    const fixRes = autoFixFilmAuditIssues(state, "all");
+    expect(fixRes.fixedCount).toBeGreaterThanOrEqual(4);
+
+    const afterReport = auditProjectCinematicQuality(state, "all");
+    expect(afterReport.issues).toEqual([]);
+    expect(afterReport.score).toBe(100);
+
+    // Undo restores previous assets & clips
+    expect(restoreFilmAuditUndo(state, fixRes.undoSnapshot)).toBe(true);
+    expect(auditProjectCinematicQuality(state, "all").issues.length).toBe(beforeIssueCount);
   });
 
   it("auditProjectCinematicQuality awards a high score (>= 90) for dynamic, dual-ref, face-locked clips", () => {

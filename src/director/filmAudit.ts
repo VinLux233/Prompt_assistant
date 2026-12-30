@@ -1,4 +1,7 @@
-import { getClipsForUnit, type DirectorWorkspaceState } from "./state";
+import { matchVisualAssetsForClip } from "./preflight";
+import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
+import { getClipsForUnit, type DirectorClip, type DirectorWorkspaceState } from "./state";
+import { createCharacterDetailAsset } from "./visualStyle";
 
 export type FilmAuditIssueCode =
   | "STATIC_CAMERA_STREAK"
@@ -178,4 +181,168 @@ export function auditProjectCinematicQuality(
     dynamicCameraRatio,
     issues,
   };
+}
+
+export interface FilmAuditUndoSnapshot {
+  assets: ManifestAsset[];
+  clips: DirectorClip[];
+}
+
+export interface FilmAuditAutoFixResult {
+  fixedCount: number;
+  beforeScore: number;
+  afterScore: number;
+  summary: string[];
+  undoSnapshot: FilmAuditUndoSnapshot;
+}
+
+const CAMERA_MOTION_PREFIXES = [
+  "Slow cinematic dolly-in, ",
+  "Smooth low-angle tracking shot, ",
+  "Gentle rack focus with subtle camera glide, ",
+];
+
+export function autoFixFilmAuditIssues(
+  state: DirectorWorkspaceState,
+  scope: "active_unit" | "all" = "active_unit",
+): FilmAuditAutoFixResult {
+  const undoSnapshot: FilmAuditUndoSnapshot = {
+    assets: JSON.parse(JSON.stringify(state.assets || [])) as ManifestAsset[],
+    clips: JSON.parse(JSON.stringify(state.clips || [])) as DirectorClip[],
+  };
+
+  const before = auditProjectCinematicQuality(state, scope);
+  if (before.issues.length === 0) {
+    return {
+      fixedCount: 0,
+      beforeScore: before.score,
+      afterScore: before.score,
+      summary: [],
+      undoSnapshot,
+    };
+  }
+
+  const maxRefs = REF2VA_MAX_REFS[state.hardware_tier] ?? 4;
+  const visualAssets = state.assets.filter((a) => a.type !== "voice");
+  const sceneAssets = state.assets.filter((a) => a.type === "scene");
+  const clipById = new Map(state.clips.map((c) => [c.clip_id, c]));
+
+  let fixedCount = 0;
+  let motionIdx = 0;
+  const counts: Record<string, number> = {};
+  const bump = (label: string) => {
+    fixedCount += 1;
+    counts[label] = (counts[label] || 0) + 1;
+  };
+
+  for (const issue of before.issues) {
+    if (issue.code === "MISSING_FACE_LOCK_DETAIL") {
+      const charAsset = state.assets.find((a) => a.asset_id === issue.targetId);
+      const detailId = `${issue.targetId}_detail`;
+      if (charAsset && !state.assets.some((a) => a.asset_id === detailId)) {
+        const detail = createCharacterDetailAsset(charAsset);
+        const idx = state.assets.findIndex((a) => a.asset_id === charAsset.asset_id);
+        if (idx >= 0) {
+          state.assets.splice(idx, 0, detail);
+        } else {
+          state.assets.unshift(detail);
+        }
+        bump("补建面部特写锁脸卡");
+      }
+      continue;
+    }
+
+    const clip = clipById.get(issue.targetId);
+    if (!clip) continue;
+
+    if (issue.code === "EMPTY_REFS") {
+      const matched = matchVisualAssetsForClip(clip, visualAssets, Math.min(4, maxRefs));
+      if (matched.length > 0) {
+        clip.ref_asset_ids = matched;
+        bump("补挂视觉参考图");
+      }
+    } else if (issue.code === "MISSING_SCENE_REF") {
+      if (sceneAssets.length > 0) {
+        const bestScene = matchVisualAssetsForClip(clip, sceneAssets, 1)[0] || sceneAssets[0].asset_id;
+        const curr = Array.isArray(clip.ref_asset_ids) ? [...clip.ref_asset_ids] : [];
+        if (!curr.includes(bestScene)) {
+          if (curr.length >= maxRefs) {
+            curr[curr.length - 1] = bestScene;
+          } else {
+            curr.push(bestScene);
+          }
+          clip.ref_asset_ids = curr;
+          bump("补挂场景参考图");
+        }
+      }
+    } else if (issue.code === "SCALE_PROPORTION_RISK") {
+      const combined = `${clip.prompt || ""} ${clip.prompt_zh || ""}`;
+      if (!SCALE_SEPARATION_RE.test(combined)) {
+        const isAerialWide = /航拍|大远景|鸟瞰|俯瞰|aerial/i.test(combined);
+        const zhAnchor = isAerialWide
+          ? "（真实比例尺：宏伟建筑尺度，小主体仅占画面极小剪影 <3%）"
+          : "（真实比例尺：前景局部超大建筑元素特写，远处建筑群柔和虚化远景）";
+        const enAnchor = isAerialWide
+          ? "True architectural scale, life-sized monumental architecture, tiny speck-sized subject less than 3% of frame height."
+          : "True architectural scale, eye-level close-up on a single massive foreground architectural detail wider than the subject, vast scenery softly blurred far below.";
+        if (clip.prompt_zh?.trim()) {
+          clip.prompt_zh = `${clip.prompt_zh.trim()} ${zhAnchor}`;
+        }
+        if (clip.prompt?.trim()) {
+          clip.prompt = `${clip.prompt.trim()} ${enAnchor}`;
+        }
+        bump("注入真实比例尺锚点");
+      }
+    } else if (issue.code === "STATIC_CAMERA_STREAK") {
+      const prefix = CAMERA_MOTION_PREFIXES[motionIdx % CAMERA_MOTION_PREFIXES.length];
+      motionIdx += 1;
+      if (clip.prompt?.trim() && !CAMERA_MOTION_RE.test(clip.prompt)) {
+        const headerMatch = /^(integrated_multimodal_description:\s*\r?\n?)/i.exec(clip.prompt);
+        if (headerMatch) {
+          clip.prompt = `${headerMatch[1]}${prefix}${clip.prompt.slice(headerMatch[1].length)}`;
+        } else {
+          clip.prompt = `${prefix}${clip.prompt}`;
+        }
+      }
+      if (clip.prompt_zh?.trim() && !CAMERA_MOTION_RE.test(clip.prompt_zh)) {
+        clip.prompt_zh = `电影感缓慢推进运镜，${clip.prompt_zh.trim()}`;
+      }
+      bump("补充动态运镜");
+    } else if (issue.code === "ENGLISH_DIALOGUE_LEAK") {
+      if (clip.prompt?.trim()) {
+        clip.prompt = clip.prompt.replace(
+          ENGLISH_QUOTE_SPEECH_RE,
+          "expresses silently without spoken words",
+        );
+        if (!/No spoken dialogue/i.test(clip.prompt)) {
+          clip.prompt = `${clip.prompt.trim()} No spoken dialogue, ambient sound effects only.`;
+        }
+        bump("清理英文对白泄漏");
+      }
+    } else if (issue.code === "MONOTONOUS_RHYTHM") {
+      const altFrames = clip.frames === 124 ? 73 : clip.frames === 73 ? 124 : clip.frames === 141 ? 73 : 124;
+      clip.frames = altFrames;
+      bump("调节镜头帧数节奏");
+    }
+  }
+
+  const after = auditProjectCinematicQuality(state, scope);
+  const summary = Object.entries(counts).map(([k, v]) => `${k} ×${v}`);
+  return {
+    fixedCount,
+    beforeScore: before.score,
+    afterScore: after.score,
+    summary,
+    undoSnapshot,
+  };
+}
+
+export function restoreFilmAuditUndo(
+  state: DirectorWorkspaceState,
+  snapshot: FilmAuditUndoSnapshot | null,
+): boolean {
+  if (!snapshot) return false;
+  state.assets = JSON.parse(JSON.stringify(snapshot.assets)) as ManifestAsset[];
+  state.clips = JSON.parse(JSON.stringify(snapshot.clips)) as DirectorClip[];
+  return true;
 }
