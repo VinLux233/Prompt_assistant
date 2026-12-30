@@ -5383,6 +5383,44 @@ export default Vue.extend({
                 .neg-title {
                     color: #fda4af;
                 }
+                .neg-head-right {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 11px;
+                    color: var(--pa-text-muted);
+                }
+                .neg-presets-row {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    margin: 2px 0 6px;
+                }
+                .neg-preset-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    padding: 4px 10px;
+                    border-radius: 999px;
+                    border: 1px solid rgba(244, 63, 94, 0.28);
+                    background: rgba(244, 63, 94, 0.08);
+                    color: #fecdd3;
+                    font-size: 11.5px;
+                    font-weight: 500;
+                    cursor: pointer;
+                    transition: all 0.18s ease;
+                    &:hover {
+                        background: rgba(244, 63, 94, 0.18);
+                        border-color: rgba(244, 63, 94, 0.55);
+                        color: #fff;
+                    }
+                    &.active {
+                        background: linear-gradient(135deg, rgba(244, 63, 94, 0.38), rgba(225, 29, 72, 0.32));
+                        border-color: rgba(251, 113, 133, 0.8);
+                        color: #fff;
+                        box-shadow: 0 0 12px rgba(244, 63, 94, 0.25);
+                    }
+                }
                 .neg-nl-textarea {
                     min-height: 92px;
                     max-height: 180px;

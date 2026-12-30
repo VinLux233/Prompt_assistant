@@ -1527,25 +1527,22 @@
 
         <div class="right-scroll">
           <!-- 区块 A：实时 Linter 校验结果 -->
-          <div class="console-block glass-card">
-            <div class="block-title">实时 Linter 校验 (v1.1)</div>
+          <!-- 模块 1：核心交付与健康状态（置顶极简卡） -->
+          <div class="console-block glass-card delivery-hero-card">
+            <div class="block-title">核心交付与工程状态</div>
             <div class="lint-summary">
               <span class="status-pill" :class="lintResult.valid ? 'ok' : 'danger'">
                 {{ lintResult.valid ? "✓ 0 错误" : `✗ ${lintResult.errors.length} 错误` }}
               </span>
-              <span class="status-pill" :class="lintResult.warnings.length > 0 ? 'warn' : 'muted'">
-                ⚠ {{ lintResult.warnings.length }} 预警
-              </span>
-            </div>
-            <div v-if="multiShotLongClipCount > 0" class="vertical-btns">
-              <button
-                type="button"
-                class="dw-btn small primary full-btn"
-                title="将所有 ≥141 帧且含 [Shot 2] 切镜的长镜头自动拆成独立单镜（73f/90f），大幅提升 MiniMax-H3 画面稳定性（支持撤销）"
-                @click="onSplitMultiShotLongClips"
+              <span
+                class="status-pill"
+                :class="filmAuditReport.score >= 85 ? 'ok' : filmAuditReport.score >= 60 ? 'warn' : 'danger'"
               >
-                ✂ 一键拆分多镜长镜头 ({{ multiShotLongClipCount }})
-              </button>
+                审片 {{ filmAuditReport.score }}/100
+              </span>
+              <span class="status-pill info">
+                运镜 {{ Math.round(filmAuditReport.dynamicCameraRatio * 100) }}%
+              </span>
             </div>
 
             <ul v-if="lintResult.errors.length > 0" class="issue-list errors">
@@ -1553,130 +1550,9 @@
                 <strong>[{{ err.code }}]</strong> {{ err.message }}
               </li>
             </ul>
-            <ul v-if="lintResult.warnings.length > 0" class="issue-list warnings">
-              <li v-for="(warn, i) in lintResult.warnings" :key="`warn-${i}`">
-                <strong>[{{ warn.code }}]</strong> {{ warn.message }}
-              </li>
-            </ul>
-            <div v-if="lintResult.valid && lintResult.warnings.length === 0" class="ok-hint">
-              全部约束已满足，可直接导出喂给 ComfyUI。
-            </div>
-          </div>
 
-          <!-- 区块 A2：🎬 电影级审片门禁（0-Token 实时审美与运镜体检） -->
-          <div class="console-block glass-card">
-            <div class="block-title">🎬 电影级审片门禁 (0-Token)</div>
-            <div class="lint-summary">
-              <span
-                class="status-pill"
-                :class="filmAuditReport.score >= 85 ? 'ok' : filmAuditReport.score >= 60 ? 'warn' : 'danger'"
-              >
-                审美评分 {{ filmAuditReport.score }}/100
-              </span>
-              <span class="status-pill info">
-                动态运镜 {{ Math.round(filmAuditReport.dynamicCameraRatio * 100) }}%
-              </span>
-            </div>
-            <div v-if="filmAuditReport.issues.length > 0 || lastAuditUndo" class="vertical-btns">
-              <button
-                v-if="filmAuditReport.issues.length > 0"
-                type="button"
-                class="dw-btn small primary full-btn"
-                title="0-Token 一键自动补挂场景参考图、注入小主体真实比例尺锚点、补充动态运镜、清理英文对白泄漏与补建锁脸卡（支持撤销）"
-                @click="onAutoFixFilmAudit"
-              >
-                ✨ 一键修复全部审片问题 ({{ filmAuditReport.issues.length }})
-              </button>
-              <button
-                v-if="lastAuditUndo"
-                type="button"
-                class="dw-btn small full-btn"
-                @click="onUndoFilmAuditFix"
-              >
-                ↩ 撤销上次一键审片修复
-              </button>
-            </div>
-            <ul v-if="filmAuditReport.issues.length > 0" class="issue-list warnings">
-              <li
-                v-for="(item, idx) in filmAuditReport.issues.slice(0, 6)"
-                :key="`audit-${idx}`"
-                class="audit-item"
-                @click="onJumpToAuditIssue(item)"
-              >
-                <strong>[{{ item.targetId }}]</strong> {{ item.message }}
-                <div class="audit-suggest">💡 {{ item.suggestion }}</div>
-              </li>
-            </ul>
-            <div v-else class="ok-hint">
-              运镜、参考图、锁脸与中文旁白均通过电影级审片门禁！
-            </div>
-          </div>
-
-          <!-- 区块 B：实机防坑预检 -->
-          <div class="console-block glass-card">
-            <div class="block-title">实机防坑预检</div>
-            <div class="preflight-metrics">
-              <span>FL2VA 镜头：<strong>{{ preflightStats.fl2vaCount }}</strong></span>
-              <span>音频引用：<strong>{{ preflightStats.voiceRefCount }}</strong></span>
-            </div>
-            <div class="vertical-btns">
-              <button
-                type="button"
-                class="dw-btn small warn full-btn"
-                title="以通篇连贯剧本为唯一基准，重置下游分镜或全量重建资产+分镜（旧图安全归档，支持撤销）"
-                @click="showResetValveModal = true"
-              >
-                🔄 以通篇剧本重置下游阀门
-              </button>
-              <button
-                v-if="lastValveUndo"
-                type="button"
-                class="dw-btn small full-btn"
-                @click="onUndoResetValve"
-              >
-                ↩ 撤销上次下游重置
-              </button>
-              <button
-                type="button"
-                class="dw-btn small accent full-btn"
-                :disabled="visualAssets.length === 0 || state.clips.length === 0"
-                title="自动为尚未挂载参考图的 Ref2VA 分镜按提示词关键词匹配现有视觉资产（支持撤销）"
-                @click="onAutoBindClipRefs"
-              >
-                🔗 一键自动挂载分镜参考图
-              </button>
-              <button
-                type="button"
-                class="dw-btn small warn full-btn"
-                :disabled="preflightStats.fl2vaCount === 0"
-                @click="onConvertAllToRef2VA"
-              >
-                一键全转 Ref2VA
-              </button>
-              <button
-                type="button"
-                class="dw-btn small warn full-btn"
-                :disabled="preflightStats.voiceRefCount === 0"
-                @click="onClearVoiceRefs"
-              >
-                一键清空音频引用
-              </button>
-              <button
-                v-if="lastPreflightUndo"
-                type="button"
-                class="dw-btn small full-btn"
-                @click="onUndoPreflight"
-              >
-                ↩ 撤销「{{ lastPreflightUndo.actionLabel }}」
-              </button>
-            </div>
-          </div>
-
-          <!-- 区块 C：快捷质检与导出 -->
-          <div class="console-block glass-card">
-            <div class="block-title">快捷质检与交付</div>
             <div v-if="state.episode_units.length > 0" class="export-scope-row">
-              <span class="scope-label">导出范围：</span>
+              <span class="scope-label">范围：</span>
               <div class="scope-switch">
                 <button
                   type="button"
@@ -1684,7 +1560,7 @@
                   :class="{ active: exportScope === 'active_unit' }"
                   @click="exportScope = 'active_unit'"
                 >
-                  仅当前集 ({{ state.active_unit_id || 'EP01' }})
+                  当前集 ({{ state.active_unit_id || 'EP01' }})
                 </button>
                 <button
                   type="button"
@@ -1692,88 +1568,206 @@
                   :class="{ active: exportScope === 'all' }"
                   @click="exportScope = 'all'"
                 >
-                  全剧工程
+                  全剧
                 </button>
               </div>
             </div>
-            <div class="export-scope-row">
-              <span class="scope-label">提示词包：</span>
-              <div class="scope-switch">
+
+            <div v-if="hubBridgeOnline" class="disk-bind-box">
+              <div class="disk-bind-row">
+                <span class="disk-bind-label" :title="activeProjectRoot || '未绑定本地工程目录'">
+                  {{ activeProjectRoot ? `📁 ${activeProjectRoot}` : "⚠ 尚未绑定硬盘目录" }}
+                </span>
                 <button
                   type="button"
-                  class="scope-btn"
-                  :class="{ active: exportMode === 'bilingual' }"
-                  title="同时导出 prompt_zh 与英文（资产自然段 / 镜头 H3 三段式 IR）"
-                  @click="exportMode = 'bilingual'"
+                  class="dw-btn small accent"
+                  :disabled="hubPickingDir"
+                  @click="onPickActiveProjectRoot"
                 >
-                  双语标准包
-                </button>
-                <button
-                  type="button"
-                  class="scope-btn"
-                  :class="{ active: exportMode === 'zh_only' }"
-                  title="仅导出中文 prompt_zh，推荐本机 Qwen3 直通或节点 translate_via_llm"
-                  @click="exportMode = 'zh_only'"
-                >
-                  纯中文敏捷包
+                  {{ hubPickingDir ? "..." : activeProjectRoot ? "更改" : "📂 绑定" }}
                 </button>
               </div>
             </div>
-            <div v-if="exportMode === 'zh_only'" class="ok-hint">
-              纯中文敏捷包：导出 <code>prompt_zh</code>，推荐 ComfyUI 本机 Qwen3 直通（<code>off</code>）或开启节点 <code>translate_via_llm</code>。
-            </div>
-            <div class="vertical-btns">
+
+            <button
+              v-if="hubBridgeOnline"
+              type="button"
+              class="dw-btn primary full-btn"
+              :disabled="!lintResult.valid || savingToDisk"
+              :title="activeProjectRoot ? `直接写入 ${activeProjectRoot}/project_manifest.json 与 script.md` : '点击先选择本地工程目录并直接写入'"
+              @click="saveProjectDirectToDisk"
+            >
+              {{
+                savingToDisk
+                  ? "正在写入工程目录..."
+                  : activeProjectRoot
+                    ? "💾 直接写入工程目录"
+                    : "📂 选择目录并写入工程"
+              }}
+            </button>
+            <div v-if="exportMessage" class="export-msg">{{ exportMessage }}</div>
+          </div>
+
+          <!-- 模块 2：智能审片与一键修复（紧凑摘要 + 折叠清单） -->
+          <div class="console-block glass-card">
+            <div class="block-title">🎬 智能审片门禁 (0-Token)</div>
+            <div v-if="multiShotLongClipCount > 0 || filmAuditReport.issues.length > 0 || lastAuditUndo" class="vertical-btns">
               <button
+                v-if="filmAuditReport.issues.length > 0"
+                type="button"
+                class="dw-btn small primary full-btn"
+                title="0-Token 一键自动补挂场景参考图、注入小主体真实比例尺锚点、补充动态运镜、清理英文对白泄漏与补建锁脸卡（支持撤销）"
+                @click="onAutoFixFilmAudit"
+              >
+                ✨ 一键修复审片问题 ({{ filmAuditReport.issues.length }})
+              </button>
+              <button
+                v-if="multiShotLongClipCount > 0"
                 type="button"
                 class="dw-btn small accent full-btn"
-                :disabled="Boolean(busyAgentKey)"
-                @click="triggerAgent('qa_reviewer', activeSceneId)"
+                @click="onSplitMultiShotLongClips"
               >
-                {{ busyAgentKey === `qa_reviewer:${activeSceneId}` ? "质检中..." : "质检校对 Agent" }}
+                ✂ 一键拆分多镜长镜头 ({{ multiShotLongClipCount }})
               </button>
-              <div v-if="hubBridgeOnline" class="disk-bind-box">
-                <div class="disk-bind-row">
-                  <span class="disk-bind-label" :title="activeProjectRoot || '未绑定本地工程目录'">
-                    {{ activeProjectRoot ? `📁 ${activeProjectRoot}` : "⚠ 当前项目尚未绑定硬盘目录" }}
-                  </span>
+              <button
+                v-if="lastAuditUndo"
+                type="button"
+                class="dw-btn small full-btn"
+                @click="onUndoFilmAuditFix"
+              >
+                ↩ 撤销上次审片修复
+              </button>
+            </div>
+            <div v-if="filmAuditReport.issues.length === 0 && lintResult.warnings.length === 0" class="ok-hint">
+              ✓ 运镜、参考图、锁脸与中文旁白均已通过门禁。
+            </div>
+            <details v-if="filmAuditReport.issues.length > 0" class="dw-collapsible">
+              <summary>查看 {{ filmAuditReport.issues.length }} 条审片建议</summary>
+              <ul class="issue-list warnings">
+                <li
+                  v-for="(item, idx) in filmAuditReport.issues.slice(0, 8)"
+                  :key="`audit-${idx}`"
+                  class="audit-item"
+                  @click="onJumpToAuditIssue(item)"
+                >
+                  <strong>[{{ item.targetId }}]</strong> {{ item.message }}
+                  <div class="audit-suggest">💡 {{ item.suggestion }}</div>
+                </li>
+              </ul>
+            </details>
+            <details v-if="lintResult.warnings.length > 0" class="dw-collapsible">
+              <summary>查看 {{ lintResult.warnings.length }} 条 Linter 预警</summary>
+              <ul class="issue-list warnings">
+                <li v-for="(warn, i) in lintResult.warnings" :key="`warn-${i}`">
+                  <strong>[{{ warn.code }}]</strong> {{ warn.message }}
+                </li>
+              </ul>
+            </details>
+          </div>
+
+          <!-- 模块 3：高级工具、备份与日志（默认折叠，保持视界纯净） -->
+          <details class="console-block glass-card dw-collapsible-card">
+            <summary class="block-title-summary">⚙ 实机防坑与下游重置</summary>
+            <div class="collapsible-body">
+              <div class="preflight-metrics">
+                <span>FL2VA：<strong>{{ preflightStats.fl2vaCount }}</strong></span>
+                <span>音频引用：<strong>{{ preflightStats.voiceRefCount }}</strong></span>
+              </div>
+              <div class="export-scope-row">
+                <span class="scope-label">词包：</span>
+                <div class="scope-switch">
                   <button
                     type="button"
-                    class="dw-btn small accent"
-                    :disabled="hubPickingDir"
-                    @click="onPickActiveProjectRoot"
+                    class="scope-btn"
+                    :class="{ active: exportMode === 'bilingual' }"
+                    @click="exportMode = 'bilingual'"
                   >
-                    {{ hubPickingDir ? "..." : activeProjectRoot ? "更改目录" : "📂 绑定目录" }}
+                    双语标准
+                  </button>
+                  <button
+                    type="button"
+                    class="scope-btn"
+                    :class="{ active: exportMode === 'zh_only' }"
+                    @click="exportMode = 'zh_only'"
+                  >
+                    纯中文
                   </button>
                 </div>
               </div>
-              <button
-                v-if="hubBridgeOnline"
-                type="button"
-                class="dw-btn small primary full-btn"
-                :disabled="!lintResult.valid || savingToDisk"
-                :title="activeProjectRoot ? `直接写入 ${activeProjectRoot}/project_manifest.json 与 script.md` : '点击先选择本地工程目录并直接写入'"
-                @click="saveProjectDirectToDisk"
-              >
-                {{
-                  savingToDisk
-                    ? "正在写入工程目录..."
-                    : activeProjectRoot
-                      ? "💾 直接写入工程目录 (JSON + 剧本)"
-                      : "📂 选择工程目录并写入 (JSON + 剧本)"
-                }}
-              </button>
+              <div class="vertical-btns">
+                <button
+                  type="button"
+                  class="dw-btn small warn full-btn"
+                  @click="showResetValveModal = true"
+                >
+                  🔄 以通篇剧本重置下游阀门
+                </button>
+                <button
+                  v-if="lastValveUndo"
+                  type="button"
+                  class="dw-btn small full-btn"
+                  @click="onUndoResetValve"
+                >
+                  ↩ 撤销上次下游重置
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small accent full-btn"
+                  :disabled="visualAssets.length === 0 || state.clips.length === 0"
+                  @click="onAutoBindClipRefs"
+                >
+                  🔗 一键自动挂载分镜参考图
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small accent full-btn"
+                  :disabled="Boolean(busyAgentKey)"
+                  @click="triggerAgent('qa_reviewer', activeSceneId)"
+                >
+                  {{ busyAgentKey === `qa_reviewer:${activeSceneId}` ? "质检中..." : "🤖 质检校对 Agent" }}
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small warn full-btn"
+                  :disabled="preflightStats.fl2vaCount === 0"
+                  @click="onConvertAllToRef2VA"
+                >
+                  一键全转 Ref2VA
+                </button>
+                <button
+                  type="button"
+                  class="dw-btn small warn full-btn"
+                  :disabled="preflightStats.voiceRefCount === 0"
+                  @click="onClearVoiceRefs"
+                >
+                  一键清空音频引用
+                </button>
+                <button
+                  v-if="lastPreflightUndo"
+                  type="button"
+                  class="dw-btn small full-btn"
+                  @click="onUndoPreflight"
+                >
+                  ↩ 撤销「{{ lastPreflightUndo.actionLabel }}」
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <details class="console-block glass-card dw-collapsible-card">
+            <summary class="block-title-summary">📦 离线备份与项目清理</summary>
+            <div class="collapsible-body vertical-btns">
               <button
                 type="button"
                 class="dw-btn small full-btn"
                 :disabled="!lintResult.valid"
                 @click="downloadJson"
               >
-                下载 project_manifest.json（到下载文件夹）
+                下载 project_manifest.json
               </button>
               <button
                 type="button"
                 class="dw-btn small full-btn"
-                :class="{ primary: !hubBridgeOnline }"
                 :disabled="!lintResult.valid"
                 @click="downloadZip"
               >
@@ -1783,23 +1777,23 @@
                 清空当前项目
               </button>
             </div>
-            <div v-if="exportMessage" class="export-msg">{{ exportMessage }}</div>
-          </div>
+          </details>
 
-          <!-- Agent 执行记录 -->
-          <div v-if="state.agent_logs.length > 0" class="console-block glass-card">
-            <div class="block-title">Agent 执行记录</div>
-            <div v-for="(log, idx) in state.agent_logs.slice(0, 6)" :key="idx" class="log-row">
-              <div class="log-meta">
-                <span class="mono-tag">{{ log.timestamp }}</span>
-                <span class="status-pill info">{{ log.role }}</span>
-                <span class="status-pill" :class="log.engine === 'byok' ? 'ok' : 'muted'">
-                  {{ log.engine === "byok" ? "BYOK" : "离线" }}
-                </span>
+          <details v-if="state.agent_logs.length > 0" class="console-block glass-card dw-collapsible-card">
+            <summary class="block-title-summary">📜 Agent 执行记录 ({{ state.agent_logs.length }})</summary>
+            <div class="collapsible-body">
+              <div v-for="(log, idx) in state.agent_logs.slice(0, 6)" :key="idx" class="log-row">
+                <div class="log-meta">
+                  <span class="mono-tag">{{ log.timestamp }}</span>
+                  <span class="status-pill info">{{ log.role }}</span>
+                  <span class="status-pill" :class="log.engine === 'byok' ? 'ok' : 'muted'">
+                    {{ log.engine === "byok" ? "BYOK" : "离线" }}
+                  </span>
+                </div>
+                <div class="log-summary">{{ log.summary }}</div>
               </div>
-              <div class="log-summary">{{ log.summary }}</div>
             </div>
-          </div>
+          </details>
         </div>
       </aside>
     </div>
@@ -4877,6 +4871,8 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 1;
+  min-height: 0;
 }
 
 .asset-grid {
@@ -5600,6 +5596,8 @@ export default Vue.extend({
   padding: 12px;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   gap: 10px;
 }
 
@@ -5655,10 +5653,58 @@ export default Vue.extend({
 }
 
 .unified-textarea {
-  min-height: 360px;
-  font-size: 13px;
-  line-height: 1.65;
+  flex: 1;
+  min-height: calc(100vh - 380px);
+  font-size: 13.5px;
+  line-height: 1.72;
   resize: vertical;
+}
+
+.dw-collapsible {
+  margin-top: 6px;
+  summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--pa-text-muted);
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.24);
+    border: 1px dashed var(--pa-border-subtle);
+    user-select: none;
+    &:hover {
+      color: var(--pa-text-1);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+  }
+}
+
+.dw-collapsible-card {
+  .block-title-summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pa-text-2);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+    &::after {
+      content: "▾";
+      font-size: 11px;
+      color: var(--pa-text-muted);
+      transition: transform 0.2s ease;
+    }
+  }
+  &:not([open]) .block-title-summary::after {
+    transform: rotate(-90deg);
+  }
+  .collapsible-body {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
 }
 
 .audit-item {

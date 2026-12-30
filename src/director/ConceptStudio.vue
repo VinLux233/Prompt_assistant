@@ -1214,6 +1214,7 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .cs-row-between {
@@ -1346,10 +1347,13 @@ export default Vue.extend({
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   text-align: left;
   min-width: 0;
+  min-height: 54px;
+  flex-shrink: 0;
   overflow: hidden;
-  padding: 9px 10px;
+  padding: 9px 11px;
   border-radius: 12px;
   border: 1px solid var(--pa-border);
   background: var(--pa-glass-card);
