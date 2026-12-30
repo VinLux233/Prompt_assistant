@@ -344,7 +344,7 @@
                 type="button"
                 class="cb-mini-btn primary"
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
-                @click="onGenerateSingleAsset(asset)"
+                @click="onClickGenerateSingleAsset(asset)"
               >
                 {{
                   runningCardId === `asset:${asset.asset_id}`
@@ -460,7 +460,7 @@
                 type="button"
                 class="cb-mini-btn primary"
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
-                @click="onGenerateSingleClip(clip)"
+                @click="onClickGenerateSingleClip(clip)"
               >
                 {{ runningCardId === `clip:${clip.clip_id}` ? "渲染中..." : "▶ 抽卡/重抽" }}
               </button>
@@ -734,7 +734,17 @@ export default Vue.extend({
     },
     readyClipRelPaths(): string[] {
       return this.activeClips
-        .map((c) => this.clipVideoRelPath(c.clip_id))
+        .map((c) => {
+          const entry = this.mediaScan.clips?.[c.clip_id];
+          if (entry) {
+            const approved =
+              (this.renderStage === "final" ? entry.final : entry.previz) ||
+              entry.final ||
+              entry.previz;
+            if (approved) return approved;
+          }
+          return this.clipVideoRelPath(c.clip_id);
+        })
         .filter((p): p is string => Boolean(p));
     },
     roughCutVideoUrl(): string {
@@ -1129,6 +1139,16 @@ export default Vue.extend({
     },
     isClipStale(clipId: string): boolean {
       return Boolean(this.state.stale_clip_ids?.includes(clipId));
+    },
+    onClickGenerateSingleAsset(asset: ManifestAsset): void {
+      this.onGenerateSingleAsset(asset).catch(() => {
+        // Error already displayed in canvas notice bar
+      });
+    },
+    onClickGenerateSingleClip(clip: DirectorClip): void {
+      this.onGenerateSingleClip(clip).catch(() => {
+        // Error already displayed in canvas notice bar
+      });
     },
     async onGenerateSingleAsset(asset: ManifestAsset): Promise<void> {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;

@@ -149,24 +149,34 @@ export function resetDownstreamFromUnifiedScript(
   // 3. Rebuild clean assets in `assets_and_clips` mode (safe archive: old files stay on HDD, flagged stale on canvas)
   let staleAssetIds: string[] = [...(state.stale_asset_ids || [])];
   if (mode === "assets_and_clips") {
-    const rebuilt: ManifestAsset[] = parsed.assets.map((pa) => {
-      const { prompt, prompt_zh } = buildBaselineAssetPrompt(pa.name, pa.asset_id, pa.type, state);
-      const isVoice = pa.type === "voice";
-      return {
-        asset_id: pa.asset_id,
-        name: pa.name,
-        type: pa.type,
-        tier: pa.tier,
-        status: "pending",
-        prompt,
-        prompt_zh,
-        prompt_zh_dirty: false,
-        output_rel_path: isVoice ? `02_audio/${pa.asset_id}.wav` : `01_assets/${pa.asset_id}.png`,
-        ...(isVoice ? {} : { candidate_prefix: `01_assets/_candidates/${pa.asset_id}` }),
-      };
-    });
-    state.assets = rebuilt;
-    staleAssetIds = rebuilt.filter((a) => a.type !== "voice").map((a) => a.asset_id);
+    if (parsed.assets.length > 0) {
+      const rebuilt: ManifestAsset[] = parsed.assets.map((pa) => {
+        const { prompt, prompt_zh } = buildBaselineAssetPrompt(pa.name, pa.asset_id, pa.type, state);
+        const isVoice = pa.type === "voice";
+        return {
+          asset_id: pa.asset_id,
+          name: pa.name,
+          type: pa.type,
+          tier: pa.tier,
+          status: "pending",
+          prompt,
+          prompt_zh,
+          prompt_zh_dirty: false,
+          output_rel_path: isVoice ? `01_assets/${pa.asset_id}.wav` : `01_assets/${pa.asset_id}.png`,
+          ...(isVoice ? {} : { candidate_prefix: `01_assets/_candidates/${pa.asset_id}` }),
+        };
+      });
+      state.assets = rebuilt;
+      staleAssetIds = rebuilt.filter((a) => a.type !== "voice").map((a) => a.asset_id);
+    } else {
+      // No @ tags in unified_script: preserve existing assets safely and mark visual ones stale
+      for (const a of state.assets) {
+        if (a.type !== "voice") {
+          a.status = "pending";
+        }
+      }
+      staleAssetIds = state.assets.filter((a) => a.type !== "voice").map((a) => a.asset_id);
+    }
     state.stale_asset_ids = [...staleAssetIds];
     state.canvas_layout = undefined;
   }

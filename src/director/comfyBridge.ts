@@ -367,7 +367,20 @@ export async function pollJobUntilDone(
       `${base}/director_bridge/job/${encodeURIComponent(promptId)}`,
       { method: "GET" },
     );
-    const data = (await res.json()) as Record<string, unknown>;
+    let data: Record<string, unknown> = {};
+    try {
+      data = (await res.json()) as Record<string, unknown>;
+    } catch {
+      data = {};
+    }
+    if (!res.ok || data.ok === false) {
+      return {
+        prompt_id: promptId,
+        status: "error",
+        output_rel_path: null,
+        error: typeof data.error === "string" && data.error ? data.error : `HTTP ${res.status}`,
+      };
+    }
     const status = String(data.status || "unknown") as BridgeJobStatus["status"];
     if (status === "done" || status === "error") {
       return {

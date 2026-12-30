@@ -67,7 +67,8 @@ export function buildAutoCanvasLayout(
   const clipStartX = assetStartX + assetCols * assetColGap + 90;
   const clipCols = 2;
   const clipColGap = CARD_DIMENSIONS.clip.width + 32;
-  const clipRowGap = CARD_DIMENSIONS.clip.height + 28;
+  const hasPortraitClips = clips.some((c) => c.height > c.width);
+  const clipRowGap = (hasPortraitClips ? 440 : CARD_DIMENSIONS.clip.height) + 32;
 
   clips.forEach((clip, idx) => {
     const col = idx % clipCols;

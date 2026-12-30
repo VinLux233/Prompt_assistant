@@ -88,6 +88,8 @@ export function addAsset(
       (type === "voice"
         ? "Warm clear Mandarin voiceover, studio quality"
         : "Clean studio lighting, high detail subject"),
+    prompt_zh: "",
+    prompt_zh_dirty: false,
     output_rel_path: `01_assets/${assetId}.${ext}`,
     ...(type === "voice" ? {} : { candidate_prefix: `01_assets/_candidates/${assetId}` }),
   };
@@ -111,6 +113,9 @@ export function removeAsset(state: DirectorWorkspaceState, assetId: string): boo
   if (idx < 0) return false;
   const removed = state.assets[idx];
   state.assets.splice(idx, 1);
+  if (Array.isArray(state.stale_asset_ids)) {
+    state.stale_asset_ids = state.stale_asset_ids.filter((id) => id !== assetId);
+  }
 
   for (const clip of state.clips) {
     if (Array.isArray(clip.ref_asset_ids) && clip.ref_asset_ids.includes(assetId)) {
@@ -184,6 +189,9 @@ export function addClip(
     previz_rel_path: `03_previz/${clipId}.mp4`,
     final_rel_path: `04_final_shots/${clipId}.mp4`,
     prompt: partial?.prompt || "Slow cinematic camera push-in, natural lighting, crisp details",
+    prompt_zh: "",
+    prompt_zh_dirty: false,
+    narration_zh: "",
   };
   state.clips.push(clip);
   return clip;

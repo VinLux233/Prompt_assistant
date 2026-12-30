@@ -53,6 +53,8 @@ export interface StoredProjectSnapshot {
   local_project_root?: string;
   visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
+  stale_asset_ids?: string[];
+  stale_clip_ids?: string[];
   updatedAt: string;
 }
 
@@ -200,6 +202,8 @@ function sanitizeSnapshot(state: DirectorWorkspaceState): StoredProjectSnapshot 
     ...(state.local_project_root ? { local_project_root: String(state.local_project_root) } : {}),
     ...(state.visual_style ? { visual_style: deepClone(state.visual_style) } : {}),
     ...(state.canvas_layout ? { canvas_layout: deepClone(state.canvas_layout) } : {}),
+    stale_asset_ids: Array.isArray(state.stale_asset_ids) ? [...state.stale_asset_ids] : [],
+    stale_clip_ids: Array.isArray(state.stale_clip_ids) ? [...state.stale_clip_ids] : [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -226,6 +230,8 @@ function hydrateSnapshot(snap: StoredProjectSnapshot): DirectorWorkspaceState {
     ...(snap.local_project_root ? { local_project_root: String(snap.local_project_root) } : {}),
     ...(snap.visual_style ? { visual_style: deepClone(snap.visual_style) } : {}),
     ...(snap.canvas_layout ? { canvas_layout: deepClone(snap.canvas_layout) } : {}),
+    stale_asset_ids: Array.isArray(snap.stale_asset_ids) ? [...snap.stale_asset_ids] : [],
+    stale_clip_ids: Array.isArray(snap.stale_clip_ids) ? [...snap.stale_clip_ids] : [],
     lastAgentUndo: null,
     lastAgentError: null,
   };
@@ -348,6 +354,8 @@ export function createBlankProject(
     clips: [],
     agent_logs: [],
     coCreationMessages: [],
+    stale_asset_ids: [],
+    stale_clip_ids: [],
     lastAgentUndo: null,
     lastAgentError: null,
   };
@@ -520,6 +528,8 @@ export function importManifestToWorkspaceState(
     clips,
     agent_logs: [],
     coCreationMessages: [],
+    stale_asset_ids: [],
+    stale_clip_ids: [],
     lastAgentUndo: null,
     lastAgentError: null,
   };

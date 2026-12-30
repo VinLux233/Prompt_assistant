@@ -335,8 +335,10 @@ export function autoFixFilmAuditIssues(
       if (isAerialWideClip) {
         // Pure aerial wide shot: strip close-up _detail face cards so Ref2VA doesn't enlarge the tiny bird
         const cleanedRefs = currRefs.filter((id) => !/_detail$/i.test(id));
-        if (cleanedRefs.length !== currRefs.length) {
+        if (cleanedRefs.length > 0) {
           clip.ref_asset_ids = cleanedRefs;
+        } else if (sceneAssets.length > 0) {
+          clip.ref_asset_ids = [matchVisualAssetsForClip(clip, sceneAssets, 1)[0] || sceneAssets[0].asset_id];
         }
       } else {
         // Foreground/close-up small-subject shot: derive real <scene_id>_closeup asset & swap ref binding!

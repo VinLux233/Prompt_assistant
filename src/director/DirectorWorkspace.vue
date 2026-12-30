@@ -489,7 +489,7 @@
 
           <div class="co-messages-scroll">
             <div v-if="state.coCreationMessages.length === 0" class="co-empty">
-              输入你的短片构思、产品卖点或镜头节奏，与 AI 导演多轮共创后，点击下方「一键生成/更新大纲」自动同步场次（已锁定场次绝对安全，不会被覆盖）。
+              输入你的短片构思、产品卖点或镜头节奏，与 AI 导演多轮共创后，点击下方「同步单元目录」或「展开本集剧本」自动生成场次（已锁定场次绝对安全，不会被覆盖）。
             </div>
             <div
               v-for="msg in state.coCreationMessages"
@@ -656,22 +656,6 @@
               >
                 {{ styleActionBusy === "sync_style" ? "同步画风中..." : `⚡ 同步画风 (${visualAssets.length})` }}
               </button>
-              <button
-                type="button"
-                class="dw-btn small accent"
-                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-                @click="onExtractAssets('active_unit')"
-              >
-                {{ busyAgentKey === "extract_assets:active_unit" ? "提取本集中..." : "提取本集" }}
-              </button>
-              <button
-                type="button"
-                class="dw-btn small"
-                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-                @click="onExtractAssets('all')"
-              >
-                {{ busyAgentKey === "extract_assets:all" ? "提取全剧中..." : "提取全剧" }}
-              </button>
             </template>
             <template v-else-if="activeCenterTab === 'clips'">
               <button
@@ -697,23 +681,6 @@
                 停止
               </button>
               <button type="button" class="dw-btn small" @click="onAddClip">+ 新增镜头</button>
-              <button
-                type="button"
-                class="dw-btn small accent"
-                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-                @click="onGenerateStoryboards('active_unit', 'missing_or_dirty')"
-              >
-                {{ storyboardProgressLabel || "拆解本集" }}
-              </button>
-              <button
-                v-if="!storyboardRunning"
-                type="button"
-                class="dw-btn small"
-                :disabled="Boolean(busyAgentKey) || state.scenes.length === 0"
-                @click="onGenerateStoryboards('all', 'missing_or_dirty')"
-              >
-                拆解全剧
-              </button>
               <button
                 v-if="storyboardRunning"
                 type="button"
@@ -1223,7 +1190,7 @@
               <code>type == voice</code> 在 ComfyUI 视觉出图阶段自动跳过，仅作音频参考；删除资产会自动清理悬空引用。改完画风后可点右上角 <strong>⚡ 同步画风</strong> 一键刷新全部资产。
             </div>
             <div v-if="state.assets.length === 0" class="empty-state-box">
-              当前暂无资产。在左侧创意共创台生成剧本后点击「资产统筹 Agent」，或点击右上角「+ 新增资产」手动创建。
+              当前暂无资产。完成剧本后点击上方流程栏「提取本集」，或点击右上角「+ 新增资产」手动创建。
             </div>
             <div class="asset-grid">
               <div v-for="asset in state.assets" :key="asset.asset_id" class="glass-card asset-card">
@@ -1748,32 +1715,6 @@
               <span>FL2VA 镜头：<strong>{{ preflightStats.fl2vaCount }}</strong></span>
               <span>音频引用：<strong>{{ preflightStats.voiceRefCount }}</strong></span>
             </div>
-            <div class="export-scope-row">
-              <span class="scope-label">提示词包：</span>
-              <div class="scope-switch">
-                <button
-                  type="button"
-                  class="scope-btn"
-                  :class="{ active: exportMode === 'bilingual' }"
-                  title="同时导出 prompt_zh 与英文（资产自然段 / 镜头 H3 三段式 IR）"
-                  @click="exportMode = 'bilingual'"
-                >
-                  双语标准包
-                </button>
-                <button
-                  type="button"
-                  class="scope-btn"
-                  :class="{ active: exportMode === 'zh_only' }"
-                  title="仅导出中文 prompt_zh，推荐本机 Qwen3 直通或节点 translate_via_llm"
-                  @click="exportMode = 'zh_only'"
-                >
-                  纯中文敏捷包
-                </button>
-              </div>
-            </div>
-            <div v-if="exportMode === 'zh_only'" class="ok-hint">
-              纯中文敏捷包：导出 <code>prompt_zh</code>，推荐 ComfyUI 本机 Qwen3 直通（<code>off</code>）或开启节点 <code>translate_via_llm</code>。
-            </div>
             <div class="vertical-btns">
               <button
                 type="button"
@@ -2288,6 +2229,7 @@ import {
   type ExportScope,
 } from "./exporter";
 import {
+  clearAssetStale,
   markAssetsStale,
   resetDownstreamFromUnifiedScript,
   restorePipelineValveUndo,
@@ -2740,9 +2682,11 @@ export default Vue.extend({
           res.createdAssetIds.length > 0
             ? `（已真实派生 ${res.createdAssetIds.length} 张待出图资产：${res.createdAssetIds.join(", ")}，切到无限画布点「⚡ 重绘待更新资产」即可出图）`
             : "";
-        this.exportMessage = `✓ 审片一键修复完成（评分 ${res.beforeScore} → ${res.afterScore}）：${res.summary.join("、")}${extra}`;
+        const baseMsg = `✓ 审片一键修复完成（评分 ${res.beforeScore} → ${res.afterScore}）：${res.summary.join("、")}${extra}`;
+        this.exportMessage = baseMsg;
         if (this.hubBridgeOnline && this.activeProjectRoot) {
-          await this.saveProjectDirectToDisk();
+          await this.saveProjectDirectToDisk(true);
+          this.exportMessage = `${baseMsg} · 已自动同步写盘`;
         }
       } else {
         this.exportMessage = "当前审片门禁已全部通过，无需修复";
@@ -2758,12 +2702,14 @@ export default Vue.extend({
       const res = resetDownstreamFromUnifiedScript(this.state, mode);
       this.lastValveUndo = res.undoSnapshot;
       this.showResetValveModal = false;
-      this.exportMessage =
+      const baseMsg =
         mode === "assets_and_clips"
           ? `✓ 已以通篇剧本重置下游：重建 ${res.sceneCount} 场 / ${res.assetCount} 个资产（全部标为待重绘，旧图安全归档），清空 ${res.clearedClipCount} 个旧分镜。`
           : `✓ 已以通篇剧本重置下游分镜：保留 ${res.assetCount} 个现有资产，清空 ${res.clearedClipCount} 个旧分镜，可直接点「拆解本集」按最新摄影 Skill 重拆。`;
+      this.exportMessage = baseMsg;
       if (this.hubBridgeOnline && this.activeProjectRoot) {
-        await this.saveProjectDirectToDisk();
+        await this.saveProjectDirectToDisk(true);
+        this.exportMessage = `${baseMsg}（已自动同步写盘）`;
       }
     },
     onUndoResetValve(): void {
@@ -2809,15 +2755,10 @@ export default Vue.extend({
       }
     },
     onOpenProjectFromHub(projectId: string): void {
+      this.persistCurrentStateNow();
       const loaded = loadProjectSnapshot(projectId);
       if (loaded) {
-        this.suppressAutoSave = true;
-        this.state = loaded;
-        this.activeSceneId = loaded.scenes[0]?.scene_id || "SC01";
-        this.projects = listProjects();
-        this.$nextTick(() => {
-          this.suppressAutoSave = false;
-        });
+        this.applyLoadedState(loaded, `已打开工程：${loaded.title || loaded.project_id}`);
       }
       this.showProjectHub = false;
     },
@@ -3200,6 +3141,7 @@ export default Vue.extend({
         if (job.status === "error") {
           throw new Error(job.error || "ComfyUI 出图失败");
         }
+        clearAssetStale(this.state, asset.asset_id);
         this.exportMessage = `✓ 资产 ${asset.name || asset.asset_id} 已单独刷新出图！切到「无限画板」即可对比新旧候选并定版。`;
       } catch (err) {
         this.exportMessage = `单独刷新出图失败：${err instanceof Error ? err.message : String(err)}`;
@@ -3237,9 +3179,10 @@ export default Vue.extend({
         this.zhSyncRunning = false;
       }
     },
-    async saveProjectDirectToDisk(): Promise<void> {
+    async saveProjectDirectToDisk(quiet = false): Promise<void> {
       let root = this.activeProjectRoot;
       if (!root) {
+        if (quiet) return;
         root = await this.onPickActiveProjectRoot();
         if (!root) {
           this.exportMessage = "已取消选择工程目录";
@@ -3266,9 +3209,13 @@ export default Vue.extend({
         );
         this.$set(this.state, "local_project_root", res.project_root);
         saveProjectRoot(this.state.project_id, res.project_root);
-        this.exportMessage = `✓ 已直接写入工程目录：${res.project_root}\\project_manifest.json 与 script.md`;
+        if (!quiet) {
+          this.exportMessage = `✓ 已直接写入工程目录：${res.project_root}\\project_manifest.json 与 script.md`;
+        }
       } catch (err) {
-        this.exportMessage = `写入工程目录失败：${err instanceof Error ? err.message : String(err)}`;
+        if (!quiet) {
+          this.exportMessage = `写入工程目录失败：${err instanceof Error ? err.message : String(err)}`;
+        }
       } finally {
         this.savingToDisk = false;
       }
@@ -3297,6 +3244,14 @@ export default Vue.extend({
       this.state = nextState;
       this.activeSceneId = nextState.scenes[0]?.scene_id || "SC01";
       this.syncFeedback = "";
+      // Clear project-scoped undo snapshots & transient UI buffers to prevent cross-project overwrites
+      this.lastPreflightUndo = null;
+      this.lastAuditUndo = null;
+      this.lastValveUndo = null;
+      this.styleRefPreviewUrl = "";
+      this.styleActionStatus = "";
+      this.sceneRewriteNotes = {};
+      this.assetRewriteDirections = {};
       if (feedback) this.exportMessage = feedback;
       this.$nextTick(() => {
         this.suppressAutoSave = false;
@@ -3364,6 +3319,8 @@ export default Vue.extend({
       if (res.ok) {
         saveProjectSnapshot(res.state);
         this.applyLoadedState(res.state, `已成功导入 ${res.resolvedProjectId}`);
+        this.showProjectHub = false;
+        this.hubError = "";
         this.autoSaveLabel = `已自动保存 ${this.formatSavedTime(new Date().toISOString())}`;
       } else if (res.conflict) {
         this.pendingImportConflict = {
@@ -3371,8 +3328,12 @@ export default Vue.extend({
           existingProjectId: res.existingProjectId,
           suggestedCopyId: res.suggestedCopyId,
         };
+        this.showProjectHub = false;
       } else {
         this.importErrors = res.errors;
+        if (this.showProjectHub) {
+          this.hubError = `导入失败：${res.errors.join("；")}`;
+        }
       }
     },
     resolveImportConflict(strategy: "overwrite" | "copy"): void {

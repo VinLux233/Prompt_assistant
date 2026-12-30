@@ -130,8 +130,9 @@ export function exportScriptMarkdown(manifest: ProjectManifest): string {
     lines.push(
       `- **${displayName}** — type: \`${asset.type}\`, tier: \`${asset.tier}\`, path: \`${asset.output_rel_path}\``,
     );
-    if (asset.prompt) {
-      lines.push(`  - Prompt: ${asset.prompt}`);
+    const assetPromptText = asset.prompt || asset.prompt_zh || "";
+    if (assetPromptText) {
+      lines.push(`  - Prompt: ${assetPromptText}`);
     }
   }
 
@@ -144,7 +145,7 @@ export function exportScriptMarkdown(manifest: ProjectManifest): string {
       `- **Sampling**: accel=\`${clip.accel_preset}\`, sampler=\`${clip.sampler}\`, steps=${clip.steps}, residual_forecast=${Boolean(clip.residual_forecast)}`,
       `- **Previz Output**: \`${clip.previz_rel_path}\``,
       `- **Final Output**: \`${clip.final_rel_path}\``,
-      `- **Prompt**: ${clip.prompt}`,
+      `- **Prompt**: ${clip.prompt || clip.prompt_zh || ""}`,
       "",
     );
   }
@@ -185,7 +186,7 @@ export function exportShotsCsv(manifest: ProjectManifest): string {
       clip.voice_ref_asset_id ?? "",
       clip.previz_rel_path,
       clip.final_rel_path,
-      clip.prompt,
+      clip.prompt || clip.prompt_zh || "",
     ]
       .map(escapeCsvCell)
       .join(","),
