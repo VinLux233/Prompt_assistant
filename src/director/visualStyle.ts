@@ -280,3 +280,113 @@ export function syncVisualStyleToAssets(
   }
   return updated;
 }
+
+const VIDEO_STYLE_NOISE_SENTENCE_RE =
+  /strictly\s+unified|abstract\s+emotion|one\s+shot\s+one\s+primary|head\s+tilt|open\s+beak|lowering\s+head|blink|no\s+smooth\s+cg|no\s+real-?world|no\s+plastic|no\s+digital|never\s+neon|never\s+garish|never\s+glaring/i;
+
+/**
+ * Distills a potentially 350-word art-direction memo into a sharp <=220-char pure visual-medium phrase
+ * so MiniMax-H3 video DiT keeps >=80% attention on the actual shot action and motion.
+ */
+export function compressVisualStyleForVideo(style?: VisualStyleConfig | null): string {
+  if (!style || !style.enabled) return "";
+  const raw = (style.prompt_en || "").trim();
+  if (!raw) return "";
+
+  const cleaned = raw
+    .replace(/^unified\s+cinematic\s+art-direction\s+lock[^:]*:\s*/i, "")
+    .replace(/\bsole\s+medium\s+is\s+/gi, "")
+    .replace(/\bcolor\s+system\s*:\s*/gi, "")
+    .replace(/\b\d+\s*[–\-~]\s*\d+\s*%\s*(?:of\s+frame)?/gi, "")
+    .replace(/\b\d+\s*%\s*(?:of\s+frame)?/gi, "")
+    .replace(/\([^)]*\)/g, "")
+    .trim();
+
+  const clauses = cleaned
+    .split(/[.;]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 6 && !VIDEO_STYLE_NOISE_SENTENCE_RE.test(s));
+
+  let result = "";
+  for (const clause of clauses) {
+    const candidate = result ? `${result}, ${clause}` : clause;
+    if (candidate.length <= 215) {
+      result = candidate;
+    } else {
+      break;
+    }
+  }
+  if (!result) {
+    result = cleaned.slice(0, 215).trim();
+  }
+  return result.replace(/[,\s;]+$/, "").trim();
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Compiles a raw clip prompt into a clean, single-shot, reference-grounded MiniMax-H3 video prompt:
+ * 1. Replaces bloated [Visual Style: ...] essay with concise <=220-char visual-medium lock.
+ * 2. Strips [Shot 1]/[Shot 2]/[Shot 3] multi-cut tags into continuous single-shot prose.
+ * 3. Replaces raw code asset IDs (e.g. `(sparrow_main)`) with natural reference image indices (`(reference image 1)`).
+ * 4. Prepends keyframe continuity lock when driving from an approved M_A first-frame keyframe.
+ */
+export function compileCleanVideoPromptForH3(
+  rawPrompt: string,
+  options?: {
+    refAssets?: Array<Pick<ManifestAsset, "asset_id" | "name">>;
+    style?: VisualStyleConfig | null;
+    hasKeyframe?: boolean;
+  },
+): string {
+  let text = (rawPrompt || "").trim();
+  if (!text) return "";
+
+  // 1. Strip any existing bloated [Visual Style: ...] block anywhere in the prompt
+  text = text.replace(/\[Visual Style:\s*[^\]]*\]\s*/gi, "");
+
+  // 2. Strip [Shot 1] / [Shot 2] / [Shot 3] multi-cut tags to prevent 3-second jump cuts
+  text = text.replace(/\[Shot\s*\d+\]\s*/gi, "");
+
+  // 3. Ground code asset IDs -> natural `reference image N` matching exact Ref2VA input slot order
+  const offset = options?.hasKeyframe ? 1 : 0;
+  const refs = options?.refAssets || [];
+  refs.forEach((asset, idx) => {
+    if (!asset?.asset_id) return;
+    const slotNum = idx + 1 + offset;
+    const escapedId = escapeRegExp(asset.asset_id);
+    // Replace parenthesized `(asset_id)` or bare word `asset_id`
+    const parenRe = new RegExp(`\\(\\s*${escapedId}\\s*\\)`, "gi");
+    const bareRe = new RegExp(`\\b${escapedId}\\b`, "gi");
+    text = text.replace(parenRe, `(reference image ${slotNum})`);
+    text = text.replace(bareRe, `reference image ${slotNum}`);
+  });
+
+  // Clean up excessive blank lines inside description
+  text = text.replace(/\n{3,}/g, "\n").trim();
+
+  // 4. Build concise prefix (keyframe lock + slim <=220-char visual style)
+  const prefixParts: string[] = [];
+  if (options?.hasKeyframe) {
+    prefixParts.push(
+      "Animate seamlessly from reference image 1 preserving its exact composition, scale, and lighting.",
+    );
+  }
+  const slimStyle = compressVisualStyleForVideo(options?.style);
+  if (slimStyle) {
+    prefixParts.push(`[Style: ${slimStyle}]`);
+  }
+  const prefix = prefixParts.join(" ");
+
+  if (!prefix) return text;
+
+  const headerMatch = /^(integrated_multimodal_description:\s*\r?\n?)/i.exec(text);
+  if (headerMatch) {
+    const header = headerMatch[1];
+    const rest = text.slice(header.length).trim();
+    return `${header}${prefix}\n${rest}`;
+  }
+  return `${prefix} ${text}`;
+}

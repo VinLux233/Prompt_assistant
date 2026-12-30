@@ -29,6 +29,8 @@ export interface ProjectMediaScan {
       final: string | null;
       previz_candidates?: string[];
       final_candidates?: string[];
+      keyframe?: string | null;
+      keyframe_candidates?: string[];
     }
   >;
   rough_cut?: string | null;
@@ -81,8 +83,19 @@ export interface GenerateClipPayload {
   seed?: number;
   ref_rel_paths: string[];
   voice_rel_path?: string | null;
-  render_stage?: "previz" | "final";
+  render_stage?: "previz" | "final" | "ultra";
   use_candidate_path?: boolean;
+  auto_approve?: boolean;
+}
+
+export interface GenerateClipKeyframePayload {
+  project_root: string;
+  clip_id: string;
+  prompt: string;
+  width: number;
+  height: number;
+  seed?: number;
+  ref_rel_paths: string[];
   auto_approve?: boolean;
 }
 
@@ -326,13 +339,35 @@ export async function requestApproveClip(
     project_root: string;
     clip_id: string;
     candidate_rel_path: string;
-    render_stage: "previz" | "final";
+    render_stage: "previz" | "final" | "ultra";
   },
   baseUrl?: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ approved_rel_path: string }> {
   const base = normalizeBaseUrl(baseUrl);
   return postJson(`${base}/director_bridge/approve_clip`, payload, fetchImpl);
+}
+
+export async function requestGenerateClipKeyframe(
+  payload: GenerateClipKeyframePayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ prompt_id: string; seed: number; expected_output_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/generate_clip_keyframe`, payload, fetchImpl);
+}
+
+export async function requestApproveClipKeyframe(
+  payload: {
+    project_root: string;
+    clip_id: string;
+    candidate_rel_path: string;
+  },
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ approved_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/approve_clip_keyframe`, payload, fetchImpl);
 }
 
 export async function requestPickDirectory(

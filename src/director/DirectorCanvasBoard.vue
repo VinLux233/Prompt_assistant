@@ -134,7 +134,8 @@
         </select>
         <select v-model="renderStage" class="cb-stage-select" aria-label="视频生成阶段">
           <option value="previz">预览抽卡 (PDD 8步)</option>
-          <option value="final">精修高质 (20步)</option>
+          <option value="final">精修高质 (20步 Balanced)</option>
+          <option value="ultra">极致无损 (25步 无跳步)</option>
         </select>
         <button type="button" class="cb-btn" @click="onAutoArrange">⊞ 一键整理</button>
         <button type="button" class="cb-btn" @click="onFitView">⊡ 适应画布</button>
@@ -481,6 +482,7 @@
             <span class="cb-card-badge clip">{{ clip.track }}</span>
             <strong class="cb-card-title">{{ clip.clip_id }}</strong>
             <span class="cb-spec-tag">{{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f</span>
+            <span v-if="clipKeyframeRelPath(clip.clip_id)" class="cb-kf-pill" title="已定版 M_A 首帧图，出视频将优先锁定此构图与比例">🖼 首帧</span>
             <span v-if="isClipStale(clip.clip_id)" class="cb-stale-tag" title="参考图或比例尺提示词已校准，建议重新生成">⚠ 待重绘</span>
             <span v-else-if="clipHasApproved(clip.clip_id)" class="cb-ok-dot" title="已定版">✓</span>
           </header>
@@ -493,6 +495,13 @@
                 controls
                 preload="metadata"
                 class="cb-video"
+              />
+              <img
+                v-else-if="clipKeyframeUrl(clip.clip_id)"
+                :src="clipKeyframeUrl(clip.clip_id)"
+                :alt="`${clip.clip_id} 首帧`"
+                class="cb-thumb"
+                draggable="false"
               />
               <div v-else class="cb-placeholder">
                 <span>尚未生成视频 ({{ renderStage }})</span>
@@ -539,11 +548,32 @@
             <div class="cb-card-actions">
               <button
                 type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                title="先用本机高精生图模型 M_A 合成一张 100% 比例正确的首帧关键帧，满意后再驱动视频"
+                @click="onClickGenerateClipKeyframe(clip)"
+              >
+                {{
+                  runningCardId === `kf:${clip.clip_id}`
+                    ? "出首帧..."
+                    : clipKeyframeRelPath(clip.clip_id)
+                      ? "🖼 重抽首帧"
+                      : "🖼 生成首帧"
+                }}
+              </button>
+              <button
+                type="button"
                 class="cb-mini-btn primary"
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
                 @click="onClickGenerateSingleClip(clip)"
               >
-                {{ runningCardId === `clip:${clip.clip_id}` ? "渲染中..." : "▶ 抽卡/重抽" }}
+                {{
+                  runningCardId === `clip:${clip.clip_id}`
+                    ? "渲染中..."
+                    : clipKeyframeRelPath(clip.clip_id)
+                      ? "▶ 首帧驱动"
+                      : "▶ 抽卡/重抽"
+                }}
               </button>
               <button
                 v-if="activeClipCandidateRelPath(clip.clip_id)"
@@ -643,6 +673,7 @@ import {
 import {
   VISUAL_STYLE_PRESETS,
   applyVisualStyleToPrompt,
+  compileCleanVideoPromptForH3,
   createVisualStyleFromPreset,
   resolveCharacterFaceLockRef,
   sortAssetsForFaceFirstGeneration,
@@ -675,6 +706,7 @@ import {
   requestApproveClip,
   requestGenerateAsset,
   requestGenerateClip,
+  requestGenerateClipKeyframe,
   requestPickDirectory,
   requestRoughCut,
   requestSaveProject,
@@ -749,7 +781,7 @@ export default Vue.extend({
       selectedClipCandidateIdx: {} as Record<string, number>,
       assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
       videoResolutionPresets: VIDEO_RESOLUTION_PRESETS,
-      renderStage: "previz" as "previz" | "final",
+      renderStage: "previz" as "previz" | "final" | "ultra",
       scanning: false as boolean,
       savingProject: false as boolean,
       pickingRootDir: false as boolean,
@@ -1214,6 +1246,17 @@ export default Vue.extend({
       const next = (curr + delta + list.length) % list.length;
       this.$set(this.selectedClipCandidateIdx, clipId, next);
     },
+    clipKeyframeRelPath(clipId: string): string | null {
+      const entry = this.mediaScan.clips?.[clipId];
+      if (!entry) return null;
+      return entry.keyframe || (entry.keyframe_candidates && entry.keyframe_candidates[entry.keyframe_candidates.length - 1]) || null;
+    },
+    clipKeyframeUrl(clipId: string): string {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return "";
+      const rel = this.clipKeyframeRelPath(clipId);
+      if (!rel) return "";
+      return buildMediaUrl(this.projectRoot.trim(), rel, this.bridgeUrl, this.mediaCacheBust);
+    },
     clipVideoRelPath(clipId: string): string | null {
       const entry = this.mediaScan.clips?.[clipId];
       if (!entry) return null;
@@ -1222,7 +1265,7 @@ export default Vue.extend({
         if (cand) return cand;
       }
       return (
-        (this.renderStage === "final" ? entry.final || entry.previz : entry.previz || entry.final) ||
+        (this.renderStage !== "previz" ? entry.final || entry.previz : entry.previz || entry.final) ||
         this.activeClipCandidateRelPath(clipId)
       );
     },
@@ -1273,7 +1316,7 @@ export default Vue.extend({
             project_root: this.projectRoot.trim(),
             clip_id: clipId,
             candidate_rel_path: candidate,
-            render_stage: this.renderStage,
+            render_stage: this.renderStage === "previz" ? "previz" : "final",
           },
           this.bridgeUrl,
         );
@@ -1308,10 +1351,67 @@ export default Vue.extend({
         // Error already displayed in canvas notice bar
       });
     },
+    onClickGenerateClipKeyframe(clip: DirectorClip): void {
+      this.onGenerateClipKeyframe(clip).catch(() => {
+        // Error already displayed in canvas notice bar
+      });
+    },
     onClickGenerateSingleClip(clip: DirectorClip): void {
       this.onGenerateSingleClip(clip).catch(() => {
         // Error already displayed in canvas notice bar
       });
+    },
+    async onGenerateClipKeyframe(clip: DirectorClip): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `kf:${clip.clip_id}`;
+      try {
+        const rawClipPrompt = (clip.prompt || clip.prompt_zh || "").trim();
+        if (!rawClipPrompt) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
+        const refIds = clip.ref_asset_ids || [];
+        const refRelPaths = refIds
+          .map((id) => this.mediaScan.assets?.[id]?.approved)
+          .filter((p): p is string => Boolean(p));
+        const refAssets = refIds
+          .map((id) => this.activeAssets.find((a) => a.asset_id === id))
+          .filter((a): a is ManifestAsset => Boolean(a));
+        // Strip audio sections for still-frame M_A keyframe synthesis
+        const visualOnly = rawClipPrompt
+          .replace(/^integrated_multimodal_description:\s*/i, "")
+          .split(/\boverall_soundscape\s*:/i)[0]
+          .trim();
+        const kfPrompt = compileCleanVideoPromptForH3(visualOnly, {
+          refAssets,
+          style: this.state.visual_style,
+          hasKeyframe: false,
+        });
+        const submitted = await requestGenerateClipKeyframe(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_id: clip.clip_id,
+            prompt: `Cinematic still film frame, single frozen moment of the opening shot: ${kfPrompt}`,
+            width: clip.width,
+            height: clip.height,
+            ref_rel_paths: refRelPaths,
+            auto_approve: true,
+          },
+          this.bridgeUrl,
+        );
+        this.setNotice(`已提交分镜 ${clip.clip_id} 高精首帧关键帧（M_A），等待本机 3090 Ti 完成...`, "info");
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: this.bridgeUrl,
+          shouldAbort: () => this.batchAbortRequested,
+        });
+        if (job.status === "error") {
+          throw new Error(job.error || "首帧关键帧生成失败");
+        }
+        await this.onScanProject();
+        this.setNotice(`✓ 分镜 ${clip.clip_id} 首帧已定版！点击「▶ 首帧驱动」即可锁定此构图与比例生成视频`, "ok");
+      } catch (err) {
+        this.setNotice(`首帧生成失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+        throw err;
+      } finally {
+        this.runningCardId = "";
+      }
     },
     async onGenerateSingleAsset(asset: ManifestAsset): Promise<void> {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
@@ -1389,9 +1489,8 @@ export default Vue.extend({
       try {
         const rawClipPrompt = (clip.prompt || clip.prompt_zh || "").trim();
         if (!rawClipPrompt) throw new Error(`分镜 ${clip.clip_id} 提示词为空`);
-        const styledClipPrompt = applyVisualStyleToPrompt(rawClipPrompt, this.state.visual_style, "clip");
-        const promptText = applyNarrationToH3Prompt(styledClipPrompt, clip.narration_zh);
-        let refRelPaths = (clip.ref_asset_ids || [])
+        let boundIds = (clip.ref_asset_ids || []).filter((id) => Boolean(this.mediaScan.assets?.[id]?.approved));
+        let refRelPaths = boundIds
           .map((id) => this.mediaScan.assets?.[id]?.approved)
           .filter((p): p is string => Boolean(p));
         if (refRelPaths.length === 0) {
@@ -1407,15 +1506,29 @@ export default Vue.extend({
             );
             if (matchedIds.length > 0) {
               this.$set(clip, "ref_asset_ids", matchedIds);
+              boundIds = matchedIds;
               refRelPaths = matchedIds
                 .map((id) => this.mediaScan.assets?.[id]?.approved)
                 .filter((p): p is string => Boolean(p));
             }
           }
         }
-        if (refRelPaths.length === 0) {
+        // Keyframe-first lock: if an approved M_A keyframe exists, put it first as reference image 1!
+        const keyframeRel = this.clipKeyframeRelPath(clip.clip_id);
+        const hasKeyframe = Boolean(keyframeRel);
+        const finalRefRelPaths = keyframeRel ? [keyframeRel, ...refRelPaths].slice(0, 9) : refRelPaths;
+        if (finalRefRelPaths.length === 0) {
           throw new Error(`分镜 ${clip.clip_id} 缺少已定版的视觉参考图，请先生成并定版关联资产`);
         }
+        const refAssets = boundIds
+          .map((id) => this.activeAssets.find((a) => a.asset_id === id))
+          .filter((a): a is ManifestAsset => Boolean(a));
+        const cleanVideoPrompt = compileCleanVideoPromptForH3(rawClipPrompt, {
+          refAssets,
+          style: this.state.visual_style,
+          hasKeyframe,
+        });
+        const promptText = applyNarrationToH3Prompt(cleanVideoPrompt, clip.narration_zh);
         const voiceRel = clip.voice_ref_asset_id
           ? this.mediaScan.assets?.[clip.voice_ref_asset_id]?.approved || null
           : null;
@@ -1427,7 +1540,7 @@ export default Vue.extend({
             width: clip.width,
             height: clip.height,
             frames: clip.frames,
-            ref_rel_paths: refRelPaths,
+            ref_rel_paths: finalRefRelPaths,
             voice_rel_path: voiceRel,
             render_stage: this.renderStage,
             use_candidate_path: true,
@@ -1435,10 +1548,14 @@ export default Vue.extend({
           },
           this.bridgeUrl,
         );
+        const stageLabel =
+          this.renderStage === "ultra"
+            ? "Ref2VA 25步极致无损"
+            : this.renderStage === "final"
+              ? "Ref2VA 20步精修"
+              : "Ref2VA PDD 8步抽卡";
         this.setNotice(
-          this.renderStage === "final"
-            ? `已提交分镜 ${clip.clip_id}（Ref2VA 20步精修），渲染中...`
-            : `已提交分镜 ${clip.clip_id}（Ref2VA PDD 8步抽卡），渲染中...`,
+          `已提交分镜 ${clip.clip_id}（${stageLabel}${hasKeyframe ? " · 已锁首帧" : ""}），渲染中...`,
           "info",
         );
         const job = await pollJobUntilDone(submitted.prompt_id, {
@@ -2438,5 +2555,16 @@ export default Vue.extend({
 .cb-tbl-pill.muted {
   background: rgba(148, 163, 184, 0.16);
   color: #94a3b8;
+}
+
+.cb-kf-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  white-space: nowrap;
 }
 </style>
