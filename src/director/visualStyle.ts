@@ -132,8 +132,14 @@ export function createVisualStyleFromPreset(presetId: VisualStylePresetId): Visu
 const STUDIO_ENV_TERM_RE =
   /\b(?:landscape(?:s)?|mountain(?:s)?|hill(?:s)?|peak(?:s)?|scenery|scenic|environment(?:al|s)?|world(?:s)?|diorama(?:s)?|shadow\s+box(?:es)?|background(?:s)?|sky|skies|cloud(?:s)?|mist(?:y)?|fog(?:gy)?|pavilion(?:s)?|palace(?:s)?|temple(?:s)?|architecture|architectural|building(?:s)?|forest(?:s)?|river(?:s)?|valley(?:s)?|cityscape(?:s)?|room(?:s)?|interior(?:s)?|exterior(?:s)?|miniature\s+set(?:s)?|depth\s+of\s+field|atmospheric\s+perspective)\b/gi;
 
+const SHADOW_PUPPET_HUMAN_TRIGGER_RE = /\b(?:chinese\s+)?shadow[- ]puppet(?:ry|s)?\b/gi;
+
+function neutralizePuppetActorTrigger(styleEn: string): string {
+  return (styleEn || "").replace(SHADOW_PUPPET_HUMAN_TRIGGER_RE, "translucent layered Chinese paper-cut craft");
+}
+
 export function sanitizeStyleForIsolatedSubject(styleEn: string): string {
-  return (styleEn || "")
+  return neutralizePuppetActorTrigger(styleEn)
     .replace(STUDIO_ENV_TERM_RE, "")
     .replace(/\b(?:with|and|of|in|on|over|under|through|against)\s*(?=[,.;]|$)/gi, "")
     .replace(/,\s*,+/g, ",")
@@ -158,6 +164,16 @@ export function applyVisualStyleToPrompt(
     const subjectStyle = sanitizeStyleForIsolatedSubject(styleEn) || styleEn;
     const studioSuffix = `[Subject Craft & Material Style ONLY (apply exclusively to the subject body): ${subjectStyle}. STRICT BACKGROUND OVERRIDE: completely empty flat uniform solid neutral studio cyclorama backdrop only, isolated subject.]`;
     return `${cleanBase} ${studioSuffix}`;
+  }
+
+  if (kind === "scene") {
+    const cleanBase = stripVisualStylePrefix(raw);
+    const safeSceneStyle = neutralizePuppetActorTrigger(styleEn);
+    const hasHumanIntent = /\b(?:crowd|people|villagers?|soldiers?|pedestrians?|person|woman|man)\b/i.test(cleanBase);
+    const emptyGuard = hasHumanIntent
+      ? ""
+      : " Empty uninhabited architectural and landscape vista, pure environment only.";
+    return `[Visual Style: ${safeSceneStyle}] ${cleanBase}${emptyGuard}`;
   }
 
   const marker = `[Visual Style: ${styleEn}]`;

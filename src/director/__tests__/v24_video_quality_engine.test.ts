@@ -183,4 +183,16 @@ describe("v2.4 Video Prompt Slimming & Reference Grounding Engine (TDD)", () => 
     expect(state.assets[0].prompt_zh).toContain("短喙黑眼");
     expect(state.assets[1].prompt_zh).toBe("已精修好的青绿纸雕山峦提示词，不可被覆盖。");
   });
+
+  it("replaces shadow-puppetry actor trigger with layered paper-cut craft on empty scene & prop prompts", async () => {
+    const { applyVisualStyleToPrompt } = await import("../visualStyle");
+    const styledScene = applyVisualStyleToPrompt(
+      "Wide aerial establishing vista of blue-green layered paper-cut mountains.",
+      REAL_BLOATED_STYLE,
+      "scene",
+    );
+    expect(styledScene.toLowerCase()).not.toContain("shadow-puppet");
+    expect(styledScene.toLowerCase()).toContain("paper-cut");
+    expect(styledScene.toLowerCase()).toContain("empty uninhabited");
+  });
 });
