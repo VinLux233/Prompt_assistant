@@ -77,16 +77,16 @@ function buildBaselineAssetPrompt(
     };
   }
   if (type === "scene") {
-    const rawEn = `Wide cinematic establishing vista of ${name}, monumental true architectural scale, rich foreground-midground-background depth, atmospheric lighting.`;
+    const rawEn = `Wide cinematic empty architectural and landscape establishing vista of ${name}, monumental true architectural scale, rich foreground-midground-background depth, atmospheric lighting, empty environment with zero human figures or characters.`;
     return {
       prompt: applyVisualStyleToPrompt(rawEn, state.visual_style, "scene"),
-      prompt_zh: `${name} 大广角全场景建立镜头，展现宏伟真实建筑尺度、空间纵深与环境氛围光影。`,
+      prompt_zh: `${name} 大广角纯空镜全场景建立镜头（无人物无角色），展现宏伟真实建筑尺度、空间纵深与环境氛围光影。`,
     };
   }
-  const rawEn = `Isolated studio macro hero prop shot of ${name}, centered on a pure solid seamless studio backdrop, crisp surface craftsmanship and specular highlights.`;
+  const rawEn = `Isolated studio macro shot of a single inanimate prop object (${name}), centered on a pure solid seamless studio backdrop, crisp surface craftsmanship and specular highlights, single object only with zero human figures or characters.`;
   return {
     prompt: applyVisualStyleToPrompt(rawEn, state.visual_style, "prop"),
-    prompt_zh: `${name} 独立影棚微距道具设定（纯色无缝影棚背景，聚焦主体工艺与材质细节）`,
+    prompt_zh: `${name} 独立影棚微距道具设定（纯色无缝影棚背景，仅展示单个物体本身，无人物无背景，聚焦主体工艺与材质细节）`,
   };
 }
 
@@ -150,9 +150,29 @@ export function resetDownstreamFromUnifiedScript(
   let staleAssetIds: string[] = [...(state.stale_asset_ids || [])];
   if (mode === "assets_and_clips") {
     if (parsed.assets.length > 0) {
+      const prevById = new Map(state.assets.map((a) => [a.asset_id, a]));
+      const prevByTypeName = new Map(
+        state.assets.map((a) => [`${a.type}:${(a.name || "").trim().toLowerCase()}`, a]),
+      );
       const rebuilt: ManifestAsset[] = parsed.assets.map((pa) => {
-        const { prompt, prompt_zh } = buildBaselineAssetPrompt(pa.name, pa.asset_id, pa.type, state);
+        const existing =
+          prevById.get(pa.asset_id) ||
+          prevByTypeName.get(`${pa.type}:${(pa.name || "").trim().toLowerCase()}`);
         const isVoice = pa.type === "voice";
+        // Preserve existing rich AI-written prompt/prompt_zh when asset matches; only fall back to starter template for brand-new tags
+        let prompt: string;
+        let prompt_zh: string;
+        const existingPrompt = (existing?.prompt || "").trim();
+        if (existing && existingPrompt.length >= 30) {
+          prompt = isVoice
+            ? existingPrompt
+            : applyVisualStyleToPrompt(existingPrompt, state.visual_style, pa.type);
+          prompt_zh = existing.prompt_zh || `${pa.name}`;
+        } else {
+          const baseline = buildBaselineAssetPrompt(pa.name, pa.asset_id, pa.type, state);
+          prompt = baseline.prompt;
+          prompt_zh = baseline.prompt_zh;
+        }
         return {
           asset_id: pa.asset_id,
           name: pa.name,

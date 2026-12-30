@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { CHARACTER_TURNAROUND_EN_PREFIX } from "../agentParser";
+import { resetDownstreamFromUnifiedScript } from "../pipelineValve";
+import { createDemoWorkspaceState } from "../state";
 import {
   compileCleanVideoPromptForH3,
   compressVisualStyleForVideo,
+  createCharacterDetailAsset,
   type VisualStyleConfig,
 } from "../visualStyle";
 
@@ -77,5 +81,40 @@ describe("v2.4 Video Prompt Slimming & Reference Grounding Engine (TDD)", () => 
     expect(kfCompiled).toContain("Animate seamlessly from reference image 1");
     expect(kfCompiled).toContain("reference image 2");
     expect(kfCompiled).toContain("reference image 4");
+  });
+
+  it("avoids human-only anatomy bias (shoes/hair/collar) in character templates and preserves rich prompts on valve reset", () => {
+    expect(CHARACTER_TURNAROUND_EN_PREFIX.toLowerCase()).not.toContain("shoes");
+
+    const phoenixDetail = createCharacterDetailAsset({
+      asset_id: "phoenix_01",
+      name: "纸雕凤凰",
+      type: "character",
+      tier: "hero",
+      status: "pending",
+      prompt: "Handcrafted vermilion paper-cut phoenix with gilded tail plumes.",
+      output_rel_path: "01_assets/phoenix_01.png",
+    });
+    expect((phoenixDetail.prompt || "").toLowerCase()).not.toContain("hair texture");
+    expect((phoenixDetail.prompt || "").toLowerCase()).not.toContain("collar");
+
+    // Valve Mode 2 preserves existing rich AI prompt for matching asset_id / name instead of downgrading to a 1-line stub
+    const state = createDemoWorkspaceState();
+    state.assets = [
+      {
+        asset_id: "sparrow_main",
+        name: "灰褐麻雀",
+        type: "character",
+        tier: "hero",
+        status: "approved",
+        prompt: "Rich detailed grey-brown handcrafted paper-cut sparrow with missing left wing feather.",
+        prompt_zh: "精细手工纸雕灰褐麻雀，左翅缺一羽。",
+        output_rel_path: "01_assets/sparrow_main.png",
+      },
+    ];
+    state.unified_script = "## SC01 瓦缝\n@角色[sparrow_main|灰褐麻雀]站在屋檐上。";
+    resetDownstreamFromUnifiedScript(state, "assets_and_clips");
+    expect(state.assets[0].prompt).toContain("missing left wing feather");
+    expect(state.assets[0].prompt_zh).toContain("左翅缺一羽");
   });
 });

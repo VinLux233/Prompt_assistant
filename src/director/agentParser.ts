@@ -147,7 +147,7 @@ export function buildSceneExpanderUserPrompt(input: {
 }
 
 export const CHARACTER_TURNAROUND_EN_PREFIX =
-  "Character turnaround reference sheet, horizontal 16:9 layout showing THREE identical full-body standing figures of the SAME character side by side in one row from left to right: left figure facing front view, center figure facing 90-degree side profile view, right figure facing back view, all three figures aligned head-to-toe at the exact same height with full shoes visible, clean neutral light-gray studio background, no text labels.";
+  "Character turnaround reference sheet, horizontal 16:9 layout showing THREE identical full-body standing figures of the SAME subject side by side in one row from left to right: left figure facing front view, center figure facing 90-degree side profile view, right figure facing back view, all three figures aligned head-to-foot at the exact same height and scale, clean flat neutral light-gray studio background, no text labels.";
 
 export function enforceCharacterTurnaroundPrompt(
   assetType: string,
