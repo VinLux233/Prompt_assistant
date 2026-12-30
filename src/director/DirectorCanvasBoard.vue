@@ -53,27 +53,6 @@
         </button>
 
         <button
-          v-if="staleVisualAssets.length > 0"
-          type="button"
-          class="cb-btn warn"
-          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning"
-          :title="`仅重绘 ${staleVisualAssets.length} 个新增或已改词的待更新资产（历史候选安全保留）`"
-          @click="onBatchGenerateStaleAssets"
-        >
-          ⚡ 重绘待更新资产 ({{ staleVisualAssets.length }})
-        </button>
-
-        <button
-          type="button"
-          class="cb-btn accent"
-          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || allVisualAssets.length === 0"
-          :title="allVisualAssets.length ? `串行生成/重抽全部 ${allVisualAssets.length} 个视觉资产（自动先定脸再出三视图，保留历史候选版本）` : '当前无视觉资产'"
-          @click="onBatchGenerateAssets"
-        >
-          🎨 一键生成资产 ({{ allVisualAssets.length }})
-        </button>
-
-        <button
           v-if="staleClips.length > 0"
           type="button"
           class="cb-btn warn"
@@ -422,21 +401,6 @@
 
             <div class="cb-card-actions">
               <button
-                v-if="asset.type !== 'voice'"
-                type="button"
-                class="cb-mini-btn primary"
-                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
-                @click="onClickGenerateSingleAsset(asset)"
-              >
-                {{
-                  runningCardId === `asset:${asset.asset_id}`
-                    ? "生成中..."
-                    : assetPreviewUrl(asset.asset_id)
-                      ? "🔄 单独刷新"
-                      : "✨ 生成"
-                }}
-              </button>
-              <button
                 v-if="asset.type !== 'voice' && activeCandidateRelPath(asset.asset_id)"
                 type="button"
                 class="cb-mini-btn accent"
@@ -446,20 +410,22 @@
                 ✓ 设为定版
               </button>
               <button
+                v-if="asset.type !== 'voice'"
                 type="button"
-                class="cb-mini-btn"
-                @click="$emit('edit-asset-prompt', asset.asset_id)"
+                class="cb-mini-btn primary"
+                title="携带该资产前往「概念工作台」重新抽卡定版并自动回传"
+                @click="onOpenAssetInWorkshop(asset, 'concept')"
               >
-                编辑词
+                🎨 概念重绘
               </button>
               <button
-                v-if="!asset.prompt_zh && asset.prompt"
+                v-if="asset.type !== 'voice'"
                 type="button"
-                class="cb-mini-btn accent"
-                :disabled="zhBackfillRunning || !aiConfig || !aiConfig.apiKey"
-                @click="onSingleBackfillZh('asset', asset.asset_id)"
+                class="cb-mini-btn"
+                title="携带该资产前往「词库助手」改写提示词后再出图"
+                @click="onOpenAssetInWorkshop(asset, 'assistant')"
               >
-                🌐 译中文
+                📚 词库改词
               </button>
             </div>
           </div>
@@ -718,6 +684,7 @@ import {
 import { buildScopedManifest } from "./exporter";
 import { clearAssetStale, clearClipStale } from "./pipelineValve";
 import { autoBindClipRefAssets, matchVisualAssetsForClip } from "./preflight";
+import { startAssetWorkshopSession } from "./promptBridge";
 import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import {
   batchBackfillMissingZh,
@@ -968,6 +935,7 @@ export default Vue.extend({
     window.addEventListener("pointermove", this.onGlobalPointerMove);
     window.addEventListener("pointerup", this.onGlobalPointerUp);
     window.addEventListener("keydown", this.onCanvasKeydown);
+    window.addEventListener("director-asset-imported", this.onCanvasAssetImported as EventListener);
     // Auto-sync layout if list view added/removed/re-grouped assets or clips since last visit
     const currentKey = this.canvasStructureKey;
     if (this.layout.structure_key !== currentKey) {
@@ -979,8 +947,31 @@ export default Vue.extend({
     window.removeEventListener("pointermove", this.onGlobalPointerMove);
     window.removeEventListener("pointerup", this.onGlobalPointerUp);
     window.removeEventListener("keydown", this.onCanvasKeydown);
+    window.removeEventListener("director-asset-imported", this.onCanvasAssetImported as EventListener);
   },
   methods: {
+    onCanvasAssetImported(event: Event): void {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail || detail.projectId !== this.state.project_id) return;
+      if (this.bridgeOnline && this.projectRoot.trim()) {
+        this.onScanProject();
+      }
+    },
+    onOpenAssetInWorkshop(asset: ManifestAsset, targetTab: "assistant" | "concept"): void {
+      startAssetWorkshopSession(
+        {
+          projectId: this.state.project_id,
+          projectTitle: this.state.title || this.state.project_id,
+          projectRoot: this.projectRoot.trim(),
+          assetId: asset.asset_id,
+          assetName: asset.name || asset.asset_id,
+          assetType: asset.type,
+          promptZh: asset.prompt_zh || "",
+          promptEn: asset.prompt || "",
+        },
+        targetTab,
+      );
+    },
     setNotice(text: string, kind: "info" | "ok" | "warn" | "danger" = "info"): void {
       this.noticeText = text;
       this.noticeKind = kind;

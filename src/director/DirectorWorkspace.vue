@@ -183,24 +183,6 @@
         <button type="button" class="dw-btn small" title="返回立项与工程启动大厅" @click="openProjectHub">
           📂 项目大厅
         </button>
-        <div class="dw-view-switch" role="tablist" aria-label="视图模式">
-          <button
-            type="button"
-            class="dw-view-btn"
-            :class="{ active: viewMode === 'list' }"
-            @click="viewMode = 'list'"
-          >
-            列表工作台
-          </button>
-          <button
-            type="button"
-            class="dw-view-btn"
-            :class="{ active: viewMode === 'canvas' }"
-            @click="viewMode = 'canvas'"
-          >
-            无限画板
-          </button>
-        </div>
         <select
           class="draft-select"
           :value="state.project_id"
@@ -1207,36 +1189,13 @@
                   <select v-model="asset.tier" class="mini-select" aria-label="资产级别">
                     <option v-for="tier in assetTiers" :key="tier" :value="tier">{{ tier }}</option>
                   </select>
-                  <button
-                    v-if="asset.prompt_zh_dirty || busyAgentKey === `sync_zh:asset:${asset.asset_id}`"
-                    type="button"
-                    class="dw-btn small warn"
-                    :disabled="Boolean(busyAgentKey) || zhSyncRunning"
-                    title="将修改后的中文描述编译为流畅英文自然段"
-                    @click="onSyncSingleZhToEn('asset', asset.asset_id)"
+                  <span
+                    class="status-pill"
+                    :class="asset.status === 'approved' ? 'ok' : 'muted'"
+                    style="margin-left: auto"
                   >
-                    {{
-                      busyAgentKey === `sync_zh:asset:${asset.asset_id}`
-                        ? "编译中..."
-                        : "🔄 同步转英文"
-                    }}
-                  </button>
-                  <button
-                    type="button"
-                    class="dw-btn small ml-auto"
-                    title="放大至宽屏专注编辑弹窗"
-                    @click="openFocusModal('asset', asset.asset_id, `资产 · ${asset.name || asset.asset_id}`, asset.prompt)"
-                  >
-                    ⤢
-                  </button>
-                  <button
-                    type="button"
-                    class="dw-btn small accent"
-                    title="带入提示词助手用专业词库精修后一键回填"
-                    @click="onStartRefine('asset', asset.asset_id, asset.name || asset.asset_id, asset.prompt)"
-                  >
-                    ✨ 提示词助手精修
-                  </button>
+                    {{ asset.status === "approved" ? "✓ 已定版" : "待定妆" }}
+                  </span>
                   <button
                     type="button"
                     class="dw-btn small danger"
@@ -1246,7 +1205,7 @@
                   </button>
                 </div>
                 <div v-if="allCardsCollapsed" class="collapsed-preview">
-                  <strong>{{ asset.name || asset.asset_id }}</strong> · {{ asset.prompt_zh || asset.prompt }}
+                  <strong>{{ asset.name || asset.asset_id }}</strong> · {{ asset.prompt_zh || asset.prompt || "待前往词库/概念台定妆" }}
                 </div>
                 <template v-else>
                   <div class="asset-edit-row">
@@ -1268,91 +1227,26 @@
                     <span v-if="asset.type === 'voice'" class="voice-tip">跳过出图</span>
                   </div>
                   <code class="rel-path">{{ asset.output_rel_path }}</code>
-                  <textarea
-                    :value="asset.prompt_zh || ''"
-                    rows="3"
-                    class="script-area comfy-area"
-                    placeholder="可在此输入中文画面描述，点击上方「🔄 同步转英文」编译为电影级英文自然段..."
-                    @input="onAssetPromptZhInput(asset, $event)"
-                    @focus="autoResizeTextarea($event)"
-                  />
-                  <div v-if="asset.type !== 'voice'" class="asset-ai-craft-bar">
-                    <input
-                      v-model="assetRewriteDirections[asset.asset_id]"
-                      type="text"
-                      class="inline-input asset-dir-input"
-                      placeholder="改写方向（可选）：如加金箔镂空 / 换暖色逆光 / 改造型比例..."
-                      :disabled="Boolean(busyAgentKey)"
-                      @keyup.enter="onRewriteAsset(asset.asset_id, 'expand')"
-                    />
-                    <div class="asset-ai-craft-btns">
-                      <button
-                        type="button"
-                        class="dw-btn small accent"
-                        :disabled="Boolean(busyAgentKey)"
-                        title="在保持全局画风和构图不变的前提下，大幅补充材质、光影、纹样和造型细节"
-                        @click="onRewriteAsset(asset.asset_id, 'expand')"
-                      >
-                        {{ busyAgentKey === `rewrite_asset:expand:${asset.asset_id}` ? "扩写中..." : "✨ AI 扩写细节" }}
-                      </button>
-                      <button
-                        type="button"
-                        class="dw-btn small warn"
-                        :disabled="Boolean(busyAgentKey)"
-                        title="保持全局画风和角色识别特征不变，换一种更有视觉冲击力的造型/配色/结构方向重写"
-                        @click="onRewriteAsset(asset.asset_id, 'reimagine')"
-                      >
-                        {{ busyAgentKey === `rewrite_asset:reimagine:${asset.asset_id}` ? "重写中..." : "🎲 换方向重写" }}
-                      </button>
-                      <button
-                        type="button"
-                        class="dw-btn small"
-                        :disabled="Boolean(busyAgentKey)"
-                        title="上传一张参考图，让多模态视觉模型反推该资产的中英文提示词（自动叠加当前全局画风）"
-                        @click="triggerAssetRefImageUpload(asset.asset_id)"
-                      >
-                        {{ busyAgentKey === `ref_asset:${asset.asset_id}` ? "识图中..." : "🖼 参考图反推" }}
-                      </button>
-                      <button
-                        v-if="hubBridgeOnline && activeProjectRoot"
-                        type="button"
-                        class="dw-btn small primary"
-                        :disabled="Boolean(busyAgentKey)"
-                        title="直接调用本机 ComfyUI 为该资产单独重新生成一张新候选图（保留历史候选版本）"
-                        @click="onRefreshSingleAssetInTab(asset)"
-                      >
-                        {{ busyAgentKey === `gen_asset:${asset.asset_id}` ? "出图中..." : "🔄 单独刷新出图" }}
-                      </button>
-                    </div>
+                  <div class="asset-summary-line">
+                    {{ asset.prompt_zh || asset.prompt || "尚未定妆：点击下方前往「📚 词库助手」写词，或直达「🎨 概念工作台」抽卡定版。" }}
                   </div>
-                  <div class="en-prompt-drawer">
+                  <div v-if="asset.type !== 'voice'" class="asset-workshop-actions">
                     <button
                       type="button"
-                      class="en-drawer-toggle"
-                      @click="toggleEnPrompt(`asset:${asset.asset_id}`, !asset.prompt_zh)"
+                      class="dw-btn small"
+                      title="携带当前资产前往「词库助手」自定义编写提示词，再送入概念台出图"
+                      @click="openAssetInWorkshop(asset, 'assistant')"
                     >
-                      <span>{{ isEnPromptExpanded(`asset:${asset.asset_id}`, !asset.prompt_zh) ? "▾" : "▸" }}</span>
-                      <span>英文模型提示词（发给 ComfyUI）</span>
-                      <span v-if="asset.prompt_zh_dirty" class="en-dirty-tag">待同步</span>
+                      📚 去词库写词
                     </button>
                     <button
-                      v-if="!asset.prompt_zh && asset.prompt"
                       type="button"
-                      class="dw-btn small accent"
-                      :disabled="zhSyncRunning"
-                      @click="onSingleEnToZh('asset', asset.asset_id)"
+                      class="dw-btn small primary"
+                      title="携带当前资产直达「概念工作台」抽卡、精修并锁定回传至无限画板"
+                      @click="openAssetInWorkshop(asset, 'concept')"
                     >
-                      🌐 译为中文
+                      🎨 去概念出图
                     </button>
-                    <textarea
-                      v-if="isEnPromptExpanded(`asset:${asset.asset_id}`, !asset.prompt_zh)"
-                      v-model="asset.prompt"
-                      rows="3"
-                      class="script-area comfy-area en-prompt-area"
-                      placeholder="英文正向资产提示词..."
-                      @input="autoResizeTextarea($event)"
-                      @focus="autoResizeTextarea($event)"
-                    />
                   </div>
                 </template>
               </div>
@@ -2272,6 +2166,7 @@ import {
   consumeCommittedRefine,
   consumePendingBridgePrompt,
   getPendingBridgePrompt,
+  startAssetWorkshopSession,
   startRefineFromDirector,
   subscribeBridgePrompt,
   subscribeCommittedRefine,
@@ -2393,6 +2288,12 @@ function readImageFileAsCompressedDataUrl(file: File, maxDim = 1024): Promise<st
 
 export default Vue.extend({
   name: "DirectorWorkspace",
+  props: {
+    forcedViewMode: {
+      type: String as () => "list" | "canvas" | "",
+      default: "",
+    },
+  },
   components: {
     DirectorCanvasBoard,
   },
@@ -2416,7 +2317,7 @@ export default Vue.extend({
         custom_style_text: "" as string,
         parent_dir: loadSavedParentDir() as string,
       },
-      viewMode: "list" as "list" | "canvas",
+      viewMode: (this.forcedViewMode === "canvas" ? "canvas" : "list") as "list" | "canvas",
       activeCenterTab: "scenes" as "style" | "scenes" | "assets" | "clips",
       scriptViewMode: "unified" as "unified" | "cards",
       scriptMarkupSnippets: SCRIPT_MARKUP_SNIPPETS,
@@ -2526,6 +2427,14 @@ export default Vue.extend({
     window.addEventListener("director-asset-imported", this.onExternalAssetImported as EventListener);
   },
   watch: {
+    forcedViewMode(next: "list" | "canvas" | ""): void {
+      if (next === "canvas" || next === "list") {
+        this.viewMode = next;
+        if (next === "canvas") {
+          this.showProjectHub = false;
+        }
+      }
+    },
     state: {
       deep: true,
       handler(): void {
@@ -3407,7 +3316,26 @@ export default Vue.extend({
       this.$nextTick(() => {
         this.suppressAutoSave = false;
       });
-      this.showNotice(`📥 已同步来自概念工作台的定版资产 (${detail.assetId})`);
+      this.showNotice(`🔒 已锁定同步来自概念工作台的定版资产 (${detail.assetId})`);
+    },
+    openAssetInWorkshop(asset: ManifestAsset, targetTab: "assistant" | "concept"): void {
+      const root =
+        loadSavedProjectRoot(this.state.project_id) ||
+        (this.state as any).local_project_root ||
+        "";
+      startAssetWorkshopSession(
+        {
+          projectId: this.state.project_id,
+          projectTitle: this.state.title || this.state.project_id,
+          projectRoot: root,
+          assetId: asset.asset_id,
+          assetName: asset.name || asset.asset_id,
+          assetType: asset.type,
+          promptZh: asset.prompt_zh || "",
+          promptEn: asset.prompt || "",
+        },
+        targetTab,
+      );
     },
     getUnitStatus(unitId: string): UnitProgressStatus {
       const scCount = getScenesForUnit(this.state, unitId).length;
@@ -5844,5 +5772,29 @@ export default Vue.extend({
   background: rgba(15, 23, 42, 0.3);
   border: 1px solid var(--pa-border-subtle);
   font-size: 12px;
+}
+
+.asset-summary-line {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pa-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--pa-glass-input);
+  border: 1px solid var(--pa-border-subtle);
+}
+
+.asset-workshop-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  .dw-btn {
+    flex: 1;
+    justify-content: center;
+  }
 }
 </style>

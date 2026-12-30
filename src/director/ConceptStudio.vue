@@ -1,5 +1,17 @@
 <template>
-  <div class="concept-studio">
+  <div class="concept-studio-shell">
+    <!-- 跨页资产工坊联动横幅（从导演台 / 词库 / 无限画板绑定进入时显示） -->
+    <div v-if="workshopSession" class="cs-workshop-banner">
+      <div class="cs-wb-left">
+        <span class="cs-wb-tag">🔗 资产定妆联动中</span>
+        <strong>《{{ workshopSession.projectTitle }}》· {{ workshopSession.assetName }}</strong>
+        <code class="cs-wb-id">{{ workshopSession.assetId }}</code>
+        <span class="cs-wb-tip">抽到满意的图后，点击右栏「🔒 锁定定版并回传无限画板」即可自动更新</span>
+      </div>
+      <button type="button" class="cs-btn xs" @click="exitWorkshopSession">退出绑定</button>
+    </div>
+
+    <div class="concept-studio" :class="{ 'has-banner': Boolean(workshopSession) }">
     <!-- Left Column: Creation & Engine Controls -->
     <aside class="cs-panel cs-left">
       <div class="cs-section cs-bridge-bar">
@@ -200,10 +212,10 @@
 
         <div class="cs-sub-links">
           <button type="button" class="cs-link-btn" @click="$emit('switch-mode', 'assistant')">
-            📚 打开词库助手
+            📚 词库助手
           </button>
-          <button type="button" class="cs-link-btn" @click="$emit('switch-mode', 'director')">
-            🎬 进入导演工作台
+          <button type="button" class="cs-link-btn" @click="$emit('switch-mode', 'canvas')">
+            🧩 无限画板
           </button>
         </div>
       </div>
@@ -355,6 +367,20 @@
 
         <div class="cs-inspector-actions">
           <button
+            v-if="workshopSession"
+            type="button"
+            class="cs-btn full lock-return-btn"
+            :disabled="importingAsset"
+            @click="lockAndReturnToCanvas(selectedItem)"
+          >
+            {{
+              importingAsset
+                ? "锁定回传中..."
+                : `🔒 锁定定版并回传无限画板（${workshopSession.assetName}）`
+            }}
+          </button>
+          <button
+            v-else
             type="button"
             class="cs-btn full import-asset-btn"
             @click="openImportModal(selectedItem)"
@@ -496,6 +522,7 @@
       <button type="button" class="cs-lightbox-close" @click="lightboxOpen = false">✕</button>
     </div>
   </div>
+  </div>
 </template>
 
 <script lang="ts">
@@ -527,9 +554,14 @@ import {
   type ConceptItem,
 } from "./conceptBridge";
 import {
+  clearAssetWorkshopSession,
   consumePendingConceptPrompt,
+  getAssetWorkshopSession,
+  requestOpenCanvasBoard,
   sendPromptToDirector,
+  subscribeAssetWorkshopSession,
   subscribeConceptPrompt,
+  type AssetWorkshopSession,
   type ConceptBridgePayload,
 } from "./promptBridge";
 import type { AssetType, ManifestAsset } from "./schema";
@@ -579,6 +611,8 @@ export default Vue.extend({
       mediaCacheBust: Date.now(),
       lightboxOpen: false,
       unsubscribeConceptPrompt: null as null | (() => void),
+      unsubscribeWorkshop: null as null | (() => void),
+      workshopSession: getAssetWorkshopSession() as AssetWorkshopSession | null,
       // 方式 A: 导入到导演台资产库弹窗状态
       importModalOpen: false,
       importingAsset: false,
@@ -637,6 +671,9 @@ export default Vue.extend({
         if (consumed) this.applyIncomingConceptPrompt(consumed);
       }
     });
+    this.unsubscribeWorkshop = subscribeAssetWorkshopSession((session) => {
+      this.workshopSession = session;
+    });
     await this.checkBridge();
     if (this.bridgeOnline && this.conceptRoot.trim()) {
       await this.refreshGallery();
@@ -647,8 +684,66 @@ export default Vue.extend({
       this.unsubscribeConceptPrompt();
       this.unsubscribeConceptPrompt = null;
     }
+    if (this.unsubscribeWorkshop) {
+      this.unsubscribeWorkshop();
+      this.unsubscribeWorkshop = null;
+    }
   },
   methods: {
+    exitWorkshopSession() {
+      clearAssetWorkshopSession();
+      this.setNotice("已退出资产定妆联动，当前为自由抽卡模式。", "info");
+    },
+    async lockAndReturnToCanvas(item: ConceptItem) {
+      const session = this.workshopSession;
+      if (!session) return;
+      const targetRoot = (
+        session.projectRoot ||
+        loadSavedProjectRoot(session.projectId) ||
+        (loadProjectSnapshot(session.projectId) as any)?.local_project_root ||
+        ""
+      ).trim();
+
+      this.importingAsset = true;
+      try {
+        let approvedRelPath = `01_assets/${session.assetId}.png`;
+        if (this.bridgeOnline && targetRoot && this.conceptRoot.trim()) {
+          saveProjectRoot(session.projectId, targetRoot);
+          const copyRes = await requestImportConceptToAsset(
+            {
+              conceptRoot: this.conceptRoot.trim(),
+              conceptRelPath: item.rel_path,
+              projectRoot: targetRoot,
+              assetId: session.assetId,
+            },
+            this.bridgeUrl,
+          );
+          approvedRelPath = copyRes.approved_rel_path;
+        }
+
+        const res = upsertConceptAssetIntoDirectorProject({
+          projectId: session.projectId,
+          mode: "bind",
+          assetId: session.assetId,
+          name: session.assetName || session.assetId,
+          type: session.assetType,
+          prompt: item.prompt || session.promptEn || "",
+          promptZh: item.prompt_zh || session.promptZh || "",
+          approvedRelPath,
+        });
+
+        if (!res.ok) {
+          throw new Error(res.error || "写入导演项目失败");
+        }
+
+        clearAssetWorkshopSession();
+        requestOpenCanvasBoard();
+      } catch (err) {
+        this.setNotice(`锁定回传失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        this.importingAsset = false;
+      }
+    },
     applyIncomingConceptPrompt(payload: ConceptBridgePayload) {
       if (payload.promptZh) this.promptZh = payload.promptZh;
       if (payload.promptEn) this.promptEn = payload.promptEn;
@@ -1004,11 +1099,58 @@ export default Vue.extend({
 </script>
 
 <style lang="scss" scoped>
+.concept-studio-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 68px);
+}
+
+.cs-workshop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 14px 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(14, 165, 233, 0.2));
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  font-size: 12.5px;
+  color: var(--pa-text-1);
+
+  .cs-wb-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .cs-wb-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.28);
+    color: #6ee7b7;
+  }
+  .cs-wb-id {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.45);
+    color: #7dd3fc;
+  }
+  .cs-wb-tip {
+    font-size: 11.5px;
+    color: var(--pa-text-muted);
+  }
+}
+
 .concept-studio {
   display: grid;
   grid-template-columns: 360px 1fr 340px;
   gap: 12px;
-  height: calc(100vh - 68px);
+  flex: 1;
+  min-height: 0;
   padding: 10px 14px 14px;
   box-sizing: border-box;
   color: var(--pa-text-2);
@@ -1241,6 +1383,14 @@ export default Vue.extend({
     background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(14, 165, 233, 0.32));
     border-color: rgba(52, 211, 153, 0.55);
     color: #ecfdf5;
+  }
+  &.lock-return-btn {
+    padding: 10px 12px;
+    font-size: 13px;
+    background: linear-gradient(135deg, #10b981, #0ea5e9);
+    border: none;
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
   }
 }
 

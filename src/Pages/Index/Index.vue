@@ -39,6 +39,14 @@
                     <button
                         type="button"
                         class="mode-btn"
+                        :class="{ active: activeMode === 'director' }"
+                        @click="activeMode = 'director'"
+                    >
+                        🎬 导演工作台
+                    </button>
+                    <button
+                        type="button"
+                        class="mode-btn"
                         :class="{ active: activeMode === 'assistant' }"
                         @click="activeMode = 'assistant'"
                     >
@@ -55,10 +63,10 @@
                     <button
                         type="button"
                         class="mode-btn"
-                        :class="{ active: activeMode === 'director' }"
-                        @click="activeMode = 'director'"
+                        :class="{ active: activeMode === 'canvas' }"
+                        @click="activeMode = 'canvas'"
                     >
-                        🎬 导演工作台
+                        🧩 无限画板
                     </button>
                 </div>
 
@@ -80,7 +88,10 @@
             </nav>
             <ConceptStudio v-if="activeMode === 'concept'" @switch-mode="onSwitchMode" />
             <CascadeAssistant v-show="activeMode === 'assistant'" ref="cascade" />
-            <DirectorWorkspace v-if="activeMode === 'director'" />
+            <DirectorWorkspace
+                v-show="activeMode === 'director' || activeMode === 'canvas'"
+                :forced-view-mode="activeMode === 'canvas' ? 'canvas' : 'list'"
+            />
         </div>
     </div>
 </template>
@@ -497,13 +508,14 @@ export default Vue.extend({
         const savedTheme = localStorage.getItem("pa_theme") === "light" ? "light" : "dark"
         return {
             theme: savedTheme as "dark" | "light",
-            activeMode: "assistant" as "concept" | "assistant" | "director",
+            activeMode: "director" as "director" | "assistant" | "concept" | "canvas",
             brandClickCount: 0,
             brandClickTimer: null as any,
         }
     },
     mounted() {
         document.documentElement.setAttribute("data-theme", this.theme)
+        window.addEventListener("app-switch-mode", this.onAppSwitchMode as EventListener)
         window.addEventListener("concept-open-with-prompt", this.onOpenConceptWithPrompt)
         window.addEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
         window.addEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
@@ -515,14 +527,21 @@ export default Vue.extend({
         }
     },
     beforeDestroy() {
+        window.removeEventListener("app-switch-mode", this.onAppSwitchMode as EventListener)
         window.removeEventListener("concept-open-with-prompt", this.onOpenConceptWithPrompt)
         window.removeEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
         window.removeEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
         window.removeEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
     },
     methods: {
-        onSwitchMode(mode: "concept" | "assistant" | "director") {
-            if (mode === "concept" || mode === "assistant" || mode === "director") {
+        onSwitchMode(mode: "director" | "assistant" | "concept" | "canvas") {
+            if (mode === "director" || mode === "assistant" || mode === "concept" || mode === "canvas") {
+                this.activeMode = mode
+            }
+        },
+        onAppSwitchMode(event: Event) {
+            const mode = (event as CustomEvent)?.detail?.mode
+            if (mode === "director" || mode === "assistant" || mode === "concept" || mode === "canvas") {
                 this.activeMode = mode
             }
         },

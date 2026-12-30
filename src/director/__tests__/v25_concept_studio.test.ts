@@ -16,6 +16,10 @@ import {
   sendPromptToConceptStudio,
   consumePendingConceptPrompt,
   subscribeConceptPrompt,
+  startAssetWorkshopSession,
+  getAssetWorkshopSession,
+  clearAssetWorkshopSession,
+  subscribeAssetWorkshopSession,
 } from '../promptBridge';
 import { createBlankProject, loadProjectSnapshot, saveProjectSnapshot } from '../storage';
 
@@ -206,5 +210,51 @@ describe('v2.5 Concept Studio bridge helpers', () => {
     const matching = snap?.assets.filter((a) => a.asset_id === 'char_elf') || [];
     expect(matching).toHaveLength(1);
     expect(matching[0].prompt).toBe('Refined H3 maiden');
+  });
+
+  it('tracks AssetWorkshopSession across Director -> Assistant -> Concept -> Canvas flow', () => {
+    const events: Array<string | null> = [];
+    const unsub = subscribeAssetWorkshopSession((s) => {
+      events.push(s ? `${s.projectId}:${s.assetId}` : null);
+    });
+
+    const session = startAssetWorkshopSession(
+      {
+        projectId: 'proj_1229',
+        projectTitle: '剪纸世界',
+        projectRoot: 'X:/Media/PaperCut',
+        assetId: 'character_02',
+        assetName: '灰褐麻雀',
+        assetType: 'character',
+        promptZh: '灰褐手工剪纸麻雀三视图',
+        promptEn: 'Paper-cut sparrow turnaround sheet',
+      },
+      'assistant',
+    );
+    expect(session.assetId).toBe('character_02');
+    expect(getAssetWorkshopSession()?.projectTitle).toBe('剪纸世界');
+    expect(events).toEqual(['proj_1229:character_02']);
+
+    // Starting directly to concept also populates pending concept prompt
+    startAssetWorkshopSession(
+      {
+        projectId: 'proj_1229',
+        projectTitle: '剪纸世界',
+        projectRoot: 'X:/Media/PaperCut',
+        assetId: 'scene_01',
+        assetName: '朱红瓦当',
+        assetType: 'scene',
+        promptZh: '朱红剪纸屋檐广角镜头',
+        promptEn: 'Crimson paper-cut eaves wide establishing shot',
+      },
+      'concept',
+    );
+    const pending = consumePendingConceptPrompt();
+    expect(pending?.promptZh).toContain('朱红剪纸屋檐');
+    expect(getAssetWorkshopSession()?.assetId).toBe('scene_01');
+
+    clearAssetWorkshopSession();
+    expect(getAssetWorkshopSession()).toBeNull();
+    unsub();
   });
 });

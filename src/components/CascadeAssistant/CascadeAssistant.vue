@@ -1,5 +1,25 @@
 <template>
     <div class="CascadeAssistantShell">
+        <!-- 导演台资产工坊联动顶栏（从导演台/无限画板点「去词库写词」进入时显示） -->
+        <div v-if="assetWorkshopSession" class="director-refine-bar">
+            <span class="drb-tag">🔗 资产工坊联动</span>
+            <strong class="drb-label">
+                《{{ assetWorkshopSession.projectTitle }}》· {{ assetWorkshopSession.assetName }} ({{ assetWorkshopSession.assetId }})
+            </strong>
+            <span class="drb-origin">拼好词后点击右侧按钮，将带着资产绑定直达「🎨 概念工作台」出图</span>
+            <div class="drb-actions">
+                <button
+                    type="button"
+                    class="drb-btn primary"
+                    :disabled="!displayOutput && !chineseDescription"
+                    @click="doSendToConceptStudio"
+                >
+                    🎨 带词前往概念工作台
+                </button>
+                <button type="button" class="drb-btn" @click="doCancelAssetWorkshop">退出绑定</button>
+            </div>
+        </div>
+
         <!-- 导演工作台双向精修轻量顶栏（仅从导演台携带待精修卡片进入时显示） -->
         <div v-if="directorRefineSession" class="director-refine-bar">
             <span class="drb-tag">🎬 正在精修导演台</span>
@@ -1717,10 +1737,14 @@ import {
 import { findDuplicateOption, detectSoftConflicts } from "../../utils/conflictDetector.js"
 import {
     cancelRefineSession,
+    clearAssetWorkshopSession,
     commitRefineBackToDirector,
     getActiveRefineSession,
+    getAssetWorkshopSession,
     sendPromptToConceptStudio,
+    subscribeAssetWorkshopSession,
     subscribeRefineSession,
+    type AssetWorkshopSession,
     type RefineSession,
 } from "../../director/promptBridge"
 import {
@@ -1836,6 +1860,7 @@ export default Vue.extend({
             dragIndex: null as number | null,
             justCopied: false,
             directorRefineSession: getActiveRefineSession() as RefineSession | null,
+            assetWorkshopSession: getAssetWorkshopSession() as AssetWorkshopSession | null,
             unsubDirectorRefine: null as (() => void) | null,
             copyTimer: null as any,
             negativeExpanded: false,
@@ -2180,6 +2205,12 @@ export default Vue.extend({
                 this.chineseDescription = session.promptText
             }
         })
+        this.unsubAssetWorkshop = subscribeAssetWorkshopSession((session) => {
+            this.assetWorkshopSession = session
+            if (session && session.promptZh && !this.chineseDescription) {
+                this.chineseDescription = session.promptZh
+            }
+        })
         this.unsubAdminAuth = onAdminAuthChange(async (user: any) => {
             if (user) {
                 this.isAdminMode = true
@@ -2204,6 +2235,9 @@ export default Vue.extend({
         }
         if (typeof this.unsubDirectorRefine === "function") {
             this.unsubDirectorRefine()
+        }
+        if (typeof this.unsubAssetWorkshop === "function") {
+            this.unsubAssetWorkshop()
         }
     },
     methods: {
@@ -3537,6 +3571,10 @@ export default Vue.extend({
         doCancelDirectorRefine() {
             cancelRefineSession()
             this.showToast("已退出导演台精修模式", "info")
+        },
+        doCancelAssetWorkshop() {
+            clearAssetWorkshopSession()
+            this.showToast("已退出资产工坊联动", "info")
         },
         doCopyNegative() {
             if (!this.compiledNegative) return

@@ -264,3 +264,79 @@ export function subscribeConceptPrompt(listener: ConceptBridgeListener): () => v
     conceptListeners.delete(listener);
   };
 }
+
+export interface AssetWorkshopSession {
+  projectId: string;
+  projectTitle: string;
+  projectRoot: string;
+  assetId: string;
+  assetName: string;
+  assetType: "character" | "scene" | "prop" | "voice";
+  promptZh: string;
+  promptEn: string;
+  timestamp: string;
+}
+
+type AssetWorkshopListener = (session: AssetWorkshopSession | null) => void;
+let activeAssetWorkshopSession: AssetWorkshopSession | null = null;
+const assetWorkshopListeners = new Set<AssetWorkshopListener>();
+
+function notifyAssetWorkshopListeners(): void {
+  for (const listener of assetWorkshopListeners) {
+    try {
+      listener(activeAssetWorkshopSession);
+    } catch {
+      // Ignore individual subscriber errors
+    }
+  }
+}
+
+export function startAssetWorkshopSession(
+  input: Omit<AssetWorkshopSession, "timestamp">,
+  targetTab: "assistant" | "concept" = "concept",
+): AssetWorkshopSession {
+  activeAssetWorkshopSession = {
+    ...input,
+    promptZh: String(input.promptZh || "").trim(),
+    promptEn: String(input.promptEn || "").trim(),
+    timestamp: new Date().toISOString(),
+  };
+  notifyAssetWorkshopListeners();
+
+  if (targetTab === "concept" && (activeAssetWorkshopSession.promptZh || activeAssetWorkshopSession.promptEn)) {
+    pendingConceptPrompt = {
+      promptZh: activeAssetWorkshopSession.promptZh,
+      promptEn: activeAssetWorkshopSession.promptEn,
+      source: `导演资产 · ${activeAssetWorkshopSession.assetName || activeAssetWorkshopSession.assetId}`,
+      timestamp: activeAssetWorkshopSession.timestamp,
+    };
+    notifyConceptListeners();
+  }
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("app-switch-mode", { detail: { mode: targetTab } }));
+  }
+  return activeAssetWorkshopSession;
+}
+
+export function getAssetWorkshopSession(): AssetWorkshopSession | null {
+  return activeAssetWorkshopSession;
+}
+
+export function clearAssetWorkshopSession(): void {
+  activeAssetWorkshopSession = null;
+  notifyAssetWorkshopListeners();
+}
+
+export function subscribeAssetWorkshopSession(listener: AssetWorkshopListener): () => void {
+  assetWorkshopListeners.add(listener);
+  return () => {
+    assetWorkshopListeners.delete(listener);
+  };
+}
+
+export function requestOpenCanvasBoard(): void {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("app-switch-mode", { detail: { mode: "canvas" } }));
+  }
+}
