@@ -12,7 +12,7 @@ import {
   framesToNearestSeconds,
   secondsToValidFrames,
 } from "../preflight";
-import { auditProjectCinematicQuality } from "../filmAudit";
+import { auditProjectCinematicQuality, autoFixFilmAuditIssues } from "../filmAudit";
 import { buildSceneStoryboardUserPrompt } from "../agentParser";
 
 describe("v2.6 Director Workspace streamline", () => {
@@ -100,6 +100,15 @@ describe("v2.6 Director Workspace streamline", () => {
     ];
     const report = auditProjectCinematicQuality(state);
     expect(report.issues.some((i) => i.code === "SINGLE_SHOT_TIME_SPLIT")).toBe(true);
+
+    // One-click auto-fix must actually resolve SINGLE_SHOT_TIME_SPLIT and raise score!
+    const fixed = autoFixFilmAuditIssues(state);
+    expect(fixed.fixedCount).toBeGreaterThan(0);
+    expect(fixed.afterScore).toBeGreaterThan(fixed.beforeScore);
+    expect(detectTimeSplitInClipPrompt(state.clips[0].prompt_zh || "")).toBe(false);
+    expect(detectTimeSplitInClipPrompt(state.clips[0].prompt || "")).toBe(false);
+    const afterReport = auditProjectCinematicQuality(state);
+    expect(afterReport.issues.some((i) => i.code === "SINGLE_SHOT_TIME_SPLIT")).toBe(false);
   });
 
   it("instructs storyboard LLM prompt to strictly forbid multi-second time cuts within one clip", () => {

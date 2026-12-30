@@ -1,5 +1,9 @@
 import { markAssetsStale, markClipsStale } from "./pipelineValve";
-import { detectTimeSplitInClipPrompt, matchVisualAssetsForClip } from "./preflight";
+import {
+  detectTimeSplitInClipPrompt,
+  matchVisualAssetsForClip,
+  stripTimeSplitsToSingleShot,
+} from "./preflight";
 import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import { getClipsForUnit, type DirectorClip, type DirectorWorkspaceState } from "./state";
 import {
@@ -424,6 +428,15 @@ export function autoFixFilmAuditIssues(
         affectedClipIdsSet.add(clip.clip_id);
         bump("清理英文对白泄漏");
       }
+    } else if (issue.code === "SINGLE_SHOT_TIME_SPLIT") {
+      if (clip.prompt_zh?.trim()) {
+        clip.prompt_zh = stripTimeSplitsToSingleShot(clip.prompt_zh);
+      }
+      if (clip.prompt?.trim()) {
+        clip.prompt = stripTimeSplitsToSingleShot(clip.prompt);
+      }
+      affectedClipIdsSet.add(clip.clip_id);
+      bump("清理单镜时间切分");
     } else if (issue.code === "MONOTONOUS_RHYTHM") {
       const altFrames = clip.frames === 124 ? 73 : clip.frames === 73 ? 124 : clip.frames === 141 ? 73 : 124;
       clip.frames = altFrames;

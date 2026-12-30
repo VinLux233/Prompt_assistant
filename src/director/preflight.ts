@@ -72,6 +72,17 @@ export function detectTimeSplitInClipPrompt(text: string): boolean {
   return Boolean(matches && matches.length >= 2);
 }
 
+export function stripTimeSplitsToSingleShot(text: string): string {
+  const raw = String(text || "").trim();
+  if (!raw) return raw;
+  return raw
+    .replace(/\[Shot\s*\d+\]\s*/gi, "")
+    .replace(/\b\d+(?:\.\d+)?\s*[-–~～至到]\s*\d+(?:\.\d+)?\s*(?:s|sec|秒)\s*[:：，,、]?\s*/gi, "")
+    .replace(/[;；]\s*/g, "，")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export interface PreflightStats {
   totalClips: number;
   fl2vaCount: number;
