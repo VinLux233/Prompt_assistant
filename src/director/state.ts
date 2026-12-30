@@ -141,6 +141,8 @@ export interface DirectorWorkspaceState {
   local_project_root?: string;
   visual_style?: VisualStyleConfig;
   canvas_layout?: CanvasLayoutState;
+  stale_asset_ids?: string[];
+  stale_clip_ids?: string[];
   lastAgentUndo: SceneUndoSnapshot | null;
   lastAgentError: DirectorAgentError | null;
 }

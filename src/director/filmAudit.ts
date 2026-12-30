@@ -1,7 +1,12 @@
+import { markAssetsStale, markClipsStale } from "./pipelineValve";
 import { matchVisualAssetsForClip } from "./preflight";
 import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import { getClipsForUnit, type DirectorClip, type DirectorWorkspaceState } from "./state";
-import { createCharacterDetailAsset } from "./visualStyle";
+import {
+  applyVisualStyleToPrompt,
+  createCharacterDetailAsset,
+  type VisualStyleConfig,
+} from "./visualStyle";
 
 export type FilmAuditIssueCode =
   | "STATIC_CAMERA_STREAK"
@@ -36,9 +41,38 @@ const ENGLISH_QUOTE_SPEECH_RE =
 
 const SMALL_SUBJECT_RE = /麻雀|小鸟|飞鸟|雏鸟|蝴蝶|萤火虫|蚂蚁|昆虫|蜜蜂|sparrow|tiny\s+bird|butterfly|insect|firefly/i;
 const MONUMENTAL_WIDE_RE =
-  /航拍|大远景|鸟瞰|俯瞰整座|宫殿集群|群山全景|aerial\s+wide|bird'?s[- ]eye\s+wide|monumental\s+palace\s+rooftops?|entire\s+palace|sprawling\s+palace/i;
+  /航拍|大远景|大广角俯瞰|鸟瞰|俯瞰|宫殿集群|群山全景|aerial\s+wide|bird'?s[- ]eye\s+wide|monumental\s+(?:chinese\s+)?palace\s+rooftops?|entire\s+palace|sprawling\s+palace/i;
 const SCALE_SEPARATION_RE =
-  /less\s+than|speck-sized|single\s+massive|wider\s+than|softly\s+blurred\s+far|极小|微光点|剪影|虚化远景|局部|比它身体还宽|真实比例/i;
+  /less\s+than|speck-sized|single\s+massive|wider\s+than|softly\s+blurred\s+far|极小|微光点|剪影|虚化远景|近景局部|比它身体还宽|真实比例/i;
+
+function isAerialWideSceneAsset(asset: ManifestAsset | undefined): asset is ManifestAsset {
+  if (!asset || asset.type !== "scene") return false;
+  if (/_closeup$/i.test(asset.asset_id)) return false;
+  const text = `${asset.prompt || ""} ${asset.prompt_zh || ""}`;
+  return MONUMENTAL_WIDE_RE.test(text);
+}
+
+function createForegroundCloseupSceneAsset(
+  sourceScene: ManifestAsset,
+  style?: VisualStyleConfig | null,
+): ManifestAsset {
+  const baseId = sourceScene.asset_id.replace(/_closeup$/i, "");
+  const closeupId = `${baseId}_closeup`;
+  const displayName = (sourceScene.name || baseId).replace(/\s*·\s*近景局部$/, "");
+  const rawEn = `Eye-level foreground close-up architectural detail of ${displayName}: a single massive curved roof tile and eave edge filling the lower foreground at true life-sized architectural scale (wider than a small bird), while distant monumental rooftops softly blur far below in deep perspective, empty foreground stage with no characters or birds.`;
+  return {
+    asset_id: closeupId,
+    name: `${displayName} · 近景局部`,
+    type: "scene",
+    tier: "hero",
+    status: "pending",
+    prompt_zh: `${displayName}近景局部场景（纯空镜无角色）：单块超大前景建筑局部（如弧形瓦当边缘与细密瓦缝，真实建筑尺度远大于小鸟体型）占据画面前景，远处宏伟宫殿群与山峦在极深远景中柔和虚化。`,
+    prompt: applyVisualStyleToPrompt(rawEn, style, "scene"),
+    prompt_zh_dirty: false,
+    output_rel_path: `01_assets/${closeupId}.png`,
+    candidate_prefix: `01_assets/_candidates/${closeupId}`,
+  };
+}
 
 export function auditProjectCinematicQuality(
   state: DirectorWorkspaceState,
@@ -133,9 +167,12 @@ export function auditProjectCinematicQuality(
       });
     }
 
+    const mountedAerialScene = (clip.ref_asset_ids || []).find((id) =>
+      isAerialWideSceneAsset(assetById.get(id)),
+    );
     if (
       SMALL_SUBJECT_RE.test(combinedText) &&
-      MONUMENTAL_WIDE_RE.test(combinedText) &&
+      (MONUMENTAL_WIDE_RE.test(combinedText) || Boolean(mountedAerialScene)) &&
       !SCALE_SEPARATION_RE.test(combinedText)
     ) {
       issues.push({
@@ -143,9 +180,11 @@ export function auditProjectCinematicQuality(
         severity: "warn",
         targetType: "clip",
         targetId: clip.clip_id,
-        message: `镜头 ${clip.clip_id} 同时包含「小主体」与「航拍/宏伟建筑全景」，存在主体被放大成巨兽的比例失调风险`,
+        message: mountedAerialScene
+          ? `镜头 ${clip.clip_id} 含小主体且挂载了航拍全景场景 (${mountedAerialScene})，Ref2VA 极易把主体放大成巨兽`
+          : `镜头 ${clip.clip_id} 同时包含「小主体」与「航拍/宏伟建筑全景」，存在主体被放大成巨兽的比例失调风险`,
         suggestion:
-          "建议拆为前景大瓦当近景（远处宫殿虚化）或在航拍远景中注明小主体仅占画面极小剪影（<3%），并避免在近景挂航拍全景参考图。",
+          "点击一键修复将自动派生「近景局部场景资产」并替换本镜参考图绑定（或在航拍远景中移除特写锁脸卡并注入 <3% 比例锚点）。",
       });
     }
 
@@ -186,12 +225,16 @@ export function auditProjectCinematicQuality(
 export interface FilmAuditUndoSnapshot {
   assets: ManifestAsset[];
   clips: DirectorClip[];
+  stale_asset_ids: string[];
+  stale_clip_ids: string[];
 }
 
 export interface FilmAuditAutoFixResult {
   fixedCount: number;
   beforeScore: number;
   afterScore: number;
+  createdAssetIds: string[];
+  affectedClipIds: string[];
   summary: string[];
   undoSnapshot: FilmAuditUndoSnapshot;
 }
@@ -209,6 +252,8 @@ export function autoFixFilmAuditIssues(
   const undoSnapshot: FilmAuditUndoSnapshot = {
     assets: JSON.parse(JSON.stringify(state.assets || [])) as ManifestAsset[],
     clips: JSON.parse(JSON.stringify(state.clips || [])) as DirectorClip[],
+    stale_asset_ids: [...(state.stale_asset_ids || [])],
+    stale_clip_ids: [...(state.stale_clip_ids || [])],
   };
 
   const before = auditProjectCinematicQuality(state, scope);
@@ -217,6 +262,8 @@ export function autoFixFilmAuditIssues(
       fixedCount: 0,
       beforeScore: before.score,
       afterScore: before.score,
+      createdAssetIds: [],
+      affectedClipIds: [],
       summary: [],
       undoSnapshot,
     };
@@ -229,6 +276,8 @@ export function autoFixFilmAuditIssues(
 
   let fixedCount = 0;
   let motionIdx = 0;
+  const createdAssetIds: string[] = [];
+  const affectedClipIdsSet = new Set<string>();
   const counts: Record<string, number> = {};
   const bump = (label: string) => {
     fixedCount += 1;
@@ -247,6 +296,7 @@ export function autoFixFilmAuditIssues(
         } else {
           state.assets.unshift(detail);
         }
+        createdAssetIds.push(detailId);
         bump("补建面部特写锁脸卡");
       }
       continue;
@@ -259,6 +309,7 @@ export function autoFixFilmAuditIssues(
       const matched = matchVisualAssetsForClip(clip, visualAssets, Math.min(4, maxRefs));
       if (matched.length > 0) {
         clip.ref_asset_ids = matched;
+        affectedClipIdsSet.add(clip.clip_id);
         bump("补挂视觉参考图");
       }
     } else if (issue.code === "MISSING_SCENE_REF") {
@@ -272,17 +323,54 @@ export function autoFixFilmAuditIssues(
             curr.push(bestScene);
           }
           clip.ref_asset_ids = curr;
+          affectedClipIdsSet.add(clip.clip_id);
           bump("补挂场景参考图");
         }
       }
     } else if (issue.code === "SCALE_PROPORTION_RISK") {
       const combined = `${clip.prompt || ""} ${clip.prompt_zh || ""}`;
+      const isAerialWideClip = MONUMENTAL_WIDE_RE.test(combined);
+      const currRefs = Array.isArray(clip.ref_asset_ids) ? [...clip.ref_asset_ids] : [];
+
+      if (isAerialWideClip) {
+        // Pure aerial wide shot: strip close-up _detail face cards so Ref2VA doesn't enlarge the tiny bird
+        const cleanedRefs = currRefs.filter((id) => !/_detail$/i.test(id));
+        if (cleanedRefs.length !== currRefs.length) {
+          clip.ref_asset_ids = cleanedRefs;
+        }
+      } else {
+        // Foreground/close-up small-subject shot: derive real <scene_id>_closeup asset & swap ref binding!
+        const nextRefs: string[] = [];
+        for (const refId of currRefs) {
+          const refAsset = state.assets.find((a) => a.asset_id === refId);
+          if (isAerialWideSceneAsset(refAsset)) {
+            const closeupId = `${refAsset.asset_id.replace(/_closeup$/i, "")}_closeup`;
+            if (!state.assets.some((a) => a.asset_id === closeupId)) {
+              const closeup = createForegroundCloseupSceneAsset(refAsset, state.visual_style);
+              const srcIdx = state.assets.findIndex((a) => a.asset_id === refAsset.asset_id);
+              if (srcIdx >= 0) {
+                state.assets.splice(srcIdx + 1, 0, closeup);
+              } else {
+                state.assets.push(closeup);
+              }
+              createdAssetIds.push(closeupId);
+              bump("派生近景局部场景资产");
+            }
+            if (!nextRefs.includes(closeupId)) {
+              nextRefs.push(closeupId);
+            }
+          } else if (!nextRefs.includes(refId)) {
+            nextRefs.push(refId);
+          }
+        }
+        clip.ref_asset_ids = nextRefs;
+      }
+
       if (!SCALE_SEPARATION_RE.test(combined)) {
-        const isAerialWide = /航拍|大远景|鸟瞰|俯瞰|aerial/i.test(combined);
-        const zhAnchor = isAerialWide
+        const zhAnchor = isAerialWideClip
           ? "（真实比例尺：宏伟建筑尺度，小主体仅占画面极小剪影 <3%）"
           : "（真实比例尺：前景局部超大建筑元素特写，远处建筑群柔和虚化远景）";
-        const enAnchor = isAerialWide
+        const enAnchor = isAerialWideClip
           ? "True architectural scale, life-sized monumental architecture, tiny speck-sized subject less than 3% of frame height."
           : "True architectural scale, eye-level close-up on a single massive foreground architectural detail wider than the subject, vast scenery softly blurred far below.";
         if (clip.prompt_zh?.trim()) {
@@ -291,8 +379,9 @@ export function autoFixFilmAuditIssues(
         if (clip.prompt?.trim()) {
           clip.prompt = `${clip.prompt.trim()} ${enAnchor}`;
         }
-        bump("注入真实比例尺锚点");
       }
+      affectedClipIdsSet.add(clip.clip_id);
+      bump("校准小主体比例与参考图绑定");
     } else if (issue.code === "STATIC_CAMERA_STREAK") {
       const prefix = CAMERA_MOTION_PREFIXES[motionIdx % CAMERA_MOTION_PREFIXES.length];
       motionIdx += 1;
@@ -307,6 +396,7 @@ export function autoFixFilmAuditIssues(
       if (clip.prompt_zh?.trim() && !CAMERA_MOTION_RE.test(clip.prompt_zh)) {
         clip.prompt_zh = `电影感缓慢推进运镜，${clip.prompt_zh.trim()}`;
       }
+      affectedClipIdsSet.add(clip.clip_id);
       bump("补充动态运镜");
     } else if (issue.code === "ENGLISH_DIALOGUE_LEAK") {
       if (clip.prompt?.trim()) {
@@ -317,13 +407,23 @@ export function autoFixFilmAuditIssues(
         if (!/No spoken dialogue/i.test(clip.prompt)) {
           clip.prompt = `${clip.prompt.trim()} No spoken dialogue, ambient sound effects only.`;
         }
+        affectedClipIdsSet.add(clip.clip_id);
         bump("清理英文对白泄漏");
       }
     } else if (issue.code === "MONOTONOUS_RHYTHM") {
       const altFrames = clip.frames === 124 ? 73 : clip.frames === 73 ? 124 : clip.frames === 141 ? 73 : 124;
       clip.frames = altFrames;
+      affectedClipIdsSet.add(clip.clip_id);
       bump("调节镜头帧数节奏");
     }
+  }
+
+  const affectedClipIds = Array.from(affectedClipIdsSet);
+  if (createdAssetIds.length > 0) {
+    markAssetsStale(state, createdAssetIds);
+  }
+  if (affectedClipIds.length > 0) {
+    markClipsStale(state, affectedClipIds);
   }
 
   const after = auditProjectCinematicQuality(state, scope);
@@ -332,6 +432,8 @@ export function autoFixFilmAuditIssues(
     fixedCount,
     beforeScore: before.score,
     afterScore: after.score,
+    createdAssetIds,
+    affectedClipIds,
     summary,
     undoSnapshot,
   };
@@ -344,5 +446,7 @@ export function restoreFilmAuditUndo(
   if (!snapshot) return false;
   state.assets = JSON.parse(JSON.stringify(snapshot.assets)) as ManifestAsset[];
   state.clips = JSON.parse(JSON.stringify(snapshot.clips)) as DirectorClip[];
+  state.stale_asset_ids = [...(snapshot.stale_asset_ids || [])];
+  state.stale_clip_ids = [...(snapshot.stale_clip_ids || [])];
   return true;
 }

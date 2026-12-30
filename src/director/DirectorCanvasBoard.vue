@@ -53,6 +53,17 @@
         </button>
 
         <button
+          v-if="staleVisualAssets.length > 0"
+          type="button"
+          class="cb-btn warn"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning"
+          :title="`仅重绘 ${staleVisualAssets.length} 个新增或已改词的待更新资产（历史候选安全保留）`"
+          @click="onBatchGenerateStaleAssets"
+        >
+          ⚡ 重绘待更新资产 ({{ staleVisualAssets.length }})
+        </button>
+
+        <button
           type="button"
           class="cb-btn accent"
           :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || allVisualAssets.length === 0"
@@ -60,6 +71,17 @@
           @click="onBatchGenerateAssets"
         >
           🎨 一键生成资产 ({{ allVisualAssets.length }})
+        </button>
+
+        <button
+          v-if="staleClips.length > 0"
+          type="button"
+          class="cb-btn warn"
+          :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning"
+          :title="`仅重绘 ${staleClips.length} 个审片修复或已校准比例的待更新分镜`"
+          @click="onBatchGenerateStaleClips"
+        >
+          ⚡ 重绘待更新分镜 ({{ staleClips.length }})
         </button>
 
         <button
@@ -229,7 +251,7 @@
           v-for="asset in activeAssets"
           :key="`asset:${asset.asset_id}`"
           class="cb-card cb-card-asset glass-card"
-          :class="{ busy: runningCardId === `asset:${asset.asset_id}` }"
+          :class="{ busy: runningCardId === `asset:${asset.asset_id}`, stale: isAssetStale(asset.asset_id) }"
           :style="cardStyle(`asset:${asset.asset_id}`, 280)"
         >
           <header
@@ -238,7 +260,8 @@
           >
             <span class="cb-card-badge" :class="`type-${asset.type}`">{{ asset.type }}</span>
             <strong class="cb-card-title" :title="asset.asset_id">{{ asset.name || asset.asset_id }}</strong>
-            <span v-if="assetHasApproved(asset.asset_id)" class="cb-ok-dot" title="磁盘已定版">✓</span>
+            <span v-if="isAssetStale(asset.asset_id)" class="cb-stale-tag" title="提示词/画风或审片已更新，建议重绘（旧图已安全归档）">⚠ 待重绘</span>
+            <span v-else-if="assetHasApproved(asset.asset_id)" class="cb-ok-dot" title="磁盘已定版">✓</span>
           </header>
 
           <div class="cb-card-body">
@@ -366,7 +389,7 @@
           v-for="clip in activeClips"
           :key="`clip:${clip.clip_id}`"
           class="cb-card cb-card-clip glass-card"
-          :class="{ busy: runningCardId === `clip:${clip.clip_id}` }"
+          :class="{ busy: runningCardId === `clip:${clip.clip_id}`, stale: isClipStale(clip.clip_id) }"
           :style="cardStyle(`clip:${clip.clip_id}`, 320)"
         >
           <span class="cb-port cb-port-in" />
@@ -377,7 +400,8 @@
             <span class="cb-card-badge clip">{{ clip.track }}</span>
             <strong class="cb-card-title">{{ clip.clip_id }}</strong>
             <span class="cb-spec-tag">{{ clip.width }}×{{ clip.height }} · {{ clip.frames }}f</span>
-            <span v-if="clipHasApproved(clip.clip_id)" class="cb-ok-dot" title="已定版">✓</span>
+            <span v-if="isClipStale(clip.clip_id)" class="cb-stale-tag" title="参考图或比例尺提示词已校准，建议重新生成">⚠ 待重绘</span>
+            <span v-else-if="clipHasApproved(clip.clip_id)" class="cb-ok-dot" title="已定版">✓</span>
           </header>
 
           <div class="cb-card-body">
@@ -575,6 +599,7 @@ import {
   type ProjectMediaScan,
 } from "./comfyBridge";
 import { buildScopedManifest } from "./exporter";
+import { clearAssetStale, clearClipStale } from "./pipelineValve";
 import { autoBindClipRefAssets, matchVisualAssetsForClip } from "./preflight";
 import { REF2VA_MAX_REFS, type ManifestAsset } from "./schema";
 import {
@@ -679,6 +704,18 @@ export default Vue.extend({
     allVisualAssets(): ManifestAsset[] {
       const visual = this.activeAssets.filter((a) => a.type !== "voice");
       return sortAssetsForFaceFirstGeneration(visual);
+    },
+    staleVisualAssets(): ManifestAsset[] {
+      const staleSet = new Set(this.state.stale_asset_ids || []);
+      const targets = this.activeAssets.filter(
+        (a) => a.type !== "voice" && (staleSet.has(a.asset_id) || !this.assetHasApproved(a.asset_id)),
+      );
+      return staleSet.size > 0 ? sortAssetsForFaceFirstGeneration(targets) : [];
+    },
+    staleClips(): DirectorClip[] {
+      const staleSet = new Set(this.state.stale_clip_ids || []);
+      if (staleSet.size === 0) return [];
+      return this.activeClips.filter((c) => staleSet.has(c.clip_id));
     },
     missingVisualAssets(): ManifestAsset[] {
       const missing = this.activeAssets.filter(
@@ -1087,6 +1124,12 @@ export default Vue.extend({
       const presetId = (event.target as HTMLSelectElement).value as VisualStylePresetId;
       this.$emit("update-visual-style", createVisualStyleFromPreset(presetId));
     },
+    isAssetStale(assetId: string): boolean {
+      return Boolean(this.state.stale_asset_ids?.includes(assetId));
+    },
+    isClipStale(clipId: string): boolean {
+      return Boolean(this.state.stale_clip_ids?.includes(clipId));
+    },
     async onGenerateSingleAsset(asset: ManifestAsset): Promise<void> {
       if (!this.bridgeOnline || !this.projectRoot.trim()) return;
       this.runningCardId = `asset:${asset.asset_id}`;
@@ -1126,6 +1169,7 @@ export default Vue.extend({
           throw new Error(job.error || "ComfyUI 生成失败");
         }
         await this.onScanProject();
+        clearAssetStale(this.state, asset.asset_id);
         const cands = this.assetCandidates(asset.asset_id);
         if (cands.length > 0) {
           this.$set(this.selectedCandidateIdx, asset.asset_id, cands.length - 1);
@@ -1222,6 +1266,7 @@ export default Vue.extend({
           throw new Error(job.error || "ComfyUI 视频渲染失败");
         }
         await this.onScanProject();
+        clearClipStale(this.state, clip.clip_id);
         const takes = this.clipCandidates(clip.clip_id);
         if (takes.length > 0) {
           this.$set(this.selectedClipCandidateIdx, clip.clip_id, takes.length - 1);
@@ -1232,6 +1277,60 @@ export default Vue.extend({
         throw err;
       } finally {
         this.runningCardId = "";
+      }
+    },
+    async onBatchGenerateStaleAssets(): Promise<void> {
+      const targets = [...this.staleVisualAssets];
+      if (targets.length === 0) return;
+      this.batchRunning = true;
+      this.batchAbortRequested = false;
+      const res = await runSerialQueue(
+        targets,
+        async (asset) => {
+          await this.onGenerateSingleAsset(asset);
+        },
+        {
+          shouldAbort: () => this.batchAbortRequested,
+          onProgress: ({ current, total }) => {
+            this.batchProgressText = `${current}/${total}`;
+          },
+        },
+      );
+      this.batchRunning = false;
+      this.batchProgressText = "";
+      if (res.aborted) {
+        this.setNotice(`已停止待更新资产重绘，已完成 ${res.completed} 项`, "warn");
+      } else if (res.failedIndex !== null) {
+        this.setNotice(`待更新资产重绘在第 ${res.failedIndex + 1} 项中止：${res.error}`, "danger");
+      } else {
+        this.setNotice(`全部 ${res.completed} 项待更新资产已重绘完成（历史候选安全归档）`, "ok");
+      }
+    },
+    async onBatchGenerateStaleClips(): Promise<void> {
+      const targets = [...this.staleClips];
+      if (targets.length === 0) return;
+      this.batchRunning = true;
+      this.batchAbortRequested = false;
+      const res = await runSerialQueue(
+        targets,
+        async (clip) => {
+          await this.onGenerateSingleClip(clip);
+        },
+        {
+          shouldAbort: () => this.batchAbortRequested,
+          onProgress: ({ current, total }) => {
+            this.batchProgressText = `${current}/${total}`;
+          },
+        },
+      );
+      this.batchRunning = false;
+      this.batchProgressText = "";
+      if (res.aborted) {
+        this.setNotice(`已停止待更新分镜重绘，已完成 ${res.completed} 镜`, "warn");
+      } else if (res.failedIndex !== null) {
+        this.setNotice(`待更新分镜重绘在第 ${res.failedIndex + 1} 镜中止：${res.error}`, "danger");
+      } else {
+        this.setNotice(`全部 ${res.completed} 个待更新分镜已重新渲染完成`, "ok");
       }
     },
     async onBatchGenerateAssets(): Promise<void> {
@@ -1920,5 +2019,27 @@ export default Vue.extend({
   background: rgba(245, 158, 11, 0.14);
   color: #fcd34d;
   border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.cb-card.stale {
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.25);
+}
+
+.cb-stale-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  white-space: nowrap;
+}
+
+.cb-btn.warn {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
 }
 </style>

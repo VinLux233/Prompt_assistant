@@ -1060,6 +1060,14 @@
                 >
                   ⚡ 0-Token 拆出场次与资产 ({{ parsedUnifiedScript.stats.sceneCount }}场/{{ parsedUnifiedScript.stats.assetCount }}资产)
                 </button>
+                <button
+                  type="button"
+                  class="dw-btn small warn"
+                  title="以当前通篇连贯剧本 + 全局画风为唯一基准，清空并按最新规则重建下游资产与分镜（旧图安全归档，支持撤销）"
+                  @click="showResetValveModal = true"
+                >
+                  🔄 以剧本重置下游
+                </button>
               </div>
             </div>
 
@@ -1769,6 +1777,22 @@
             <div class="vertical-btns">
               <button
                 type="button"
+                class="dw-btn small warn full-btn"
+                title="以通篇连贯剧本为唯一基准，重置下游分镜或全量重建资产+分镜（旧图安全归档，支持撤销）"
+                @click="showResetValveModal = true"
+              >
+                🔄 以通篇剧本重置下游阀门
+              </button>
+              <button
+                v-if="lastValveUndo"
+                type="button"
+                class="dw-btn small full-btn"
+                @click="onUndoResetValve"
+              >
+                ↩ 撤销上次下游重置
+              </button>
+              <button
+                type="button"
                 class="dw-btn small accent full-btn"
                 :disabled="visualAssets.length === 0 || state.clips.length === 0"
                 title="自动为尚未挂载参考图的 Ref2VA 分镜按提示词关键词匹配现有视觉资产（支持撤销）"
@@ -1933,6 +1957,45 @@
           </div>
         </div>
       </aside>
+    </div>
+
+    <!-- 通篇剧本下游重置阀门弹窗（安全归档 + 撤销保护） -->
+    <div v-if="showResetValveModal" class="dw-modal-backdrop" @click.self="showResetValveModal = false">
+      <div class="dw-modal glass-island">
+        <div class="modal-head">
+          <h3>🔄 以通篇连贯剧本为基准重置下游（安全归档）</h3>
+          <button type="button" class="dw-btn small" @click="showResetValveModal = false">关闭</button>
+        </div>
+        <div class="modal-body">
+          <p class="valve-desc">
+            严格保留 <strong>通篇连贯剧本</strong>、<strong>全局画风设定</strong> 与 <strong>共创对话</strong> 为唯一真相源；硬盘中已生成的旧图片与视频全部安全归档保留（绝不删除），仅在无限画布标记为 <strong>⚠ 待重绘</strong>，且随时支持一键撤销。
+          </p>
+          <div class="valve-stats">
+            <span>当前场次：<strong>{{ state.scenes.length }}</strong></span>
+            <span>当前资产：<strong>{{ state.assets.length }}</strong></span>
+            <span>当前分镜：<strong>{{ state.clips.length }}</strong></span>
+          </div>
+          <div class="vertical-btns">
+            <button
+              type="button"
+              class="dw-btn primary full-btn"
+              @click="onExecuteResetValve('clips_only')"
+            >
+              🎬 模式 1：保留现有定版资产，仅清空并重置下游分镜
+            </button>
+            <button
+              type="button"
+              class="dw-btn warn full-btn"
+              @click="onExecuteResetValve('assets_and_clips')"
+            >
+              ♻ 模式 2：按最新画风与通篇剧本全量重建资产 + 清空分镜（旧图安全归档）
+            </button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="dw-btn small" @click="showResetValveModal = false">取消</button>
+        </div>
+      </div>
     </div>
 
     <!-- BYOK AI 模型配置弹窗（与提示词助手共用 pa_ai_config） -->
@@ -2224,6 +2287,13 @@ import {
   exportProjectZip,
   type ExportScope,
 } from "./exporter";
+import {
+  markAssetsStale,
+  resetDownstreamFromUnifiedScript,
+  restorePipelineValveUndo,
+  type PipelineResetMode,
+  type PipelineValveUndoSnapshot,
+} from "./pipelineValve";
 import { lintManifest } from "./linter";
 import {
   COMMON_RESOLUTION_PRESETS,
@@ -2467,6 +2537,8 @@ export default Vue.extend({
       unsubscribeCommittedRefine: null as (() => void) | null,
       lastPreflightUndo: null as PreflightUndoSnapshot | null,
       lastAuditUndo: null as FilmAuditUndoSnapshot | null,
+      lastValveUndo: null as PipelineValveUndoSnapshot | null,
+      showResetValveModal: false as boolean,
       genrePresets: GENRE_PRESETS,
       hardwareTiers: HARDWARE_TIERS,
       assetTypes: ASSET_TYPES,
@@ -2660,11 +2732,18 @@ export default Vue.extend({
         this.activeCenterTab = "clips";
       }
     },
-    onAutoFixFilmAudit(): void {
+    async onAutoFixFilmAudit(): Promise<void> {
       const res = autoFixFilmAuditIssues(this.state, this.exportScope);
       if (res.fixedCount > 0) {
         this.lastAuditUndo = res.undoSnapshot;
-        this.exportMessage = `✓ 审片一键修复完成（评分 ${res.beforeScore} → ${res.afterScore}）：${res.summary.join("、")}`;
+        const extra =
+          res.createdAssetIds.length > 0
+            ? `（已真实派生 ${res.createdAssetIds.length} 张待出图资产：${res.createdAssetIds.join(", ")}，切到无限画布点「⚡ 重绘待更新资产」即可出图）`
+            : "";
+        this.exportMessage = `✓ 审片一键修复完成（评分 ${res.beforeScore} → ${res.afterScore}）：${res.summary.join("、")}${extra}`;
+        if (this.hubBridgeOnline && this.activeProjectRoot) {
+          await this.saveProjectDirectToDisk();
+        }
       } else {
         this.exportMessage = "当前审片门禁已全部通过，无需修复";
       }
@@ -2673,6 +2752,24 @@ export default Vue.extend({
       if (restoreFilmAuditUndo(this.state, this.lastAuditUndo)) {
         this.lastAuditUndo = null;
         this.exportMessage = "已撤销上次审片一键修复";
+      }
+    },
+    async onExecuteResetValve(mode: PipelineResetMode): Promise<void> {
+      const res = resetDownstreamFromUnifiedScript(this.state, mode);
+      this.lastValveUndo = res.undoSnapshot;
+      this.showResetValveModal = false;
+      this.exportMessage =
+        mode === "assets_and_clips"
+          ? `✓ 已以通篇剧本重置下游：重建 ${res.sceneCount} 场 / ${res.assetCount} 个资产（全部标为待重绘，旧图安全归档），清空 ${res.clearedClipCount} 个旧分镜。`
+          : `✓ 已以通篇剧本重置下游分镜：保留 ${res.assetCount} 个现有资产，清空 ${res.clearedClipCount} 个旧分镜，可直接点「拆解本集」按最新摄影 Skill 重拆。`;
+      if (this.hubBridgeOnline && this.activeProjectRoot) {
+        await this.saveProjectDirectToDisk();
+      }
+    },
+    onUndoResetValve(): void {
+      if (restorePipelineValveUndo(this.state, this.lastValveUndo)) {
+        this.lastValveUndo = null;
+        this.exportMessage = "已撤销上次下游重置，恢复原有资产与分镜";
       }
     },
     async refreshHubBridgePing(): Promise<void> {
@@ -2925,7 +3022,11 @@ export default Vue.extend({
           }
         }
         const updatedCount = syncVisualStyleToAssets(this.state.assets, curr);
-        const msg = `✓ 已将画风「${curr.name_zh}」同步至 ${updatedCount} 个视觉资产（已自动替换旧风格前缀）`;
+        markAssetsStale(
+          this.state,
+          this.state.assets.filter((a) => a.type !== "voice").map((a) => a.asset_id),
+        );
+        const msg = `✓ 已将画风「${curr.name_zh}」同步至 ${updatedCount} 个视觉资产（已自动替换旧风格前缀，画布已标为待重绘）`;
         this.styleActionStatus = msg;
         this.exportMessage = msg;
       } finally {
@@ -2993,6 +3094,7 @@ export default Vue.extend({
         const direction = (this.assetRewriteDirections[assetId] || "").trim();
         const res = await rewriteAssetPromptWithAI(this.state, assetId, mode, direction, this.aiConfig);
         if (res.ok) {
+          markAssetsStale(this.state, [assetId]);
           this.exportMessage =
             mode === "expand"
               ? `✓ 已为资产 ${assetId} 完成 AI 细节扩写（保留全局画风锁）`
@@ -3046,6 +3148,7 @@ export default Vue.extend({
           asset.prompt_zh = res.prompt_zh;
           asset.prompt = applyVisualStyleToPrompt(res.prompt_en, this.state.visual_style, asset.type);
           asset.prompt_zh_dirty = false;
+          markAssetsStale(this.state, [assetId]);
           this.exportMessage = `✓ 已从参考图反推资产 ${assetId} 的中英文提示词（并已叠加当前全局画风）`;
         } else {
           this.state.lastAgentError = {
@@ -5722,5 +5825,22 @@ export default Vue.extend({
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.valve-desc {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--pa-text-2);
+  margin: 0;
+}
+
+.valve-stats {
+  display: flex;
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.3);
+  border: 1px solid var(--pa-border-subtle);
+  font-size: 12px;
 }
 </style>
