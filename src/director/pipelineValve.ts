@@ -5,7 +5,7 @@ import { parseUnifiedScript, serializeScenesToUnifiedScript } from "./scriptMark
 import type { DirectorClip, DirectorScene, DirectorWorkspaceState } from "./state";
 import { applyVisualStyleToPrompt } from "./visualStyle";
 
-export type PipelineResetMode = "clips_only" | "assets_and_clips";
+export type PipelineResetMode = "clips_only" | "assets_and_clips" | "clear_all_downstream";
 
 export interface PipelineValveUndoSnapshot {
   mode: PipelineResetMode;
@@ -148,7 +148,12 @@ export function resetDownstreamFromUnifiedScript(
 
   // 3. Rebuild clean assets in `assets_and_clips` mode (safe archive: old files stay on HDD, flagged stale on canvas)
   let staleAssetIds: string[] = [...(state.stale_asset_ids || [])];
-  if (mode === "assets_and_clips") {
+  if (mode === "clear_all_downstream") {
+    state.assets = [];
+    staleAssetIds = [];
+    state.stale_asset_ids = [];
+    state.canvas_layout = undefined;
+  } else if (mode === "assets_and_clips") {
     if (parsed.assets.length > 0) {
       const prevById = new Map(state.assets.map((a) => [a.asset_id, a]));
       const prevByTypeName = new Map(

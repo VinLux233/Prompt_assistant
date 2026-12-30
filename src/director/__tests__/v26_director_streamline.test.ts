@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { createBlankProject } from "../storage";
 import {
-  refreshAssetsFromUnifiedScript,
+  applyCoCreationScriptToScenes,
   createNamedAsset,
+  refreshAssetsFromUnifiedScript,
 } from "../scriptMarkup";
+import { resetDownstreamFromUnifiedScript } from "../pipelineValve";
 import {
   CLIP_DURATION_SECONDS_PRESETS,
   detectTimeSplitInClipPrompt,
@@ -121,5 +123,67 @@ describe("v2.6 Director Workspace streamline", () => {
     });
     expect(prompt).toContain("严禁");
     expect(prompt).toMatch(/0-2s|几秒到几秒|单镜/);
+  });
+
+  it("clear_all_downstream resets assets and clips strictly to zero without auto-recreating 3 assets", () => {
+    const state = createBlankProject("proj_v26", "剪纸世界");
+    state.unified_script = "## SC01 瓦缝漏光\n@场景[eaves|朱红瓦当] @角色[sparrow|灰褐麻雀] @道具[dust|金箔光尘]";
+    state.assets = [
+      createNamedAsset(state, { name: "灰褐麻雀", type: "character" }),
+      createNamedAsset(state, { name: "朱红瓦当", type: "scene" }),
+    ];
+    state.clips = [
+      {
+        clip_id: "SH010_C01",
+        scene_id: "SC01",
+        track: "Ref2VA",
+        width: 576,
+        height: 1024,
+        frames: 124,
+        accel_preset: "pdd_8step",
+        sampler: "euler",
+        steps: 8,
+        ref_asset_ids: [],
+        previz_rel_path: "03_previz/SH010_C01.mp4",
+        final_rel_path: "04_final_shots/SH010_C01.mp4",
+        prompt: "Wide shot",
+        prompt_zh: "广角镜头",
+        needs_update: false,
+      },
+    ];
+
+    const res = resetDownstreamFromUnifiedScript(state, "clear_all_downstream");
+    expect(res.assetCount).toBe(0);
+    expect(state.assets).toEqual([]);
+    expect(state.clips).toEqual([]);
+  });
+
+  it("applyCoCreationScriptToScenes enforces absolute script lock valve and writes unlocked script cleanly", () => {
+    const state = createBlankProject("proj_v26", "剪纸世界");
+    state.scenes = [
+      {
+        scene_id: "SC01",
+        title: "已锁定旧场次",
+        script: "不可覆盖的锁定正文",
+        locked: true,
+        needs_update: false,
+      },
+    ];
+
+    // Absolute valve: blocked when locked!
+    const blocked = applyCoCreationScriptToScenes(state, "## SC01 新标题\n新正文");
+    expect(blocked.ok).toBe(false);
+    expect(blocked.blockedByLock).toBe(true);
+    expect(state.scenes[0].script).toBe("不可覆盖的锁定正文");
+
+    // Unlock and write cleanly
+    state.scenes[0].locked = false;
+    const written = applyCoCreationScriptToScenes(
+      state,
+      "## SC01 瓦缝漏光\n麻雀抬头看光。\n\n## SC02 撞破纸墙\n麻雀冲出纸墙。",
+    );
+    expect(written.ok).toBe(true);
+    expect(written.sceneCount).toBe(2);
+    expect(state.scenes.map((s) => s.title)).toEqual(["瓦缝漏光", "撞破纸墙"]);
   });
 });

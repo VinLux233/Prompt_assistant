@@ -350,3 +350,55 @@ export function createNamedAsset(
   state.assets.push(starter);
   return starter;
 }
+
+export function applyCoCreationScriptToScenes(
+  state: DirectorWorkspaceState,
+  rawText: string,
+): { ok: boolean; blockedByLock?: boolean; sceneCount: number; error?: string } {
+  const targetUnitId = state.active_unit_id || null;
+  const activeScenes = targetUnitId
+    ? state.scenes.filter((s) => (s.unit_id || targetUnitId) === targetUnitId)
+    : state.scenes;
+  if (activeScenes.some((s) => s.locked)) {
+    return {
+      ok: false,
+      blockedByLock: true,
+      sceneCount: activeScenes.length,
+      error: "剧本已锁定（绝对阀门已开启），请先点右上角「🔓 解锁剧本」再写入。",
+    };
+  }
+
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) {
+    return { ok: false, sceneCount: activeScenes.length, error: "待写入的剧本内容为空。" };
+  }
+
+  const parsed = parseUnifiedScript(trimmed, { unitId: targetUnitId || undefined });
+  const nextScenes: DirectorScene[] =
+    parsed.scenes.length > 0
+      ? parsed.scenes.map((ps) => ({
+          scene_id: ps.scene_id,
+          ...(targetUnitId ? { unit_id: targetUnitId } : {}),
+          title: ps.title,
+          script: ps.script,
+          locked: false,
+          needs_update: false,
+        }))
+      : [
+          {
+            scene_id: targetUnitId ? `${targetUnitId}_SC01` : "SC01",
+            ...(targetUnitId ? { unit_id: targetUnitId } : {}),
+            title: "第一场",
+            script: trimmed,
+            locked: false,
+            needs_update: false,
+          },
+        ];
+
+  const otherScenes = targetUnitId
+    ? state.scenes.filter((s) => (s.unit_id || targetUnitId) !== targetUnitId)
+    : [];
+  state.scenes = [...otherScenes, ...nextScenes];
+  state.unified_script = serializeScenesToUnifiedScript(nextScenes);
+  return { ok: true, sceneCount: nextScenes.length };
+}

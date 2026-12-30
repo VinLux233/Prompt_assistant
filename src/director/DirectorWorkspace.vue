@@ -514,29 +514,16 @@
               </button>
               <button
                 type="button"
-                class="dw-btn small"
-                :disabled="coCreationBusy || expandRunning"
-                title="从共创对话提炼唯一真相设定与二级剧集/单元目录（不污染场次）"
-                @click="onSyncEpisodeUnits"
+                class="dw-btn small primary"
+                :disabled="coCreationBusy || isAllVisibleScenesLocked || !latestAssistantMessage"
+                :title="
+                  isAllVisibleScenesLocked
+                    ? '剧本已锁定（绝对阀门生效），请先在剧本页解锁后再写入'
+                    : '直接将上方最新一条 AI 导演回复的完整剧本写入中间「通篇剧本」文档流'
+                "
+                @click="onApplyLatestCoCreationToScript"
               >
-                同步单元目录
-              </button>
-              <button
-                type="button"
-                class="dw-btn small accent"
-                :disabled="coCreationBusy || expandRunning"
-                title="围绕当前选中单元（或单集简报）执行：定本集骨架 → 逐场串行扩写完整剧本"
-                @click="onExpandUnitScript(null)"
-              >
-                {{ expandProgressLabel || "展开本集剧本" }}
-              </button>
-              <button
-                v-if="expandRunning"
-                type="button"
-                class="dw-btn small danger"
-                @click="onStopExpandScript"
-              >
-                停止
+                {{ isAllVisibleScenesLocked ? "🔒 剧本已锁定" : "📥 写入通篇剧本" }}
               </button>
             </div>
           </div>
@@ -677,9 +664,9 @@
           </div>
         </div>
 
-        <!-- 中栏紧凑 1 行步进选集条（在「剧本」和「分镜」Tab 下同步展示并联动） -->
+        <!-- 仅在「剧本」Tab 展示极简选集切换条（移除 +单元 / 展开剧本，分镜 Tab 不再出现） -->
         <div
-          v-if="activeCenterTab === 'scenes' || activeCenterTab === 'clips'"
+          v-if="activeCenterTab === 'scenes' && state.episode_units.length > 0"
           class="episode-stepper-wrap"
         >
           <div class="episode-stepper-row">
@@ -696,7 +683,7 @@
               <button
                 type="button"
                 class="ep-main-trigger"
-                :title="activeUnitObj ? '点击打开多列选集网格' : '点击新增或选择剧集单元'"
+                :title="activeUnitObj ? '点击打开多列选集网格' : '点击选择剧集'"
                 @click="openEpisodeGrid"
               >
                 <span
@@ -708,9 +695,6 @@
                   <strong>{{ activeUnitObj.unit_id }}</strong>
                   <span class="ep-main-title">{{ activeUnitObj.title }}</span>
                   <span class="ep-stat">({{ formatUnitStats(activeUnitObj.unit_id) }})</span>
-                </template>
-                <template v-else>
-                  <span>未建剧集单元（单集模式）</span>
                 </template>
                 <span class="ep-caret">▾</span>
               </button>
@@ -744,16 +728,6 @@
               >
                 ✎
               </button>
-              <button type="button" class="dw-btn small" @click="onAddEpisodeUnit">+ 单元</button>
-              <button
-                v-if="activeUnitObj"
-                type="button"
-                class="dw-btn small primary"
-                :disabled="coCreationBusy || expandRunning || Boolean(busyAgentKey)"
-                @click="onExpandUnitScript(activeUnitObj.unit_id)"
-              >
-                {{ expandProgressLabel || `展开 ${activeUnitObj.unit_id} 剧本` }}
-              </button>
             </div>
           </div>
 
@@ -781,7 +755,7 @@
         </div>
 
         <!-- 中栏独立垂直滚动区 -->
-        <div class="center-scroll">
+        <div class="center-scroll" :class="{ 'script-pinned-scroll': activeCenterTab === 'scenes' }">
           <!-- Tab 0: 全局画面风格强设定 -->
           <div v-if="activeCenterTab === 'style'" class="style-panel">
             <div class="tab-tip">
@@ -1028,8 +1002,8 @@
               }}
             </div>
 
-            <!-- 连贯分节文档流主体 -->
-            <div v-else class="script-doc-flow glass-card">
+            <!-- 连贯分节文档流主体（单一整体滚动 + 固定贴底 + 书签定位） -->
+            <div v-else ref="scriptDocFlowEl" class="script-doc-flow glass-card">
               <div
                 v-for="scene in visibleScenes"
                 :id="`script-sec-${scene.scene_id}`"
@@ -1039,7 +1013,7 @@
               >
                 <div class="script-section-divider">
                   <span class="sec-line" />
-                  <span class="sec-badge">{{ scene.scene_id }}</span>
+                  <span class="sec-badge">🔖 {{ scene.scene_id }}</span>
                   <input
                     v-model="scene.title"
                     type="text"
@@ -1052,13 +1026,13 @@
                   <span class="sec-line" />
                 </div>
                 <textarea
+                  ref="scriptDocAreas"
                   :value="scene.script"
-                  rows="5"
+                  rows="1"
                   class="script-doc-textarea"
                   :readonly="scene.locked"
-                  placeholder="在此编写本场连贯剧本画面与旁白（支持 @角色[id|名] / @场景[id|名] / @道具[id|名] / > 旁白：...）"
+                  placeholder="在此编写本场连贯剧本画面与旁白..."
                   @input="onSectionScriptInput(scene.scene_id, $event)"
-                  @focus="autoResizeTextarea($event)"
                 />
               </div>
             </div>
@@ -1637,9 +1611,9 @@
             <button
               type="button"
               class="dw-btn warn full-btn"
-              @click="onExecuteResetValve('assets_and_clips')"
+              @click="onExecuteResetValve('clear_all_downstream')"
             >
-              ♻ 模式 2：按最新画风与通篇剧本全量重建资产 + 清空分镜（旧图安全归档）
+              ♻ 模式 2：彻底清空资产（归 0）+ 清空分镜（旧图安全归档）
             </button>
           </div>
         </div>
@@ -1911,6 +1885,7 @@ import {
 } from "./filmAudit";
 import {
   SCRIPT_MARKUP_SNIPPETS,
+  applyCoCreationScriptToScenes,
   applyParsedScriptToState,
   createNamedAsset,
   parseUnifiedScript,
@@ -2248,6 +2223,7 @@ export default Vue.extend({
     });
     window.addEventListener("keydown", this.onGlobalKeydown);
     window.addEventListener("director-asset-imported", this.onExternalAssetImported as EventListener);
+    this.$nextTick(() => this.resizeAllScriptDocAreas());
   },
   watch: {
     forcedViewMode(next: "list" | "canvas" | ""): void {
@@ -2256,6 +2232,16 @@ export default Vue.extend({
         if (next === "canvas") {
           this.showProjectHub = false;
         }
+      }
+    },
+    activeCenterTab(next: string): void {
+      if (next === "scenes") {
+        this.$nextTick(() => this.resizeAllScriptDocAreas());
+      }
+    },
+    visibleScenes(): void {
+      if (this.activeCenterTab === "scenes") {
+        this.$nextTick(() => this.resizeAllScriptDocAreas());
       }
     },
     state: {
@@ -2369,6 +2355,15 @@ export default Vue.extend({
     isAllVisibleScenesLocked(): boolean {
       return this.visibleScenes.length > 0 && this.visibleScenes.every((s) => s.locked);
     },
+    latestAssistantMessage(): string {
+      const msgs = this.state.coCreationMessages || [];
+      for (let i = msgs.length - 1; i >= 0; i -= 1) {
+        if (msgs[i].role === "assistant" && (msgs[i].content || "").trim()) {
+          return msgs[i].content.trim();
+        }
+      }
+      return "";
+    },
     dirtyClipCount(): number {
       return this.state.clips.filter((c) => c.needs_update).length;
     },
@@ -2459,9 +2454,11 @@ export default Vue.extend({
       this.lastValveUndo = res.undoSnapshot;
       this.showResetValveModal = false;
       const baseMsg =
-        mode === "assets_and_clips"
-          ? `✓ 已以通篇剧本重置下游：重建 ${res.sceneCount} 场 / ${res.assetCount} 个资产（全部标为待重绘，旧图安全归档），清空 ${res.clearedClipCount} 个旧分镜。`
-          : `✓ 已以通篇剧本重置下游分镜：保留 ${res.assetCount} 个现有资产，清空 ${res.clearedClipCount} 个旧分镜，可直接点「拆解本集」按最新摄影 Skill 重拆。`;
+        mode === "clear_all_downstream"
+          ? `✓ 已彻底清空下游：资产归 0、清空 ${res.clearedClipCount} 个旧分镜（硬盘旧图安全归档，可去「资产」页重新提取）。`
+          : mode === "assets_and_clips"
+            ? `✓ 已以通篇剧本重置下游：重建 ${res.sceneCount} 场 / ${res.assetCount} 个资产（全部标为待重绘，旧图安全归档），清空 ${res.clearedClipCount} 个旧分镜。`
+            : `✓ 已以通篇剧本重置下游分镜：保留 ${res.assetCount} 个现有资产，清空 ${res.clearedClipCount} 个旧分镜。`;
       this.exportMessage = baseMsg;
       if (this.hubBridgeOnline && this.activeProjectRoot) {
         await this.saveProjectDirectToDisk(true);
@@ -3196,10 +3193,36 @@ export default Vue.extend({
       this.showNotice(targetLock ? "🔒 已锁定本集剧本（防误改）" : "🔓 已解锁本集剧本，可继续编辑");
     },
     scrollToScriptSection(sceneId: string): void {
+      const container = this.$refs.scriptDocFlowEl as HTMLElement | undefined;
       const el = document.getElementById(`script-sec-${sceneId}`);
-      if (el) {
+      if (container && el) {
+        const offsetTop = el.offsetTop - container.offsetTop - 12;
+        container.scrollTo({ top: Math.max(0, offsetTop), behavior: "smooth" });
+      } else if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       }
+    },
+    resizeAllScriptDocAreas(): void {
+      const raw = this.$refs.scriptDocAreas;
+      const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      for (const item of list) {
+        const ta = item as HTMLTextAreaElement;
+        if (!ta || !ta.style) continue;
+        ta.style.height = "auto";
+        ta.style.height = `${Math.max(ta.scrollHeight, 64)}px`;
+      }
+    },
+    onApplyLatestCoCreationToScript(): void {
+      const text = this.latestAssistantMessage;
+      if (!text) return;
+      const res = applyCoCreationScriptToScenes(this.state, text);
+      if (!res.ok) {
+        this.showNotice(res.error || "写入通篇剧本失败");
+        return;
+      }
+      this.activeCenterTab = "scenes";
+      this.$nextTick(() => this.resizeAllScriptDocAreas());
+      this.showNotice(`📥 已将 AI 剧本写入通篇文档流（共 ${res.sceneCount} 场）`);
     },
     syncUnifiedScriptFromScenes(): void {
       this.state.unified_script = serializeScenesToUnifiedScript(this.visibleScenes);
@@ -3701,6 +3724,10 @@ export default Vue.extend({
       }
     },
     async onExpandUnitScript(unitId: string | null): Promise<void> {
+      if (this.isAllVisibleScenesLocked || this.visibleScenes.some((s) => s.locked)) {
+        this.showNotice("🔒 剧本已锁定（绝对阀门生效），请先解锁剧本后再操作。");
+        return;
+      }
       if (this.coCreationBusy || this.expandRunning) return;
       this.aiConfig = loadAIConfig() as DirectorAIConfig;
       if (!isAIConfigured(this.aiConfig)) {
@@ -5862,13 +5889,22 @@ export default Vue.extend({
   margin-left: 5px;
 }
 
-/* 方案 ①：连贯分节文档流样式 */
+.center-scroll.script-pinned-scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 10px;
+}
+
+/* 方案 ①：连贯分节文档流样式（单一整体滚动 + 固定贴底 + 书签锚点） */
 .script-doc-shell {
   display: flex;
   flex-direction: column;
   gap: 8px;
   flex: 1;
   min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .script-outline-bar {
@@ -5877,6 +5913,7 @@ export default Vue.extend({
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .outline-pills {
@@ -5910,17 +5947,22 @@ export default Vue.extend({
 }
 
 .script-doc-flow {
-  padding: 16px 18px;
+  position: relative;
+  padding: 16px 20px 32px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .script-section-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
   &.locked .script-doc-textarea {
     opacity: 0.78;
     cursor: default;
@@ -5945,6 +5987,7 @@ export default Vue.extend({
     background: rgba(56, 189, 248, 0.16);
     color: #7dd3fc;
     border: 1px solid rgba(56, 189, 248, 0.35);
+    white-space: nowrap;
   }
   .sec-title-input {
     background: transparent;
@@ -5964,6 +6007,7 @@ export default Vue.extend({
   .sec-lock-tag {
     font-size: 11px;
     color: #34d399;
+    white-space: nowrap;
   }
 }
 
@@ -5973,11 +6017,12 @@ export default Vue.extend({
   background: transparent;
   border: 1px solid transparent;
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   color: var(--pa-text-1);
   font-size: 13.5px;
-  line-height: 1.75;
-  resize: vertical;
+  line-height: 1.78;
+  resize: none;
+  overflow: hidden;
   outline: none;
   font-family: inherit;
   &:focus:not([readonly]) {
