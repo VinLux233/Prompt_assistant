@@ -12,18 +12,56 @@ export type VisualStylePresetId =
   | "stylized_3d"
   | "custom";
 
+export interface VisualStyleSlots {
+  medium: string;
+  palette: string;
+  lighting: string;
+  texture: string;
+}
+
+export const STYLE_SLOT_LIMITS = {
+  medium: 20,
+  palette: 18,
+  lighting: 16,
+  texture: 16,
+} as const;
+
+export const STYLE_SLOT_QUICK_TAGS: Readonly<Record<keyof VisualStyleSlots, readonly string[]>> = {
+  medium: ["剪纸", "三维", "国风", "电影写实", "定格偶动画", "水彩手绘", "水墨", "日系动画"],
+  palette: ["青绿", "朱红", "暖金", "黛青", "胶片自然色", "高对比冷暖", "克制低饱和"],
+  lighting: ["暖金逆光", "柔雾景深", "丁达尔光", "棚拍侧光", "电影暗调", "自然日光"],
+  texture: ["手工纸纤维", "金箔边", "35mm胶片", "毛毡织物", "宣纸肌理", "油画厚涂"],
+} as const;
+
+export function clampStyleSlots(slots?: Partial<VisualStyleSlots> | null): VisualStyleSlots {
+  const s = slots || {};
+  return {
+    medium: String(s.medium || "").trim().slice(0, STYLE_SLOT_LIMITS.medium),
+    palette: String(s.palette || "").trim().slice(0, STYLE_SLOT_LIMITS.palette),
+    lighting: String(s.lighting || "").trim().slice(0, STYLE_SLOT_LIMITS.lighting),
+    texture: String(s.texture || "").trim().slice(0, STYLE_SLOT_LIMITS.texture),
+  };
+}
+
+export function composeConciseStyleZh(slots?: Partial<VisualStyleSlots> | null): string {
+  const c = clampStyleSlots(slots);
+  return [c.medium, c.palette, c.lighting, c.texture].filter(Boolean).join("｜");
+}
+
 export interface VisualStyleConfig {
   preset_id: VisualStylePresetId;
   enabled: boolean;
   name_zh: string;
   prompt_zh: string;
   prompt_en: string;
+  slots?: VisualStyleSlots;
 }
 
 export interface VisualStylePresetDef {
   preset_id: Exclude<VisualStylePresetId, "none" | "custom">;
   name_zh: string;
   short_desc: string;
+  slots: VisualStyleSlots;
   prompt_zh: string;
   prompt_en: string;
 }
@@ -33,65 +71,113 @@ export const VISUAL_STYLE_PRESETS: readonly VisualStylePresetDef[] = [
     preset_id: "cinematic_live",
     name_zh: "电影实拍写实",
     short_desc: "35mm 胶片质感、真实皮肤肌理与自然影调",
-    prompt_zh: "电影实拍写实风格，35mm 胶片颗粒质感，自然皮肤毛孔与织物纹理，电影级光学景深与真实物理光影。",
+    slots: {
+      medium: "电影实拍 + 写实",
+      palette: "胶片自然色",
+      lighting: "自然电影光影",
+      texture: "35mm胶片颗粒",
+    },
+    prompt_zh: "电影实拍 + 写实｜胶片自然色｜自然电影光影｜35mm胶片颗粒",
     prompt_en:
-      "Cinematic live-action film photography, 35mm anamorphic lens, natural skin pores and tactile fabric weave, physically grounded lighting, subtle film grain, consistent theatrical color grading.",
+      "Cinematic live-action 35mm film photography, natural color grading, physically grounded lighting, subtle film grain.",
   },
   {
     preset_id: "paper_cut",
     name_zh: "多层剪纸风格",
     short_desc: "立体纸雕阴影盒、手工纸张毛边与层叠景深",
-    prompt_zh: "多层立体剪纸与纸雕动画风格，手工宣纸与卡纸纤维纹理，清晰剪裁纸边与层叠投影景深，温暖棚拍侧逆光。",
+    slots: {
+      medium: "剪纸 + 三维 + 国风",
+      palette: "青绿 + 朱红 + 暖金",
+      lighting: "暖金逆光 + 柔雾景深",
+      texture: "手工纸纤维 + 金箔边",
+    },
+    prompt_zh: "剪纸 + 三维 + 国风｜青绿 + 朱红 + 暖金｜暖金逆光 + 柔雾景深｜手工纸纤维 + 金箔边",
     prompt_en:
-      "Layered paper-cut shadow box animation style, handcrafted textured cardstock and matte paper fibers, crisp cut-paper edges with physical multi-plane drop shadows, tactile craft lighting, zero photorealistic skin.",
+      "Layered paper-cut 3D Chinese animation style, vermilion, celadon and warm gold palette, warm rim light, handcrafted paper fibers and crisp cut edges.",
   },
   {
     preset_id: "stop_motion_puppet",
     name_zh: "定格偶动画风格",
     short_desc: "毛毡/黏土/木偶手作质感、微缩实景灯光",
-    prompt_zh: "定格偶动画风格，手工毛毡、陶土与细布缝制人偶质感，可见细微手作指印与织物毛绒，微缩实景棚拍浅景深。",
+    slots: {
+      medium: "定格偶动画 + 微缩",
+      palette: "暖调手作色",
+      lighting: "微缩棚拍浅景深",
+      texture: "毛毡 + 黏土手作",
+    },
+    prompt_zh: "定格偶动画 + 微缩｜暖调手作色｜微缩棚拍浅景深｜毛毡 + 黏土手作",
     prompt_en:
-      "Handcrafted stop-motion puppet animation style, tactile felt, matte clay and stitched fabric miniature figures, subtle handmade surface imperfections, miniature practical set lighting, shallow macro depth of field.",
+      "Handcrafted stop-motion puppet animation style, warm handmade palette, miniature practical lighting, tactile felt and matte clay texture.",
   },
   {
     preset_id: "hand_drawn_2d",
     name_zh: "手绘二维水彩风",
     short_desc: "手绘赛璐璐 + 水彩水粉笔触、温润手绘背景",
-    prompt_zh: "手绘二维动画与水彩水粉风格，细腻铅笔与墨线轮廓，通透水彩晕染上色，温润手绘纸面肌理与绘本光影。",
+    slots: {
+      medium: "手绘二维 + 水彩",
+      palette: "温润绘本色",
+      lighting: "柔和通透光影",
+      texture: "水彩纸面笔触",
+    },
+    prompt_zh: "手绘二维 + 水彩｜温润绘本色｜柔和通透光影｜水彩纸面笔触",
     prompt_en:
-      "Hand-drawn 2D cel and watercolor animation style, expressive delicate ink outlines, painterly gouache and watercolor wash shading on cold-press paper texture, warm storybook atmosphere.",
+      "Hand-drawn 2D watercolor animation style, warm storybook palette, soft luminous atmosphere, delicate ink outlines on watercolor paper.",
   },
   {
     preset_id: "ink_line_art",
     name_zh: "极简线条漫画风",
     short_desc: "干净锐利钢笔轮廓线、平涂色块与平面插画感",
-    prompt_zh: "极简线条与钢笔速写漫画风格，干净锐利的黑色单线轮廓，克制的低饱和平涂色块与网点排线，现代平面插画美学。",
+    slots: {
+      medium: "极简线条 + 漫画",
+      palette: "克制低饱和平涂",
+      lighting: "平面高反差",
+      texture: "锐利钢笔墨线",
+    },
+    prompt_zh: "极简线条 + 漫画｜克制低饱和平涂｜平面高反差｜锐利钢笔墨线",
     prompt_en:
-      "Clean graphic ink line art illustration style, bold crisp black pen contour lines, restrained flat cel color blocks with subtle cross-hatching, modern European graphic novel aesthetic.",
+      "Clean graphic ink line art illustration style, restrained flat color blocks, crisp black pen contours, modern graphic novel aesthetic.",
   },
   {
     preset_id: "chinese_ink_wash",
     name_zh: "传统水墨丹青风",
     short_desc: "宣纸肌理、大面积意境留白与泼墨晕染",
-    prompt_zh: "传统中式水墨丹青动画风格，生宣纸纤维肌理，浓淡枯湿毛笔笔触与泼墨晕染，克制矿物颜料点染与东方留白意境。",
+    slots: {
+      medium: "传统水墨 + 丹青",
+      palette: "墨色 + 矿物淡彩",
+      lighting: "东方意境留白",
+      texture: "宣纸泼墨肌理",
+    },
+    prompt_zh: "传统水墨 + 丹青｜墨色 + 矿物淡彩｜东方意境留白｜宣纸泼墨肌理",
     prompt_en:
-      "Traditional Chinese ink wash painting animation style, textured xuan rice paper grain, expressive sumi-e ink gradients and dry-brush calligraphy strokes, restrained mineral pigment accents, poetic negative space.",
+      "Traditional Chinese ink wash animation style, sumi-e ink with restrained mineral pigments, poetic negative space, textured xuan rice paper.",
   },
   {
     preset_id: "anime_cinematic",
     name_zh: "剧场版日系动画",
     short_desc: "高预算赛璐璐厚涂、通透光束与大气透视",
-    prompt_zh: "高预算剧场版日系二维动画风格，利落赛璐璐明暗交界与通透逆光发丝，丰富云层与大气丁达尔光影。",
+    slots: {
+      medium: "剧场版日系动画",
+      palette: "通透清亮冷暖",
+      lighting: "丁达尔逆光",
+      texture: "利落赛璐璐厚涂",
+    },
+    prompt_zh: "剧场版日系动画｜通透清亮冷暖｜丁达尔逆光｜利落赛璐璐厚涂",
     prompt_en:
-      "High-budget theatrical 2D anime film style, crisp cel shading with luminous rim lighting, detailed atmospheric perspective, rich painterly backgrounds, clean anime character linework.",
+      "Theatrical 2D anime film style, vibrant clear palette, luminous rim light and atmospheric shafts, crisp cel shading.",
   },
   {
     preset_id: "stylized_3d",
     name_zh: "风格化手绘 3D",
     short_desc: "《双城之战》式厚涂笔触 3D 渲染、戏剧化雕塑性光影",
-    prompt_zh: "风格化手绘笔触 3D 动画风格，油画厚涂贴图与锐利体块明暗，戏剧化冷暖对比光影，极具电影雕塑质感。",
+    slots: {
+      medium: "风格化手绘 3D",
+      palette: "高对比冷暖",
+      lighting: "戏剧化雕塑逆光",
+      texture: "油画厚涂笔触",
+    },
+    prompt_zh: "风格化手绘 3D｜高对比冷暖｜戏剧化雕塑逆光｜油画厚涂笔触",
     prompt_en:
-      "Stylized painterly 3D animation style, visible oil-paint brushwork baked onto sculpted forms, bold graphic shadow shapes, dramatic warm-versus-cool rim lighting, Arcane-inspired art direction.",
+      "Stylized painterly 3D animation style, bold warm-versus-cool contrast, dramatic sculpted rim lighting, visible oil-paint brushwork.",
   },
 ] as const;
 
@@ -102,6 +188,7 @@ export function createDefaultVisualStyle(): VisualStyleConfig {
     name_zh: "未锁定（随提示词自由发挥）",
     prompt_zh: "",
     prompt_en: "",
+    slots: { medium: "", palette: "", lighting: "", texture: "" },
   };
 }
 
@@ -116,6 +203,7 @@ export function createVisualStyleFromPreset(presetId: VisualStylePresetId): Visu
       name_zh: "自定义画面风格",
       prompt_zh: "",
       prompt_en: "",
+      slots: { medium: "", palette: "", lighting: "", texture: "" },
     };
   }
   const found = VISUAL_STYLE_PRESETS.find((p) => p.preset_id === presetId);
@@ -126,6 +214,7 @@ export function createVisualStyleFromPreset(presetId: VisualStylePresetId): Visu
     name_zh: found.name_zh,
     prompt_zh: found.prompt_zh,
     prompt_en: found.prompt_en,
+    slots: { ...found.slots },
   };
 }
 

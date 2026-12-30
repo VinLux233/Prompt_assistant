@@ -909,63 +909,163 @@
                   type="button"
                   class="dw-btn small accent"
                   :disabled="Boolean(styleActionBusy)"
-                  title="上传一张风格参考图，由多模态视觉模型反推中英文画风锁词"
+                  title="上传一张风格参考图，由多模态视觉模型反推简短画风锁词"
                   @click="triggerStyleRefImageUpload"
                 >
-                  {{ styleActionBusy === "ref_style" ? "视觉反推中..." : "🖼 上传参考图反推画风" }}
-                </button>
-                <button
-                  v-if="activeVisualStyle.enabled"
-                  type="button"
-                  class="dw-btn small warn"
-                  :disabled="Boolean(styleActionBusy) || !(activeVisualStyle.prompt_zh || activeVisualStyle.prompt_en || '').trim()"
-                  title="让电影美术总监 AI 将你的简短风格想法扩写为电影级材质、配色、光影与镜头质感设定（同时生成中英文）"
-                  @click="onExpandVisualStyle"
-                >
-                  {{ styleActionBusy === "expand_style" ? "AI 扩写中..." : "✨ AI 扩写画风细节" }}
+                  {{ styleActionBusy === "ref_style" ? "视觉反推中..." : "🖼 参考图反推画风" }}
                 </button>
                 <button
                   v-if="activeVisualStyle.enabled"
                   type="button"
                   class="dw-btn small"
                   :disabled="Boolean(styleActionBusy) || !(activeVisualStyle.prompt_zh || '').trim()"
-                  title="将上方中文风格设定自动编译为高质量英文画风锁词"
+                  title="将下方 4 个极简风格槽位编译为精炼英文画风锁词（≤25词，不抢占分镜主提示词）"
                   @click="onTranslateStyleZhToEn"
                 >
-                  {{ styleActionBusy === "translate_style" ? "翻译中..." : "🌐 中文风格 → 英文锁词" }}
+                  {{ styleActionBusy === "translate_style" ? "编译中..." : "🌐 编译英文锁词" }}
                 </button>
                 <button
                   v-if="activeVisualStyle.enabled && visualAssets.length > 0"
                   type="button"
                   class="dw-btn small primary"
                   :disabled="Boolean(styleActionBusy)"
-                  title="立即把当前画风同步更新到全部视觉资产的中英文提示词（自动替换旧风格前缀）"
+                  title="立即把当前画风同步更新到全部视觉资产"
                   @click="onSyncStyleToAllAssets"
                 >
-                  {{ styleActionBusy === "sync_style" ? "同步中..." : `⚡ 一键同步到全部资产 (${visualAssets.length})` }}
+                  {{ styleActionBusy === "sync_style" ? "同步中..." : `⚡ 同步到资产 (${visualAssets.length})` }}
                 </button>
               </div>
               <div v-if="styleRefPreviewUrl || styleActionStatus" class="style-ref-feedback">
                 <img v-if="styleRefPreviewUrl" :src="styleRefPreviewUrl" alt="风格参考图" class="style-ref-thumb" />
                 <span v-if="styleActionStatus" class="style-ref-msg">{{ styleActionStatus }}</span>
               </div>
-              <div v-if="activeVisualStyle.enabled" class="style-editor">
-                <label class="field-label">中文风格设定（供导演审阅与 AI 编剧理解）</label>
-                <textarea
-                  :value="activeVisualStyle.prompt_zh"
-                  rows="2"
-                  class="script-area comfy-area"
-                  placeholder="例如：中式多层剪纸动画风格，手工宣纸质感、层叠投影景深..."
-                  @input="onEditVisualStyleField('prompt_zh', $event)"
-                />
-                <label class="field-label">英文画风锁词（自动叠加到 ComfyUI 生图与视频提示词）</label>
-                <textarea
-                  :value="activeVisualStyle.prompt_en"
-                  rows="3"
-                  class="script-area comfy-area en-prompt-area"
-                  placeholder="例如：Layered paper-cut shadow box animation style, handcrafted matte paper fibers..."
-                  @input="onEditVisualStyleField('prompt_en', $event)"
-                />
+              <div v-if="activeVisualStyle.enabled" class="style-slots-wrap">
+                <div class="style-slot-grid">
+                  <div class="style-slot-box">
+                    <div class="slot-head">
+                      <label>① 视觉风格 / 媒介</label>
+                      <span class="slot-limit">{{ activeStyleSlots.medium.length }}/{{ styleSlotLimits.medium }}</span>
+                    </div>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      :maxlength="styleSlotLimits.medium"
+                      :value="activeStyleSlots.medium"
+                      placeholder="如：剪纸 + 三维 + 国风"
+                      @input="onEditStyleSlot('medium', $event)"
+                    />
+                    <div class="slot-quick-tags">
+                      <button
+                        v-for="tag in styleSlotQuickTags.medium"
+                        :key="`m-${tag}`"
+                        type="button"
+                        class="slot-tag-btn"
+                        :class="{ active: activeStyleSlots.medium.includes(tag) }"
+                        @click="toggleStyleSlotTag('medium', tag)"
+                      >
+                        {{ tag }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="style-slot-box">
+                    <div class="slot-head">
+                      <label>② 主色调配色</label>
+                      <span class="slot-limit">{{ activeStyleSlots.palette.length }}/{{ styleSlotLimits.palette }}</span>
+                    </div>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      :maxlength="styleSlotLimits.palette"
+                      :value="activeStyleSlots.palette"
+                      placeholder="如：青绿 + 朱红 + 暖金"
+                      @input="onEditStyleSlot('palette', $event)"
+                    />
+                    <div class="slot-quick-tags">
+                      <button
+                        v-for="tag in styleSlotQuickTags.palette"
+                        :key="`p-${tag}`"
+                        type="button"
+                        class="slot-tag-btn"
+                        :class="{ active: activeStyleSlots.palette.includes(tag) }"
+                        @click="toggleStyleSlotTag('palette', tag)"
+                      >
+                        {{ tag }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="style-slot-box">
+                    <div class="slot-head">
+                      <label>③ 光影氛围</label>
+                      <span class="slot-limit">{{ activeStyleSlots.lighting.length }}/{{ styleSlotLimits.lighting }}</span>
+                    </div>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      :maxlength="styleSlotLimits.lighting"
+                      :value="activeStyleSlots.lighting"
+                      placeholder="如：暖金逆光 + 柔雾景深"
+                      @input="onEditStyleSlot('lighting', $event)"
+                    />
+                    <div class="slot-quick-tags">
+                      <button
+                        v-for="tag in styleSlotQuickTags.lighting"
+                        :key="`l-${tag}`"
+                        type="button"
+                        class="slot-tag-btn"
+                        :class="{ active: activeStyleSlots.lighting.includes(tag) }"
+                        @click="toggleStyleSlotTag('lighting', tag)"
+                      >
+                        {{ tag }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="style-slot-box">
+                    <div class="slot-head">
+                      <label>④ 材质质感</label>
+                      <span class="slot-limit">{{ activeStyleSlots.texture.length }}/{{ styleSlotLimits.texture }}</span>
+                    </div>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      :maxlength="styleSlotLimits.texture"
+                      :value="activeStyleSlots.texture"
+                      placeholder="如：手工纸纤维 + 金箔边"
+                      @input="onEditStyleSlot('texture', $event)"
+                    />
+                    <div class="slot-quick-tags">
+                      <button
+                        v-for="tag in styleSlotQuickTags.texture"
+                        :key="`t-${tag}`"
+                        type="button"
+                        class="slot-tag-btn"
+                        :class="{ active: activeStyleSlots.texture.includes(tag) }"
+                        @click="toggleStyleSlotTag('texture', tag)"
+                      >
+                        {{ tag }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="style-composed-preview">
+                  <span class="scp-label">当前精简风格锁：</span>
+                  <span class="scp-text">{{ activeVisualStyle.prompt_zh || "点选上方标签或输入简短关键词..." }}</span>
+                </div>
+
+                <details class="dw-collapsible">
+                  <summary>查看后台英文画风锁词（自动用于 ComfyUI，{{ (activeVisualStyle.prompt_en || '').length }}c）</summary>
+                  <textarea
+                    :value="activeVisualStyle.prompt_en"
+                    rows="2"
+                    class="script-area comfy-area en-prompt-area"
+                    style="margin-top: 6px"
+                    placeholder="点击上方「🌐 编译英文锁词」自动生成精简英文锁词..."
+                    @input="onEditVisualStyleField('prompt_en', $event)"
+                  />
+                </details>
               </div>
             </div>
           </div>
@@ -2105,14 +2205,19 @@ import {
   type ParsedUnifiedScript,
 } from "./scriptMarkup";
 import {
+  STYLE_SLOT_LIMITS,
+  STYLE_SLOT_QUICK_TAGS,
   VISUAL_STYLE_PRESETS,
   applyVisualStyleToPrompt,
+  clampStyleSlots,
+  composeConciseStyleZh,
   createCharacterDetailAsset,
   createDefaultVisualStyle,
   createVisualStyleFromPreset,
   syncVisualStyleToAssets,
   type VisualStyleConfig,
   type VisualStylePresetId,
+  type VisualStyleSlots,
 } from "./visualStyle";
 import {
   filterEpisodeUnits,
@@ -2316,6 +2421,8 @@ export default Vue.extend({
       scriptViewMode: "unified" as "unified" | "cards",
       scriptMarkupSnippets: SCRIPT_MARKUP_SNIPPETS,
       visualStylePresets: VISUAL_STYLE_PRESETS,
+      styleSlotLimits: STYLE_SLOT_LIMITS,
+      styleSlotQuickTags: STYLE_SLOT_QUICK_TAGS,
       specCollapsed: false as boolean,
       allCardsCollapsed: false as boolean,
       showEpisodeGrid: false as boolean,
@@ -2459,6 +2566,11 @@ export default Vue.extend({
     },
     activeVisualStyle(): VisualStyleConfig {
       return this.state.visual_style || createDefaultVisualStyle();
+    },
+    activeStyleSlots(): VisualStyleSlots {
+      const style = this.activeVisualStyle;
+      if (style.slots) return clampStyleSlots(style.slots);
+      return { medium: "", palette: "", lighting: "", texture: "" };
     },
     activeProjectRoot(): string {
       const explicit = (this.state.local_project_root || "").trim();
@@ -2800,6 +2912,45 @@ export default Vue.extend({
         ...curr,
         name_zh: nextNameZh,
         [field]: value,
+      });
+    },
+    onEditStyleSlot(slotKey: keyof VisualStyleSlots, event: Event): void {
+      const value = (event.target as HTMLInputElement).value;
+      const curr = this.state.visual_style || createVisualStyleFromPreset("custom");
+      const nextSlots = clampStyleSlots({
+        ...this.activeStyleSlots,
+        [slotKey]: value,
+      });
+      const composedZh = composeConciseStyleZh(nextSlots);
+      this.$set(this.state, "visual_style", {
+        ...curr,
+        enabled: true,
+        preset_id: curr.preset_id === "none" ? "custom" : curr.preset_id,
+        name_zh: curr.preset_id === "custom" ? nextSlots.medium || "自定义画面风格" : curr.name_zh,
+        slots: nextSlots,
+        prompt_zh: composedZh,
+      });
+    },
+    toggleStyleSlotTag(slotKey: keyof VisualStyleSlots, tag: string): void {
+      const curr = this.state.visual_style || createVisualStyleFromPreset("custom");
+      const raw = this.activeStyleSlots[slotKey] || "";
+      const parts = raw
+        .split(/[+＋、,，]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const nextList = parts.includes(tag) ? parts.filter((p) => p !== tag) : [...parts, tag];
+      const nextSlots = clampStyleSlots({
+        ...this.activeStyleSlots,
+        [slotKey]: nextList.join(" + "),
+      });
+      const composedZh = composeConciseStyleZh(nextSlots);
+      this.$set(this.state, "visual_style", {
+        ...curr,
+        enabled: true,
+        preset_id: curr.preset_id === "none" ? "custom" : curr.preset_id,
+        name_zh: curr.preset_id === "custom" ? nextSlots.medium || "自定义画面风格" : curr.name_zh,
+        slots: nextSlots,
+        prompt_zh: composedZh,
       });
     },
     async onExpandVisualStyle(): Promise<void> {
@@ -5841,6 +5992,86 @@ export default Vue.extend({
   .dw-btn {
     flex: 1;
     justify-content: center;
+  }
+}
+
+.style-slots-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.style-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.style-slot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.28);
+  border: 1px solid var(--pa-border-subtle);
+
+  .slot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pa-text-2);
+  }
+  .slot-limit {
+    font-size: 10.5px;
+    color: var(--pa-text-muted);
+    font-family: ui-monospace, monospace;
+  }
+  .slot-quick-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .slot-tag-btn {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--pa-border-subtle);
+    background: var(--pa-glass-pill);
+    color: var(--pa-text-3);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    &:hover {
+      border-color: rgba(56, 189, 248, 0.5);
+      color: var(--pa-text-1);
+    }
+    &.active {
+      background: var(--pa-pill-sel-bg);
+      border-color: var(--pa-pill-sel-border);
+      color: var(--pa-pill-sel-text);
+    }
+  }
+}
+
+.style-composed-preview {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  .scp-label {
+    color: #7dd3fc;
+    font-weight: 600;
+  }
+  .scp-text {
+    color: var(--pa-text-1);
   }
 }
 </style>

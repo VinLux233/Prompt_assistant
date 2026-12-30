@@ -5,8 +5,11 @@ import { lintManifest } from "../linter";
 import { createDemoWorkspaceState } from "../state";
 import { loadProjectSnapshot, saveProjectSnapshot, type StorageLike } from "../storage";
 import {
+  STYLE_SLOT_LIMITS,
   VISUAL_STYLE_PRESETS,
   applyVisualStyleToPrompt,
+  clampStyleSlots,
+  composeConciseStyleZh,
   createCharacterDetailAsset,
   createVisualStyleFromPreset,
   resolveCharacterFaceLockRef,
@@ -122,5 +125,30 @@ describe("v1.7 global visual style lock & face-first turnaround pairing", () => 
     const lint = lintManifest(manifest);
     expect(lint.valid).toBe(true);
     expect(lint.errors).toEqual([]);
+  });
+
+  it("enforces 4-slot minimalist style limits and composes concise 1-line style lock", () => {
+    const clamped = clampStyleSlots({
+      medium: "剪纸 + 三维 + 国风 + 超长多余文字被截断测试测试测试",
+      palette: "青绿 + 朱红 + 暖金 + 多余颜色测试测试",
+      lighting: "暖金逆光 + 柔雾景深 + 多余光影测试",
+      texture: "手工纸纤维 + 金箔边 + 多余材质测试",
+    });
+    expect(clamped.medium.length).toBeLessThanOrEqual(STYLE_SLOT_LIMITS.medium);
+    expect(clamped.palette.length).toBeLessThanOrEqual(STYLE_SLOT_LIMITS.palette);
+    expect(clamped.lighting.length).toBeLessThanOrEqual(STYLE_SLOT_LIMITS.lighting);
+    expect(clamped.texture.length).toBeLessThanOrEqual(STYLE_SLOT_LIMITS.texture);
+
+    const line = composeConciseStyleZh({
+      medium: "剪纸 + 三维 + 国风",
+      palette: "青绿 + 朱红 + 暖金",
+      lighting: "暖金逆光 + 柔雾景深",
+      texture: "手工纸纤维 + 金箔边",
+    });
+    expect(line).toBe("剪纸 + 三维 + 国风｜青绿 + 朱红 + 暖金｜暖金逆光 + 柔雾景深｜手工纸纤维 + 金箔边");
+
+    const preset = createVisualStyleFromPreset("paper_cut");
+    expect(preset.slots?.medium).toBeTruthy();
+    expect(preset.slots?.palette).toBeTruthy();
   });
 });
