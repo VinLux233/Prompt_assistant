@@ -1089,15 +1089,6 @@
                     >
                         <span>🎨 发送到概念工作台</span>
                     </button>
-                    <button
-                        type="button"
-                        class="send-director-btn"
-                        :disabled="!displayOutput"
-                        title="发送当前英文正向提示词到导演工作台"
-                        @click="doSendToDirector"
-                    >
-                        <span>🎬 发送到导演工作台</span>
-                    </button>
                 </div>
                 <div class="out-preview" :class="{ empty: !displayOutput }">
                     {{ displayOutput || "等待选择支点与标签，或输入中文自然语言..." }}
@@ -1729,7 +1720,6 @@ import {
     commitRefineBackToDirector,
     getActiveRefineSession,
     sendPromptToConceptStudio,
-    sendPromptToDirector,
     subscribeRefineSession,
     type RefineSession,
 } from "../../director/promptBridge"
@@ -3536,12 +3526,6 @@ export default Vue.extend({
                 source: "词库助手",
             })
             this.showToast("🎨 已发送至概念工作台")
-        },
-        doSendToDirector() {
-            const textToSend = this.displayOutput
-            if (!textToSend) return
-            sendPromptToDirector(textToSend, "提示词助手")
-            this.showToast("🎬 已发送至导演工作台")
         },
         doCommitRefineToDirector() {
             if (!this.directorRefineSession) return

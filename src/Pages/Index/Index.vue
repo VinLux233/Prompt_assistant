@@ -39,18 +39,18 @@
                     <button
                         type="button"
                         class="mode-btn"
-                        :class="{ active: activeMode === 'concept' }"
-                        @click="activeMode = 'concept'"
-                    >
-                        🎨 概念工作台
-                    </button>
-                    <button
-                        type="button"
-                        class="mode-btn"
                         :class="{ active: activeMode === 'assistant' }"
                         @click="activeMode = 'assistant'"
                     >
                         📚 词库助手
+                    </button>
+                    <button
+                        type="button"
+                        class="mode-btn"
+                        :class="{ active: activeMode === 'concept' }"
+                        @click="activeMode = 'concept'"
+                    >
+                        🎨 概念工作台
                     </button>
                     <button
                         type="button"
@@ -497,7 +497,7 @@ export default Vue.extend({
         const savedTheme = localStorage.getItem("pa_theme") === "light" ? "light" : "dark"
         return {
             theme: savedTheme as "dark" | "light",
-            activeMode: "concept" as "concept" | "assistant" | "director",
+            activeMode: "assistant" as "concept" | "assistant" | "director",
             brandClickCount: 0,
             brandClickTimer: null as any,
         }
