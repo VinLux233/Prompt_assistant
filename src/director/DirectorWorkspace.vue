@@ -2523,6 +2523,7 @@ export default Vue.extend({
       }
     });
     window.addEventListener("keydown", this.onGlobalKeydown);
+    window.addEventListener("director-asset-imported", this.onExternalAssetImported as EventListener);
   },
   watch: {
     state: {
@@ -2547,6 +2548,7 @@ export default Vue.extend({
       this.unsubscribeCommittedRefine = null;
     }
     window.removeEventListener("keydown", this.onGlobalKeydown);
+    window.removeEventListener("director-asset-imported", this.onExternalAssetImported as EventListener);
   },
   computed: {
     byokEnabled(): boolean {
@@ -3393,6 +3395,19 @@ export default Vue.extend({
           this.closeFocusModal();
         }
       }
+    },
+    onExternalAssetImported(event: Event): void {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail || detail.projectId !== this.state.project_id) return;
+      const fresh = loadProjectSnapshot(this.state.project_id);
+      if (!fresh) return;
+      this.suppressAutoSave = true;
+      this.state.assets = fresh.assets;
+      this.state.stale_asset_ids = fresh.stale_asset_ids;
+      this.$nextTick(() => {
+        this.suppressAutoSave = false;
+      });
+      this.showNotice(`📥 已同步来自概念工作台的定版资产 (${detail.assetId})`);
     },
     getUnitStatus(unitId: string): UnitProgressStatus {
       const scCount = getScenesForUnit(this.state, unitId).length;

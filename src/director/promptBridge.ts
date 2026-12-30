@@ -202,3 +202,65 @@ export function applyCommittedRefineToState(
   clip.prompt = payload.refinedPrompt;
   return true;
 }
+
+export interface ConceptBridgePayload {
+  promptZh: string;
+  promptEn: string;
+  source: string;
+  timestamp: string;
+}
+
+type ConceptBridgeListener = (payload: ConceptBridgePayload | null) => void;
+let pendingConceptPrompt: ConceptBridgePayload | null = null;
+const conceptListeners = new Set<ConceptBridgeListener>();
+
+function notifyConceptListeners(): void {
+  for (const listener of conceptListeners) {
+    try {
+      listener(pendingConceptPrompt);
+    } catch {
+      // Ignore individual subscriber errors
+    }
+  }
+}
+
+export function sendPromptToConceptStudio(input: {
+  promptZh?: string;
+  promptEn?: string;
+  source?: string;
+}): ConceptBridgePayload | null {
+  const promptZh = String(input.promptZh || "").trim();
+  const promptEn = String(input.promptEn || "").trim();
+  if (!promptZh && !promptEn) return null;
+  pendingConceptPrompt = {
+    promptZh,
+    promptEn,
+    source: input.source || "词库助手",
+    timestamp: new Date().toISOString(),
+  };
+  notifyConceptListeners();
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(
+      new CustomEvent("concept-open-with-prompt", { detail: pendingConceptPrompt }),
+    );
+  }
+  return pendingConceptPrompt;
+}
+
+export function getPendingConceptPrompt(): ConceptBridgePayload | null {
+  return pendingConceptPrompt;
+}
+
+export function consumePendingConceptPrompt(): ConceptBridgePayload | null {
+  const current = pendingConceptPrompt;
+  pendingConceptPrompt = null;
+  notifyConceptListeners();
+  return current;
+}
+
+export function subscribeConceptPrompt(listener: ConceptBridgeListener): () => void {
+  conceptListeners.add(listener);
+  return () => {
+    conceptListeners.delete(listener);
+  };
+}

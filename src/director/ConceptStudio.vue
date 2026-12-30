@@ -354,6 +354,13 @@
         </div>
 
         <div class="cs-inspector-actions">
+          <button
+            type="button"
+            class="cs-btn full import-asset-btn"
+            @click="openImportModal(selectedItem)"
+          >
+            📥 送入导演台资产库（免重写词）
+          </button>
           <button type="button" class="cs-btn full" @click="loadItemIntoEditor(selectedItem)">
             📋 载入提示词到左侧微调
           </button>
@@ -375,6 +382,114 @@
       </template>
     </aside>
 
+    <!-- 方式 A：送入导演台资产库认领弹窗（新建 + 绑定替换二合一） -->
+    <div v-if="importModalOpen && selectedItem" class="cs-modal-backdrop" @click.self="importModalOpen = false">
+      <div class="cs-modal">
+        <div class="cs-row-between">
+          <h3>📥 送入导演台资产库</h3>
+          <button type="button" class="cs-btn xs" @click="importModalOpen = false">✕</button>
+        </div>
+
+        <div class="cs-section">
+          <label class="cs-label">目标导演项目</label>
+          <select v-model="importProjectId" class="cs-select" @change="onImportProjectChange">
+            <option v-for="p in directorProjects" :key="p.project_id" :value="p.project_id">
+              {{ p.title }} ({{ p.project_id }})
+            </option>
+          </select>
+        </div>
+
+        <div class="cs-section">
+          <label class="cs-label">目标项目 HDD 目录（自动拷贝定版图到 01_assets/）</label>
+          <div class="cs-dir-row">
+            <input
+              v-model="importProjectRoot"
+              type="text"
+              class="cs-input"
+              placeholder="例如 X:\AI_Projects\我的影片"
+            />
+            <button
+              type="button"
+              class="cs-btn sm"
+              :disabled="!bridgeOnline"
+              title="选择目标导演项目文件夹"
+              @click="pickImportProjectRoot"
+            >
+              📂
+            </button>
+          </div>
+        </div>
+
+        <div class="cs-section">
+          <label class="cs-label">认领方式</label>
+          <div class="cs-engine-grid">
+            <button
+              type="button"
+              class="cs-seg-btn"
+              :class="{ active: importMode === 'create' }"
+              @click="importMode = 'create'"
+            >
+              ➕ 作为新资产加入
+            </button>
+            <button
+              type="button"
+              class="cs-seg-btn"
+              :class="{ active: importMode === 'bind' }"
+              :disabled="importTargetAssets.length === 0"
+              @click="importMode = 'bind'"
+            >
+              🔗 绑定已有槽位 ({{ importTargetAssets.length }})
+            </button>
+          </div>
+        </div>
+
+        <template v-if="importMode === 'create'">
+          <div class="cs-two-col">
+            <div class="cs-section">
+              <label class="cs-label">资产类型</label>
+              <select v-model="importAssetType" class="cs-select" @change="refreshDefaultAssetId">
+                <option value="character">角色 (character)</option>
+                <option value="scene">场景 (scene)</option>
+                <option value="prop">道具 (prop)</option>
+              </select>
+            </div>
+            <div class="cs-section">
+              <label class="cs-label">资产 ID（英文/数字）</label>
+              <input v-model="importAssetId" type="text" class="cs-input" placeholder="char_01" />
+            </div>
+          </div>
+          <div class="cs-section">
+            <label class="cs-label">资产名称（中文）</label>
+            <input v-model="importAssetName" type="text" class="cs-input" placeholder="例如：白衣尖耳少女" />
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="cs-section">
+            <label class="cs-label">选择要绑定替换的现有资产槽位</label>
+            <select v-model="importBindAssetId" class="cs-select">
+              <option v-for="a in importTargetAssets" :key="a.asset_id" :value="a.asset_id">
+                [{{ a.type }}] {{ a.name || a.asset_id }} ({{ a.asset_id }})
+              </option>
+            </select>
+          </div>
+        </template>
+
+        <div class="cs-modal-footer">
+          <button type="button" class="cs-btn" @click="importModalOpen = false">取消</button>
+          <button
+            type="button"
+            class="cs-btn generate-btn"
+            style="width: auto; padding: 8px 18px; font-size: 13px"
+            :disabled="importingAsset || !importProjectId"
+            @click="confirmImportToDirectorAsset"
+          >
+            {{ importingAsset ? "拷贝定版中..." : "✓ 确认导入并定版" }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Fullscreen Lightbox -->
     <div v-if="lightboxOpen && selectedItem" class="cs-lightbox" @click="lightboxOpen = false">
       <img :src="mediaUrl(selectedItem.rel_path)" :alt="selectedItem.concept_id" @click.stop />
@@ -390,9 +505,11 @@ import {
   DEFAULT_COMFY_BRIDGE_URL,
   buildMediaUrl,
   loadSavedParentDir,
+  loadSavedProjectRoot,
   pingBridge,
   pollJobUntilDone,
   requestPickDirectory,
+  saveProjectRoot,
 } from "./comfyBridge";
 import {
   CONCEPT_RESOLUTION_PRESETS,
@@ -401,13 +518,27 @@ import {
   loadConceptFavorites,
   loadSavedConceptRoot,
   requestGenerateConcept,
+  requestImportConceptToAsset,
   requestListConcepts,
   saveConceptRoot,
   toggleConceptFavorite,
+  upsertConceptAssetIntoDirectorProject,
   type ConceptEngine,
   type ConceptItem,
 } from "./conceptBridge";
-import { sendPromptToDirector } from "./promptBridge";
+import {
+  consumePendingConceptPrompt,
+  sendPromptToDirector,
+  subscribeConceptPrompt,
+  type ConceptBridgePayload,
+} from "./promptBridge";
+import type { AssetType, ManifestAsset } from "./schema";
+import {
+  getActiveProjectId,
+  listProjects,
+  loadProjectSnapshot,
+  type ProjectSummary,
+} from "./storage";
 
 export default Vue.extend({
   name: "ConceptStudio",
@@ -447,6 +578,19 @@ export default Vue.extend({
       statusNoticeType: "info" as "info" | "ok" | "error",
       mediaCacheBust: Date.now(),
       lightboxOpen: false,
+      unsubscribeConceptPrompt: null as null | (() => void),
+      // 方式 A: 导入到导演台资产库弹窗状态
+      importModalOpen: false,
+      importingAsset: false,
+      directorProjects: [] as ProjectSummary[],
+      importProjectId: "",
+      importProjectRoot: "",
+      importMode: "create" as "create" | "bind",
+      importAssetType: "character" as AssetType,
+      importAssetId: "",
+      importAssetName: "",
+      importBindAssetId: "",
+      importTargetAssets: [] as ManifestAsset[],
     };
   },
   computed: {
@@ -483,12 +627,33 @@ export default Vue.extend({
     },
   },
   async mounted() {
+    const pending = consumePendingConceptPrompt();
+    if (pending) {
+      this.applyIncomingConceptPrompt(pending);
+    }
+    this.unsubscribeConceptPrompt = subscribeConceptPrompt((payload) => {
+      if (payload) {
+        const consumed = consumePendingConceptPrompt();
+        if (consumed) this.applyIncomingConceptPrompt(consumed);
+      }
+    });
     await this.checkBridge();
     if (this.bridgeOnline && this.conceptRoot.trim()) {
       await this.refreshGallery();
     }
   },
+  beforeDestroy() {
+    if (this.unsubscribeConceptPrompt) {
+      this.unsubscribeConceptPrompt();
+      this.unsubscribeConceptPrompt = null;
+    }
+  },
   methods: {
+    applyIncomingConceptPrompt(payload: ConceptBridgePayload) {
+      if (payload.promptZh) this.promptZh = payload.promptZh;
+      if (payload.promptEn) this.promptEn = payload.promptEn;
+      this.setNotice(`🎨 已接收来自「${payload.source}」的提示词，可直接点击「🚀 立即出图」！`, "ok");
+    },
     setNotice(msg: string, type: "info" | "ok" | "error" = "info") {
       this.statusNotice = msg;
       this.statusNoticeType = type;
@@ -709,6 +874,123 @@ export default Vue.extend({
       }
       this.$emit("switch-mode", "director");
     },
+    openImportModal(item: ConceptItem) {
+      const projects = listProjects();
+      this.directorProjects = projects;
+      const activeId = getActiveProjectId();
+      this.importProjectId =
+        (activeId && projects.some((p) => p.project_id === activeId) ? activeId : projects[0]?.project_id) || "";
+      this.importMode = "create";
+      this.importAssetType = "character";
+      const rawName = (item.prompt_zh || item.concept_id || "概念资产").trim().slice(0, 12);
+      this.importAssetName = rawName;
+      this.syncImportProjectContext();
+      this.refreshDefaultAssetId();
+      this.importModalOpen = true;
+    },
+    syncImportProjectContext() {
+      if (!this.importProjectId) {
+        this.importProjectRoot = "";
+        this.importTargetAssets = [];
+        this.importBindAssetId = "";
+        return;
+      }
+      const snap = loadProjectSnapshot(this.importProjectId);
+      const savedRoot = loadSavedProjectRoot(this.importProjectId);
+      this.importProjectRoot = savedRoot || (snap as any)?.local_project_root || "";
+      this.importTargetAssets = snap?.assets ? [...snap.assets] : [];
+      this.importBindAssetId = this.importTargetAssets[0]?.asset_id || "";
+      if (this.importMode === "bind" && this.importTargetAssets.length === 0) {
+        this.importMode = "create";
+      }
+    },
+    onImportProjectChange() {
+      this.syncImportProjectContext();
+      this.refreshDefaultAssetId();
+    },
+    refreshDefaultAssetId() {
+      const prefix =
+        this.importAssetType === "character" ? "char" : this.importAssetType === "scene" ? "scene" : "prop";
+      const existingIds = new Set(this.importTargetAssets.map((a) => a.asset_id));
+      let idx = 1;
+      while (existingIds.has(`${prefix}_${String(idx).padStart(2, "0")}`)) {
+        idx += 1;
+      }
+      this.importAssetId = `${prefix}_${String(idx).padStart(2, "0")}`;
+    },
+    async pickImportProjectRoot() {
+      try {
+        const res = await requestPickDirectory(
+          { initial_dir: this.importProjectRoot || loadSavedParentDir(), title: "选择目标导演项目的 HDD 目录" },
+          this.bridgeUrl,
+        );
+        if (!res.cancelled && res.selected_dir) {
+          this.importProjectRoot = res.selected_dir;
+          if (this.importProjectId) {
+            saveProjectRoot(this.importProjectId, this.importProjectRoot);
+          }
+        }
+      } catch (err) {
+        this.setNotice(`选择目录失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      }
+    },
+    async confirmImportToDirectorAsset() {
+      const item = this.selectedItem;
+      if (!item || !this.importProjectId) return;
+
+      const isBind = this.importMode === "bind" && Boolean(this.importBindAssetId);
+      const targetSlot = isBind
+        ? this.importTargetAssets.find((a) => a.asset_id === this.importBindAssetId)
+        : null;
+      const assetId = (targetSlot ? targetSlot.asset_id : this.importAssetId).trim().replace(/[^A-Za-z0-9_-]/g, "_");
+      if (!assetId) {
+        this.setNotice("请填写合法的英文/数字资产 ID。", "error");
+        return;
+      }
+
+      this.importingAsset = true;
+      try {
+        let approvedRelPath = `01_assets/${assetId}.png`;
+        if (this.bridgeOnline && this.importProjectRoot.trim() && this.conceptRoot.trim()) {
+          saveProjectRoot(this.importProjectId, this.importProjectRoot.trim());
+          const copyRes = await requestImportConceptToAsset(
+            {
+              conceptRoot: this.conceptRoot.trim(),
+              conceptRelPath: item.rel_path,
+              projectRoot: this.importProjectRoot.trim(),
+              assetId,
+            },
+            this.bridgeUrl,
+          );
+          approvedRelPath = copyRes.approved_rel_path;
+        }
+
+        const res = upsertConceptAssetIntoDirectorProject({
+          projectId: this.importProjectId,
+          mode: isBind ? "bind" : "create",
+          assetId,
+          name: targetSlot ? targetSlot.name || assetId : this.importAssetName.trim() || assetId,
+          type: targetSlot ? targetSlot.type : this.importAssetType,
+          prompt: item.prompt || "",
+          promptZh: item.prompt_zh || "",
+          approvedRelPath,
+        });
+
+        if (!res.ok) {
+          throw new Error(res.error || "写入导演项目失败");
+        }
+
+        this.importModalOpen = false;
+        this.setNotice(
+          `✅ 已将概念图导入并定版为导演台资产「${res.asset?.name || assetId}」(${assetId})！`,
+          "ok",
+        );
+      } catch (err) {
+        this.setNotice(`导入失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        this.importingAsset = false;
+      }
+    },
     async copyText(text: string) {
       try {
         await navigator.clipboard.writeText(text);
@@ -838,7 +1120,7 @@ export default Vue.extend({
 
 .cs-engine-card {
   text-align: left;
-  padding: 10px;
+  padding: 9px 10px;
   border-radius: 12px;
   border: 1px solid var(--pa-border);
   background: var(--pa-glass-card);
@@ -854,13 +1136,15 @@ export default Vue.extend({
   }
 
   .cs-engine-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
+    white-space: nowrap;
   }
   .cs-engine-sub {
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--pa-text-muted);
     margin-top: 3px;
+    line-height: 1.3;
   }
 }
 
@@ -953,6 +1237,47 @@ export default Vue.extend({
     background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(236, 72, 153, 0.32));
     border-color: rgba(167, 139, 250, 0.55);
   }
+  &.import-asset-btn {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(14, 165, 233, 0.32));
+    border-color: rgba(52, 211, 153, 0.55);
+    color: #ecfdf5;
+  }
+}
+
+.cs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.cs-modal {
+  width: min(480px, 95vw);
+  background: var(--pa-glass-modal);
+  border: 1px solid var(--pa-border-strong);
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    color: var(--pa-text-1);
+  }
+}
+
+.cs-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .cs-ref-strip {

@@ -504,6 +504,7 @@ export default Vue.extend({
     },
     mounted() {
         document.documentElement.setAttribute("data-theme", this.theme)
+        window.addEventListener("concept-open-with-prompt", this.onOpenConceptWithPrompt)
         window.addEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
         window.addEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
         window.addEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
@@ -514,6 +515,7 @@ export default Vue.extend({
         }
     },
     beforeDestroy() {
+        window.removeEventListener("concept-open-with-prompt", this.onOpenConceptWithPrompt)
         window.removeEventListener("director-open-with-prompt", this.onOpenDirectorWithPrompt)
         window.removeEventListener("director-open-assistant-refine", this.onOpenAssistantRefine)
         window.removeEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
@@ -523,6 +525,9 @@ export default Vue.extend({
             if (mode === "concept" || mode === "assistant" || mode === "director") {
                 this.activeMode = mode
             }
+        },
+        onOpenConceptWithPrompt() {
+            this.activeMode = "concept"
         },
         onOpenDirectorWithPrompt() {
             this.activeMode = "director"

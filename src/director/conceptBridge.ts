@@ -1,5 +1,6 @@
 import { DEFAULT_COMFY_BRIDGE_URL } from "./comfyBridge";
-import type { StorageLike } from "./storage";
+import type { AssetType, ManifestAsset } from "./schema";
+import { loadProjectSnapshot, saveProjectSnapshot, type StorageLike } from "./storage";
 
 export type ConceptEngine = "z_image_turbo" | "minimax_h3";
 
@@ -176,4 +177,115 @@ export async function requestListConcepts(
     throw new Error(data?.error || `HTTP ${resp.status}`);
   }
   return Array.isArray(data.items) ? (data.items as ConceptItem[]) : [];
+}
+
+export interface ImportConceptToAssetRequest {
+  conceptRoot: string;
+  conceptRelPath: string;
+  projectRoot: string;
+  assetId: string;
+}
+
+export interface ImportConceptToAssetResponse {
+  ok: boolean;
+  asset_id: string;
+  approved_rel_path: string;
+  candidate_rel_path: string;
+}
+
+export async function requestImportConceptToAsset(
+  req: ImportConceptToAssetRequest,
+  baseUrl: string = DEFAULT_COMFY_BRIDGE_URL,
+): Promise<ImportConceptToAssetResponse> {
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/director_bridge/import_concept_to_asset`;
+  const resp = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      concept_root: req.conceptRoot,
+      concept_rel_path: req.conceptRelPath,
+      project_root: req.projectRoot,
+      asset_id: req.assetId,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.error || `HTTP ${resp.status}`);
+  }
+  return data as ImportConceptToAssetResponse;
+}
+
+export interface UpsertConceptAssetInput {
+  projectId: string;
+  mode: "create" | "bind";
+  assetId: string;
+  name: string;
+  type: AssetType;
+  prompt: string;
+  promptZh: string;
+  approvedRelPath: string;
+  storage?: StorageLike;
+}
+
+export function upsertConceptAssetIntoDirectorProject(
+  input: UpsertConceptAssetInput,
+): { ok: boolean; asset?: ManifestAsset; error?: string } {
+  const safeId = String(input.assetId || "").trim().replace(/[^A-Za-z0-9_-]/g, "_");
+  if (!safeId) {
+    return { ok: false, error: "资产 ID 不能为空" };
+  }
+  const snap = loadProjectSnapshot(input.projectId, input.storage);
+  if (!snap) {
+    return { ok: false, error: `未找到目标导演项目 (${input.projectId})` };
+  }
+
+  const normalizedRel = input.approvedRelPath || `01_assets/${safeId}.png`;
+  const existingIdx = snap.assets.findIndex((a) => a.asset_id === safeId);
+  let finalAsset: ManifestAsset;
+
+  if (existingIdx >= 0) {
+    const prev = snap.assets[existingIdx];
+    finalAsset = {
+      ...prev,
+      name: input.name.trim() || prev.name || safeId,
+      type: input.type || prev.type,
+      status: "approved",
+      prompt: input.prompt.trim() || prev.prompt || "",
+      prompt_zh: input.promptZh.trim() || prev.prompt_zh || "",
+      prompt_zh_dirty: false,
+      output_rel_path: normalizedRel,
+      candidate_prefix: `01_assets/_candidates/${safeId}`,
+    };
+    snap.assets.splice(existingIdx, 1, finalAsset);
+  } else {
+    finalAsset = {
+      asset_id: safeId,
+      name: input.name.trim() || safeId,
+      type: input.type,
+      tier: "hero",
+      status: "approved",
+      prompt: input.prompt.trim(),
+      prompt_zh: input.promptZh.trim(),
+      prompt_zh_dirty: false,
+      output_rel_path: normalizedRel,
+      candidate_prefix: `01_assets/_candidates/${safeId}`,
+    };
+    snap.assets.push(finalAsset);
+  }
+
+  if (Array.isArray(snap.stale_asset_ids)) {
+    snap.stale_asset_ids = snap.stale_asset_ids.filter((id) => id !== safeId);
+  }
+
+  saveProjectSnapshot(snap as any, input.storage);
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(
+      new CustomEvent("director-asset-imported", {
+        detail: { projectId: input.projectId, assetId: safeId, approvedRelPath: normalizedRel },
+      }),
+    );
+  }
+
+  return { ok: true, asset: finalAsset };
 }

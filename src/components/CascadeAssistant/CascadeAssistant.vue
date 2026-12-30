@@ -1083,6 +1083,15 @@
                     <button
                         type="button"
                         class="send-director-btn"
+                        :disabled="!displayOutput && !chineseDescription"
+                        title="发送当前中/英文提示词到概念工作台直接出图"
+                        @click="doSendToConceptStudio"
+                    >
+                        <span>🎨 发送到概念工作台</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="send-director-btn"
                         :disabled="!displayOutput"
                         title="发送当前英文正向提示词到导演工作台"
                         @click="doSendToDirector"
@@ -1719,6 +1728,7 @@ import {
     cancelRefineSession,
     commitRefineBackToDirector,
     getActiveRefineSession,
+    sendPromptToConceptStudio,
     sendPromptToDirector,
     subscribeRefineSession,
     type RefineSession,
@@ -3515,6 +3525,17 @@ export default Vue.extend({
             this.copyTimer = setTimeout(() => {
                 this.justCopied = false
             }, 1800)
+        },
+        doSendToConceptStudio() {
+            const promptEn = (this.displayOutput || "").trim()
+            const promptZh = (this.chineseDescription || "").trim()
+            if (!promptEn && !promptZh) return
+            sendPromptToConceptStudio({
+                promptZh,
+                promptEn,
+                source: "词库助手",
+            })
+            this.showToast("🎨 已发送至概念工作台")
         },
         doSendToDirector() {
             const textToSend = this.displayOutput

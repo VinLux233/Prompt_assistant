@@ -9,7 +9,15 @@ import {
   toggleConceptFavorite,
   requestGenerateConcept,
   requestListConcepts,
+  requestImportConceptToAsset,
+  upsertConceptAssetIntoDirectorProject,
 } from '../conceptBridge';
+import {
+  sendPromptToConceptStudio,
+  consumePendingConceptPrompt,
+  subscribeConceptPrompt,
+} from '../promptBridge';
+import { createBlankProject, loadProjectSnapshot, saveProjectSnapshot } from '../storage';
 
 describe('v2.5 Concept Studio bridge helpers', () => {
   beforeEach(() => {
@@ -115,5 +123,88 @@ describe('v2.5 Concept Studio bridge helpers', () => {
     expect(items).toHaveLength(1);
     expect(items[0].concept_id).toBe('concept_001');
     expect(items[0].engine).toBe('z_image_turbo');
+  });
+
+  it('bridges prompts from CascadeAssistant to ConceptStudio via promptBridge', () => {
+    const seen: Array<{ promptZh: string; promptEn: string }> = [];
+    const unsub = subscribeConceptPrompt((p) => {
+      if (p) seen.push({ promptZh: p.promptZh, promptEn: p.promptEn });
+    });
+
+    const sent = sendPromptToConceptStudio({
+      promptZh: '白衣尖耳少女坐于青石台',
+      promptEn: 'A maiden with pointed ears sitting on a stone platform',
+      source: '词库助手',
+    });
+    expect(sent).not.toBeNull();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].promptZh).toContain('白衣尖耳少女');
+
+    const consumed = consumePendingConceptPrompt();
+    expect(consumed?.promptEn).toContain('pointed ears');
+    expect(consumePendingConceptPrompt()).toBeNull();
+    unsub();
+  });
+
+  it('imports concept image via bridge and upserts into Director project (create + bind modes)', async () => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url.endsWith('/director_bridge/import_concept_to_asset')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            asset_id: body.asset_id,
+            approved_rel_path: `01_assets/${body.asset_id}.png`,
+            candidate_rel_path: `01_assets/_candidates/${body.asset_id}/${body.asset_id}_0001.png`,
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await requestImportConceptToAsset({
+      conceptRoot: 'X:/Media/Concepts',
+      conceptRelPath: '01_assets/concept_001.png',
+      projectRoot: 'X:/Media/MyFilm',
+      assetId: 'char_elf',
+    });
+    expect(res.approved_rel_path).toBe('01_assets/char_elf.png');
+
+    // Create & save a Director project in localStorage and test both create & bind modes
+    const proj = createBlankProject('proj_test', '测试影片');
+    saveProjectSnapshot(proj);
+    const created = upsertConceptAssetIntoDirectorProject({
+      projectId: proj.project_id,
+      mode: 'create',
+      assetId: 'char_elf',
+      name: '白衣尖耳少女',
+      type: 'character',
+      prompt: 'A maiden with pointed ears',
+      promptZh: '白衣尖耳少女',
+      approvedRelPath: res.approved_rel_path,
+    });
+    expect(created.ok).toBe(true);
+    let snap = loadProjectSnapshot(proj.project_id);
+    expect(snap?.assets.some((a) => a.asset_id === 'char_elf' && a.status === 'approved')).toBe(true);
+
+    // Bind mode replaces existing slot without duplicating
+    const bound = upsertConceptAssetIntoDirectorProject({
+      projectId: proj.project_id,
+      mode: 'bind',
+      assetId: 'char_elf',
+      name: '白衣尖耳少女（精修版）',
+      type: 'character',
+      prompt: 'Refined H3 maiden',
+      promptZh: '白衣尖耳少女精修版',
+      approvedRelPath: '01_assets/char_elf.png',
+    });
+    expect(bound.ok).toBe(true);
+    snap = loadProjectSnapshot(proj.project_id);
+    const matching = snap?.assets.filter((a) => a.asset_id === 'char_elf') || [];
+    expect(matching).toHaveLength(1);
+    expect(matching[0].prompt).toBe('Refined H3 maiden');
   });
 });
