@@ -39,10 +39,18 @@
                     <button
                         type="button"
                         class="mode-btn"
+                        :class="{ active: activeMode === 'concept' }"
+                        @click="activeMode = 'concept'"
+                    >
+                        🎨 概念工作台
+                    </button>
+                    <button
+                        type="button"
+                        class="mode-btn"
                         :class="{ active: activeMode === 'assistant' }"
                         @click="activeMode = 'assistant'"
                     >
-                        提示词助手
+                        📚 词库助手
                     </button>
                     <button
                         type="button"
@@ -70,6 +78,7 @@
                     </button>
                 </div>
             </nav>
+            <ConceptStudio v-if="activeMode === 'concept'" @switch-mode="onSwitchMode" />
             <CascadeAssistant v-show="activeMode === 'assistant'" ref="cascade" />
             <DirectorWorkspace v-if="activeMode === 'director'" />
         </div>
@@ -480,6 +489,7 @@ body {
 <script lang="ts">
 import Vue from "vue"
 import vCascadeAssistant from "../../components/CascadeAssistant/CascadeAssistant.vue"
+import ConceptStudio from "../../director/ConceptStudio.vue"
 import DirectorWorkspace from "../../director/DirectorWorkspace.vue"
 
 export default Vue.extend({
@@ -487,7 +497,7 @@ export default Vue.extend({
         const savedTheme = localStorage.getItem("pa_theme") === "light" ? "light" : "dark"
         return {
             theme: savedTheme as "dark" | "light",
-            activeMode: "assistant" as "assistant" | "director",
+            activeMode: "concept" as "concept" | "assistant" | "director",
             brandClickCount: 0,
             brandClickTimer: null as any,
         }
@@ -509,6 +519,11 @@ export default Vue.extend({
         window.removeEventListener("director-commit-refine", this.onOpenDirectorWithPrompt)
     },
     methods: {
+        onSwitchMode(mode: "concept" | "assistant" | "director") {
+            if (mode === "concept" || mode === "assistant" || mode === "director") {
+                this.activeMode = mode
+            }
+        },
         onOpenDirectorWithPrompt() {
             this.activeMode = "director"
         },
@@ -537,6 +552,7 @@ export default Vue.extend({
     },
     components: {
         CascadeAssistant: vCascadeAssistant,
+        ConceptStudio,
         DirectorWorkspace,
     },
 })

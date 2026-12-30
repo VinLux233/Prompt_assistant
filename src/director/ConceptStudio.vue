@@ -1,0 +1,1312 @@
+<template>
+  <div class="concept-studio">
+    <!-- Left Column: Creation & Engine Controls -->
+    <aside class="cs-panel cs-left">
+      <div class="cs-section cs-bridge-bar">
+        <div class="cs-row-between">
+          <span class="cs-status-pill" :class="bridgeOnline ? 'online' : 'offline'">
+            <span class="cs-dot"></span>
+            {{ bridgeOnline ? "本机 ComfyUI 已连接" : "ComfyUI 未连接" }}
+          </span>
+          <button type="button" class="cs-btn xs" @click="checkBridge" :disabled="checkingBridge">
+            {{ checkingBridge ? "检测中..." : "🔄 检测" }}
+          </button>
+        </div>
+
+        <label class="cs-label">HDD 概念库目录（零写 C 盘）</label>
+        <div class="cs-dir-row">
+          <input
+            v-model="conceptRoot"
+            type="text"
+            class="cs-input"
+            placeholder="例如 X:\AI_Projects\_concept_studio"
+            @change="onRootManualChange"
+          />
+          <button
+            type="button"
+            class="cs-btn sm"
+            title="调用本机文件夹选择器"
+            :disabled="!bridgeOnline"
+            @click="pickConceptDirectory"
+          >
+            📂
+          </button>
+        </div>
+      </div>
+
+      <!-- Engine Switcher (Default: Z-Image-Turbo) -->
+      <div class="cs-section">
+        <label class="cs-label">生图引擎</label>
+        <div class="cs-engine-grid">
+          <button
+            type="button"
+            class="cs-engine-card"
+            :class="{ active: engine === 'z_image_turbo' }"
+            @click="engine = 'z_image_turbo'"
+          >
+            <div class="cs-engine-title">⚡ Z-Image-Turbo</div>
+            <div class="cs-engine-sub">~18秒极速狂抽 · 构图灵感</div>
+          </button>
+          <button
+            type="button"
+            class="cs-engine-card"
+            :class="{ active: engine === 'minimax_h3' }"
+            @click="engine = 'minimax_h3'"
+          >
+            <div class="cs-engine-title">🎨 MiniMax-H3</div>
+            <div class="cs-engine-sub">高精定稿 · 支持多图参考</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bilingual Prompt Area -->
+      <div class="cs-section">
+        <div class="cs-row-between">
+          <label class="cs-label">中文创意描述（可写中文）</label>
+          <div class="cs-inline-actions">
+            <button
+              type="button"
+              class="cs-btn xs"
+              :disabled="aiBusy || !promptZh.trim()"
+              @click="expandPromptWithAI"
+              title="使用已配置的 BYOK 大模型扩写画面细节"
+            >
+              {{ aiBusy ? "处理中..." : "✨ AI 扩写" }}
+            </button>
+            <button
+              type="button"
+              class="cs-btn xs primary-soft"
+              :disabled="aiBusy || !promptZh.trim()"
+              @click="translateZhToEnWithAI"
+              title="将中文描述编译为流畅英文电影级提示词"
+            >
+              🔄 译为英文
+            </button>
+          </div>
+        </div>
+        <textarea
+          v-model="promptZh"
+          class="cs-textarea"
+          rows="4"
+          placeholder="描述你想看的概念画面，例如：中式多层手工剪纸山峦日出，朱红飞檐与青绿层叠纸山，暖金丁达尔光穿透镜深..."
+        ></textarea>
+
+        <div class="cs-row-between" style="margin-top: 8px">
+          <label class="cs-label">英文生图提示词（发给 ComfyUI）</label>
+          <button
+            v-if="promptEn.trim()"
+            type="button"
+            class="cs-btn xs"
+            @click="copyText(promptEn)"
+          >
+            📋 复制
+          </button>
+        </div>
+        <textarea
+          v-model="promptEn"
+          class="cs-textarea mono"
+          rows="4"
+          placeholder="English prompt sent to ComfyUI (留空时若写了中文将直接透传中文给 Qwen3 编码器)"
+        ></textarea>
+      </div>
+
+      <!-- Resolution, Batch & Seed -->
+      <div class="cs-section">
+        <label class="cs-label">画幅与分辨率</label>
+        <select v-model="resolutionKey" class="cs-select">
+          <option v-for="p in resolutionPresets" :key="p.key" :value="p.key">
+            {{ p.label }}
+          </option>
+        </select>
+
+        <div class="cs-two-col" style="margin-top: 8px">
+          <div>
+            <label class="cs-label">连抽张数</label>
+            <div class="cs-seg">
+              <button
+                v-for="cnt in [1, 2, 4]"
+                :key="cnt"
+                type="button"
+                class="cs-seg-btn"
+                :class="{ active: batchCount === cnt }"
+                @click="batchCount = cnt"
+              >
+                {{ cnt }}张
+              </button>
+            </div>
+          </div>
+          <div>
+            <label class="cs-label">种子（留空随机）</label>
+            <input
+              v-model="seedInput"
+              type="text"
+              class="cs-input"
+              placeholder="随机"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Reference Images (MiniMax-H3 Only) -->
+      <div v-if="engine === 'minimax_h3'" class="cs-section">
+        <div class="cs-row-between">
+          <label class="cs-label">参考图（{{ refRelPaths.length }}/4）</label>
+          <button
+            v-if="refRelPaths.length > 0"
+            type="button"
+            class="cs-btn xs"
+            @click="refRelPaths = []"
+          >
+            清空
+          </button>
+        </div>
+        <div v-if="refRelPaths.length === 0" class="cs-hint-box">
+          点击右侧或画廊任意图上的「🖼 设为参考图」，即可用 MiniMax-H3 多图融合演化。
+        </div>
+        <div v-else class="cs-ref-strip">
+          <div v-for="(rel, idx) in refRelPaths" :key="rel" class="cs-ref-thumb">
+            <img :src="mediaUrl(rel)" :alt="rel" />
+            <button
+              type="button"
+              class="cs-ref-remove"
+              title="移除参考图"
+              @click="refRelPaths.splice(idx, 1)"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Generate Button -->
+      <div class="cs-footer-actions">
+        <button
+          v-if="!generating"
+          type="button"
+          class="cs-btn generate-btn"
+          :disabled="!canGenerate"
+          @click="runGenerateBatch"
+        >
+          🚀 立即出图（{{ engine === "z_image_turbo" ? "Z-Image 极速" : "MiniMax-H3" }} × {{ batchCount }}）
+        </button>
+        <button
+          v-else
+          type="button"
+          class="cs-btn danger-btn"
+          @click="abortRequested = true"
+        >
+          ⏹ 停止生成（{{ genCurrent }}/{{ genTotal }}）
+        </button>
+
+        <div class="cs-sub-links">
+          <button type="button" class="cs-link-btn" @click="$emit('switch-mode', 'assistant')">
+            📚 打开词库助手
+          </button>
+          <button type="button" class="cs-link-btn" @click="$emit('switch-mode', 'director')">
+            🎬 进入导演工作台
+          </button>
+        </div>
+      </div>
+
+      <div v-if="statusNotice" class="cs-notice" :class="statusNoticeType">
+        {{ statusNotice }}
+      </div>
+    </aside>
+
+    <!-- Center Column: Concept Gallery -->
+    <main class="cs-panel cs-center">
+      <div class="cs-gallery-header">
+        <div class="cs-gallery-title">
+          <h3>🎨 概念画廊</h3>
+          <span class="cs-count-badge">{{ filteredItems.length }} / {{ items.length }} 张</span>
+        </div>
+        <div class="cs-filter-bar">
+          <button
+            type="button"
+            class="cs-chip"
+            :class="{ active: filterMode === 'all' }"
+            @click="filterMode = 'all'"
+          >
+            全部
+          </button>
+          <button
+            type="button"
+            class="cs-chip"
+            :class="{ active: filterMode === 'fav' }"
+            @click="filterMode = 'fav'"
+          >
+            ★ 收藏 ({{ favorites.length }})
+          </button>
+          <button
+            type="button"
+            class="cs-chip"
+            :class="{ active: filterMode === 'z_image_turbo' }"
+            @click="filterMode = 'z_image_turbo'"
+          >
+            ⚡ Z-Image
+          </button>
+          <button
+            type="button"
+            class="cs-chip"
+            :class="{ active: filterMode === 'minimax_h3' }"
+            @click="filterMode = 'minimax_h3'"
+          >
+            🎨 H3
+          </button>
+          <button
+            type="button"
+            class="cs-btn xs"
+            :disabled="!bridgeOnline || !conceptRoot.trim() || loadingGallery"
+            @click="refreshGallery"
+          >
+            {{ loadingGallery ? "刷新中..." : "🔄 刷新" }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="generating" class="cs-progress-banner">
+        <div class="cs-spinner"></div>
+        <span>
+          正在使用 <strong>{{ engine === "z_image_turbo" ? "Z-Image-Turbo" : "MiniMax-H3" }}</strong>
+          渲染第 {{ genCurrent }} / {{ genTotal }} 张概念图...
+        </span>
+      </div>
+
+      <div v-if="!conceptRoot.trim()" class="cs-empty">
+        <div class="cs-empty-icon">📂</div>
+        <p>请先在左侧选择一个 HDD 概念库目录，所有出图与提示词元数据将自动保存在本地硬盘。</p>
+      </div>
+      <div v-else-if="filteredItems.length === 0" class="cs-empty">
+        <div class="cs-empty-icon">✨</div>
+        <p>当前画廊暂无概念图。在左侧输入灵感描述，点击「🚀 立即出图」即可约 18 秒出图！</p>
+      </div>
+      <div v-else class="cs-gallery-grid">
+        <div
+          v-for="item in filteredItems"
+          :key="item.concept_id"
+          class="cs-card"
+          :class="{ selected: selectedId === item.concept_id }"
+          @click="selectedId = item.concept_id"
+        >
+          <div class="cs-card-media">
+            <img :src="mediaUrl(item.rel_path)" :alt="item.concept_id" loading="lazy" />
+            <span class="cs-engine-badge" :class="item.engine">
+              {{ item.engine === "minimax_h3" ? "H3" : item.engine === "z_image_turbo" ? "Z-Turbo" : "IMG" }}
+            </span>
+            <button
+              type="button"
+              class="cs-fav-btn"
+              :class="{ active: isFav(item.concept_id) }"
+              title="收藏 / 取消收藏"
+              @click.stop="onToggleFav(item.concept_id)"
+            >
+              {{ isFav(item.concept_id) ? "★" : "☆" }}
+            </button>
+          </div>
+          <div class="cs-card-foot">
+            <div class="cs-card-text">
+              {{ item.prompt_zh || item.prompt || item.concept_id }}
+            </div>
+            <div class="cs-card-meta">
+              <span>{{ item.width && item.height ? `${item.width}×${item.height}` : "" }}</span>
+              <span>#{{ item.seed || "-" }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Column: Inspector & Handoff -->
+    <aside class="cs-panel cs-right">
+      <div v-if="!selectedItem" class="cs-empty">
+        <div class="cs-empty-icon">🔍</div>
+        <p>点击画廊中的任意一张概念图，在这里查看大图、对比参数、换 H3 精修或送入导演工作台。</p>
+      </div>
+      <template v-else>
+        <div class="cs-inspector-preview" @click="lightboxOpen = true" title="点击放大查看">
+          <img :src="mediaUrl(selectedItem.rel_path)" :alt="selectedItem.concept_id" />
+        </div>
+
+        <div class="cs-meta-pills">
+          <span class="cs-meta-pill">
+            {{ selectedItem.engine === "minimax_h3" ? "🎨 MiniMax-H3" : "⚡ Z-Image-Turbo" }}
+          </span>
+          <span v-if="selectedItem.width && selectedItem.height" class="cs-meta-pill">
+            {{ selectedItem.width }}×{{ selectedItem.height }}
+          </span>
+          <span v-if="selectedItem.seed" class="cs-meta-pill">Seed {{ selectedItem.seed }}</span>
+        </div>
+
+        <div class="cs-inspector-block" v-if="selectedItem.prompt_zh">
+          <div class="cs-row-between">
+            <label class="cs-label">中文描述</label>
+            <button type="button" class="cs-btn xs" @click="copyText(selectedItem.prompt_zh)">复制</button>
+          </div>
+          <div class="cs-readonly-box">{{ selectedItem.prompt_zh }}</div>
+        </div>
+
+        <div class="cs-inspector-block" v-if="selectedItem.prompt">
+          <div class="cs-row-between">
+            <label class="cs-label">英文提示词</label>
+            <button type="button" class="cs-btn xs" @click="copyText(selectedItem.prompt)">复制</button>
+          </div>
+          <div class="cs-readonly-box mono">{{ selectedItem.prompt }}</div>
+        </div>
+
+        <div class="cs-inspector-actions">
+          <button type="button" class="cs-btn full" @click="loadItemIntoEditor(selectedItem)">
+            📋 载入提示词到左侧微调
+          </button>
+          <button
+            type="button"
+            class="cs-btn full primary-soft"
+            :disabled="generating || !bridgeOnline"
+            @click="refineItemWithH3(selectedItem)"
+          >
+            🎨 同词换 MiniMax-H3 高精重绘
+          </button>
+          <button type="button" class="cs-btn full" @click="addAsReference(selectedItem)">
+            🖼 设为参考图继续演化（H3）
+          </button>
+          <button type="button" class="cs-btn full director-btn" @click="handoffToDirector(selectedItem)">
+            🎬 送入导演工作台立项
+          </button>
+        </div>
+      </template>
+    </aside>
+
+    <!-- Fullscreen Lightbox -->
+    <div v-if="lightboxOpen && selectedItem" class="cs-lightbox" @click="lightboxOpen = false">
+      <img :src="mediaUrl(selectedItem.rel_path)" :alt="selectedItem.concept_id" @click.stop />
+      <button type="button" class="cs-lightbox-close" @click="lightboxOpen = false">✕</button>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import Vue from "vue";
+import { isAIConfigured, loadAIConfig } from "../services/nlEngineService";
+import {
+  DEFAULT_COMFY_BRIDGE_URL,
+  buildMediaUrl,
+  loadSavedParentDir,
+  pingBridge,
+  pollJobUntilDone,
+  requestPickDirectory,
+} from "./comfyBridge";
+import {
+  CONCEPT_RESOLUTION_PRESETS,
+  DEFAULT_CONCEPT_ENGINE,
+  buildConceptId,
+  loadConceptFavorites,
+  loadSavedConceptRoot,
+  requestGenerateConcept,
+  requestListConcepts,
+  saveConceptRoot,
+  toggleConceptFavorite,
+  type ConceptEngine,
+  type ConceptItem,
+} from "./conceptBridge";
+import { sendPromptToDirector } from "./promptBridge";
+
+export default Vue.extend({
+  name: "ConceptStudio",
+  data() {
+    let initialRoot = loadSavedConceptRoot();
+    if (!initialRoot) {
+      const parentDir = loadSavedParentDir();
+      if (parentDir) {
+        const sep = parentDir.includes("\\") ? "\\" : "/";
+        initialRoot = `${parentDir.replace(/[\\/]+$/, "")}${sep}_concept_studio`;
+      }
+    }
+    return {
+      bridgeUrl: DEFAULT_COMFY_BRIDGE_URL,
+      bridgeOnline: false,
+      checkingBridge: false,
+      conceptRoot: initialRoot,
+      engine: DEFAULT_CONCEPT_ENGINE as ConceptEngine,
+      promptZh: "",
+      promptEn: "",
+      resolutionKey: CONCEPT_RESOLUTION_PRESETS[0].key as string,
+      resolutionPresets: CONCEPT_RESOLUTION_PRESETS,
+      batchCount: 1 as number,
+      seedInput: "",
+      refRelPaths: [] as string[],
+      items: [] as ConceptItem[],
+      favorites: loadConceptFavorites(),
+      filterMode: "all" as "all" | "fav" | "z_image_turbo" | "minimax_h3",
+      selectedId: "",
+      loadingGallery: false,
+      generating: false,
+      abortRequested: false,
+      genCurrent: 0,
+      genTotal: 0,
+      aiBusy: false,
+      statusNotice: "",
+      statusNoticeType: "info" as "info" | "ok" | "error",
+      mediaCacheBust: Date.now(),
+      lightboxOpen: false,
+    };
+  },
+  computed: {
+    activePreset(): (typeof CONCEPT_RESOLUTION_PRESETS)[number] {
+      return (
+        CONCEPT_RESOLUTION_PRESETS.find((p) => p.key === this.resolutionKey) ||
+        CONCEPT_RESOLUTION_PRESETS[0]
+      );
+    },
+    effectivePrompt(): string {
+      return (this.promptEn.trim() || this.promptZh.trim());
+    },
+    canGenerate(): boolean {
+      return (
+        this.bridgeOnline &&
+        !this.generating &&
+        Boolean(this.conceptRoot.trim()) &&
+        Boolean(this.effectivePrompt)
+      );
+    },
+    filteredItems(): ConceptItem[] {
+      if (this.filterMode === "fav") {
+        const favSet = new Set(this.favorites);
+        return this.items.filter((it) => favSet.has(it.concept_id));
+      }
+      if (this.filterMode === "z_image_turbo" || this.filterMode === "minimax_h3") {
+        return this.items.filter((it) => it.engine === this.filterMode);
+      }
+      return this.items;
+    },
+    selectedItem(): ConceptItem | null {
+      if (!this.selectedId) return null;
+      return this.items.find((it) => it.concept_id === this.selectedId) || null;
+    },
+  },
+  async mounted() {
+    await this.checkBridge();
+    if (this.bridgeOnline && this.conceptRoot.trim()) {
+      await this.refreshGallery();
+    }
+  },
+  methods: {
+    setNotice(msg: string, type: "info" | "ok" | "error" = "info") {
+      this.statusNotice = msg;
+      this.statusNoticeType = type;
+    },
+    mediaUrl(relPath: string): string {
+      return buildMediaUrl(this.conceptRoot, relPath, this.bridgeUrl, this.mediaCacheBust);
+    },
+    isFav(conceptId: string): boolean {
+      return this.favorites.includes(conceptId);
+    },
+    onToggleFav(conceptId: string) {
+      this.favorites = toggleConceptFavorite(conceptId);
+    },
+    onRootManualChange() {
+      saveConceptRoot(this.conceptRoot);
+      if (this.bridgeOnline && this.conceptRoot.trim()) {
+        this.refreshGallery();
+      }
+    },
+    async checkBridge() {
+      this.checkingBridge = true;
+      try {
+        const res = await pingBridge(this.bridgeUrl);
+        this.bridgeOnline = res.online;
+        if (!res.online) {
+          this.setNotice("未检测到本机 ComfyUI (127.0.0.1:8188)，请先启动 ComfyUI Desktop。", "error");
+        } else if (this.statusNoticeType === "error") {
+          this.statusNotice = "";
+        }
+      } finally {
+        this.checkingBridge = false;
+      }
+    },
+    async pickConceptDirectory() {
+      try {
+        const res = await requestPickDirectory(
+          { initial_dir: this.conceptRoot || loadSavedParentDir(), title: "选择概念库保存目录 (建议 HDD)" },
+          this.bridgeUrl,
+        );
+        if (!res.cancelled && res.selected_dir) {
+          this.conceptRoot = res.selected_dir;
+          saveConceptRoot(this.conceptRoot);
+          await this.refreshGallery();
+          this.setNotice(`已绑定概念库目录：${this.conceptRoot}`, "ok");
+        }
+      } catch (err) {
+        this.setNotice(`目录选择失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      }
+    },
+    async refreshGallery() {
+      if (!this.conceptRoot.trim()) return;
+      this.loadingGallery = true;
+      try {
+        const list = await requestListConcepts(this.conceptRoot.trim(), this.bridgeUrl);
+        this.items = list;
+        this.mediaCacheBust = Date.now();
+        if (!this.selectedId && list.length > 0) {
+          this.selectedId = list[0].concept_id;
+        }
+      } catch (err) {
+        this.setNotice(`刷新画廊失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        this.loadingGallery = false;
+      }
+    },
+    async callByokChat(systemPrompt: string, userPrompt: string): Promise<string> {
+      const cfg = loadAIConfig();
+      if (!isAIConfigured(cfg)) {
+        throw new Error("请先在「导演工作台」右上角配置 BYOK AI 模型 API Key");
+      }
+      const baseUrl = cfg.baseUrl.replace(/\/+$/, "");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (cfg.apiKey && cfg.apiKey.trim()) {
+        headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+      }
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: cfg.model,
+          temperature: 0.7,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data?.error?.message || `AI HTTP ${resp.status}`);
+      }
+      const text = String(data?.choices?.[0]?.message?.content || "").trim();
+      if (!text) throw new Error("AI 返回空内容");
+      return text;
+    },
+    async expandPromptWithAI() {
+      if (!this.promptZh.trim()) return;
+      this.aiBusy = true;
+      try {
+        const expanded = await this.callByokChat(
+          "你是电影概念艺术总监。请把用户的简短中文画面想法扩写为 80-150 字极具画面感、材质纹理、光影层次与构图景深的中文描述，直接输出正文，不要加标题或解释。",
+          this.promptZh.trim(),
+        );
+        this.promptZh = expanded;
+        this.setNotice("✨ 已扩写中文画面细节，点击「🔄 译为英文」或直接出图。", "ok");
+      } catch (err) {
+        this.setNotice(err instanceof Error ? err.message : String(err), "error");
+      } finally {
+        this.aiBusy = false;
+      }
+    },
+    async translateZhToEnWithAI() {
+      if (!this.promptZh.trim()) return;
+      this.aiBusy = true;
+      try {
+        const en = await this.callByokChat(
+          "You are a cinematic concept art prompt engineer. Translate and adapt the user's Chinese visual description into a single fluent, richly detailed English natural-language paragraph suitable for high-end diffusion models (Z-Image-Turbo / MiniMax-H3). Preserve composition, material, lighting, and atmosphere. Output ONLY the English paragraph, no markdown or labels.",
+          this.promptZh.trim(),
+        );
+        this.promptEn = en;
+        this.setNotice("🔄 已编译为英文自然段提示词。", "ok");
+      } catch (err) {
+        this.setNotice(err instanceof Error ? err.message : String(err), "error");
+      } finally {
+        this.aiBusy = false;
+      }
+    },
+    async runGenerateBatch() {
+      if (!this.canGenerate) return;
+      saveConceptRoot(this.conceptRoot);
+      this.generating = true;
+      this.abortRequested = false;
+      this.genTotal = this.batchCount;
+      this.genCurrent = 0;
+
+      const parsedSeed = this.seedInput.trim() ? Number.parseInt(this.seedInput.trim(), 10) : NaN;
+      const baseSeed = Number.isFinite(parsedSeed) && parsedSeed >= 0 ? parsedSeed : null;
+
+      try {
+        for (let i = 0; i < this.batchCount; i++) {
+          if (this.abortRequested) {
+            this.setNotice(`已停止生成（已完成 ${i}/${this.batchCount} 张）`, "info");
+            break;
+          }
+          this.genCurrent = i + 1;
+          const conceptId = buildConceptId(this.engine, i);
+          const seed = baseSeed !== null ? baseSeed + i : Math.floor(1 + Math.random() * 2147483640);
+          const submitted = await requestGenerateConcept(
+            {
+              conceptRoot: this.conceptRoot.trim(),
+              conceptId,
+              engine: this.engine,
+              prompt: this.effectivePrompt,
+              promptZh: this.promptZh.trim(),
+              width: this.activePreset.width,
+              height: this.activePreset.height,
+              seed,
+              refRelPaths: this.engine === "minimax_h3" ? [...this.refRelPaths] : [],
+            },
+            this.bridgeUrl,
+          );
+
+          const job = await pollJobUntilDone(submitted.prompt_id, {
+            baseUrl: this.bridgeUrl,
+            intervalMs: 1200,
+            shouldAbort: () => this.abortRequested,
+          });
+
+          if (job.status === "aborted") {
+            this.setNotice(`已中止等待（已完成 ${i}/${this.batchCount} 张）`, "info");
+            break;
+          }
+          if (job.status !== "done") {
+            throw new Error(job.error || `渲染失败 (${job.status})`);
+          }
+
+          await this.refreshGallery();
+          this.selectedId = conceptId;
+        }
+        if (!this.abortRequested) {
+          this.setNotice(`✅ 已完成 ${this.batchCount} 张概念图渲染！`, "ok");
+        }
+      } catch (err) {
+        this.setNotice(`出图失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        this.generating = false;
+      }
+    },
+    loadItemIntoEditor(item: ConceptItem) {
+      if (item.prompt_zh) this.promptZh = item.prompt_zh;
+      if (item.prompt) this.promptEn = item.prompt;
+      if (item.seed) this.seedInput = String(item.seed);
+      this.setNotice(`已载入 ${item.concept_id} 的提示词与种子到左侧。`, "ok");
+    },
+    async refineItemWithH3(item: ConceptItem) {
+      this.engine = "minimax_h3";
+      this.promptZh = item.prompt_zh || this.promptZh;
+      this.promptEn = item.prompt || this.promptEn;
+      this.seedInput = item.seed ? String(item.seed) : "";
+      this.batchCount = 1;
+      await this.$nextTick();
+      await this.runGenerateBatch();
+    },
+    addAsReference(item: ConceptItem) {
+      this.engine = "minimax_h3";
+      if (!this.refRelPaths.includes(item.rel_path)) {
+        if (this.refRelPaths.length >= 4) {
+          this.refRelPaths.shift();
+        }
+        this.refRelPaths.push(item.rel_path);
+      }
+      this.setNotice(`已将 ${item.concept_id} 加入 MiniMax-H3 参考图列表。`, "ok");
+    },
+    handoffToDirector(item: ConceptItem) {
+      const text = item.prompt_zh || item.prompt;
+      if (text) {
+        sendPromptToDirector(text, "概念工作台");
+      }
+      this.$emit("switch-mode", "director");
+    },
+    async copyText(text: string) {
+      try {
+        await navigator.clipboard.writeText(text);
+        this.setNotice("已复制到剪贴板。", "ok");
+      } catch {
+        this.setNotice("复制失败，请手动选中复制。", "error");
+      }
+    },
+  },
+});
+</script>
+
+<style lang="scss" scoped>
+.concept-studio {
+  display: grid;
+  grid-template-columns: 360px 1fr 340px;
+  gap: 12px;
+  height: calc(100vh - 68px);
+  padding: 10px 14px 14px;
+  box-sizing: border-box;
+  color: var(--pa-text-2);
+
+  @media (max-width: 1180px) {
+    grid-template-columns: 320px 1fr;
+    height: auto;
+    min-height: calc(100vh - 68px);
+  }
+}
+
+.cs-panel {
+  background: var(--pa-glass-island);
+  border: 1px solid var(--pa-border);
+  border-radius: 16px;
+  backdrop-filter: blur(18px);
+  box-shadow: var(--pa-shadow-island);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 14px;
+  gap: 12px;
+}
+
+.cs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cs-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cs-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pa-text-muted);
+}
+
+.cs-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-pill);
+
+  .cs-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+  }
+
+  &.online {
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.35);
+    .cs-dot {
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+    }
+  }
+}
+
+.cs-dir-row {
+  display: flex;
+  gap: 6px;
+}
+
+.cs-input,
+.cs-select,
+.cs-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--pa-glass-input);
+  border: 1px solid var(--pa-border);
+  border-radius: 10px;
+  color: var(--pa-text-1);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  outline: none;
+
+  &:focus {
+    border-color: rgba(56, 189, 248, 0.65);
+  }
+}
+
+.cs-textarea {
+  resize: vertical;
+  line-height: 1.5;
+  &.mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+  }
+}
+
+.cs-engine-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cs-engine-card {
+  text-align: left;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-card);
+  color: var(--pa-text-2);
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  &.active {
+    background: var(--pa-pill-sel-bg);
+    border-color: var(--pa-pill-sel-border);
+    box-shadow: var(--pa-pill-sel-glow);
+    color: var(--pa-pill-sel-text);
+  }
+
+  .cs-engine-title {
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .cs-engine-sub {
+    font-size: 11px;
+    color: var(--pa-text-muted);
+    margin-top: 3px;
+  }
+}
+
+.cs-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cs-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.cs-seg-btn {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-2);
+  font-size: 12px;
+  cursor: pointer;
+  &.active {
+    background: var(--pa-pill-sel-bg);
+    border-color: var(--pa-pill-sel-border);
+    color: var(--pa-pill-sel-text);
+    font-weight: 600;
+  }
+}
+
+.cs-inline-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.cs-btn {
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-1);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--pa-glass-pill-hover);
+    border-color: rgba(56, 189, 248, 0.5);
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  &.xs {
+    padding: 3px 8px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+  &.sm {
+    padding: 6px 10px;
+  }
+  &.full {
+    width: 100%;
+    text-align: center;
+  }
+  &.primary-soft {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  &.generate-btn {
+    width: 100%;
+    padding: 11px 14px;
+    font-size: 14px;
+    background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+    border: none;
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(14, 165, 233, 0.35);
+  }
+  &.danger-btn {
+    width: 100%;
+    padding: 11px 14px;
+    font-size: 14px;
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.6);
+    color: #fecaca;
+  }
+  &.director-btn {
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(236, 72, 153, 0.32));
+    border-color: rgba(167, 139, 250, 0.55);
+  }
+}
+
+.cs-ref-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.cs-ref-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--pa-border);
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .cs-ref-remove {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+  }
+}
+
+.cs-hint-box {
+  font-size: 11.5px;
+  color: var(--pa-text-muted);
+  background: var(--pa-glass-card);
+  border: 1px dashed var(--pa-border);
+  border-radius: 8px;
+  padding: 8px;
+  line-height: 1.45;
+}
+
+.cs-footer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.cs-sub-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cs-link-btn {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--pa-border-subtle);
+  background: transparent;
+  color: var(--pa-text-muted);
+  cursor: pointer;
+  &:hover {
+    color: var(--pa-text-1);
+    background: var(--pa-glass-pill);
+  }
+}
+
+.cs-notice {
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--pa-border);
+  &.ok {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #6ee7b7;
+  }
+  &.error {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+  }
+}
+
+.cs-gallery-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cs-gallery-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    color: var(--pa-text-1);
+  }
+}
+
+.cs-count-badge {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-muted);
+}
+
+.cs-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cs-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+  &.active {
+    background: var(--pa-pill-sel-bg);
+    border-color: var(--pa-pill-sel-border);
+    color: var(--pa-pill-sel-text);
+  }
+}
+
+.cs-progress-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  font-size: 12.5px;
+}
+
+.cs-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.3);
+  border-top-color: #38bdf8;
+  animation: cs-spin 0.8s linear infinite;
+}
+
+@keyframes cs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cs-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.cs-card {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-card);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    border-color: rgba(56, 189, 248, 0.5);
+  }
+  &.selected {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+  }
+}
+
+.cs-card-media {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: rgba(0, 0, 0, 0.3);
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.cs-engine-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #38bdf8;
+  &.minimax_h3 {
+    color: #c084fc;
+  }
+}
+
+.cs-fav-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 13px;
+  &.active {
+    color: #facc15;
+  }
+}
+
+.cs-card-foot {
+  padding: 8px 10px;
+}
+
+.cs-card-text {
+  font-size: 12px;
+  color: var(--pa-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.cs-card-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: var(--pa-text-muted);
+}
+
+.cs-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--pa-text-muted);
+  max-width: 300px;
+  font-size: 13px;
+  line-height: 1.6;
+  .cs-empty-icon {
+    font-size: 32px;
+    margin-bottom: 8px;
+  }
+}
+
+.cs-inspector-preview {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--pa-border);
+  background: rgba(0, 0, 0, 0.35);
+  cursor: zoom-in;
+  img {
+    width: 100%;
+    max-height: 280px;
+    object-fit: contain;
+    display: block;
+  }
+}
+
+.cs-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cs-meta-pill {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pa-glass-pill);
+  border: 1px solid var(--pa-border-subtle);
+  color: var(--pa-text-3);
+}
+
+.cs-inspector-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cs-readonly-box {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--pa-glass-input);
+  border: 1px solid var(--pa-border-subtle);
+  max-height: 120px;
+  overflow-y: auto;
+  word-break: break-word;
+  &.mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+}
+
+.cs-inspector-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.cs-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  img {
+    max-width: 92vw;
+    max-height: 90vh;
+    border-radius: 12px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  }
+  .cs-lightbox-close {
+    position: fixed;
+    top: 20px;
+    right: 24px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(15, 23, 42, 0.85);
+    color: #fff;
+    font-size: 18px;
+    cursor: pointer;
+  }
+}
+</style>
