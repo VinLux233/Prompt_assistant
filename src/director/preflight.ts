@@ -435,6 +435,154 @@ export function autoBindClipRefAssets(
   return { boundCount, undoSnapshot };
 }
 
+export interface SplitMultiShotResult {
+  splitCount: number;
+  addedClipCount: number;
+  undoSnapshot: PreflightUndoSnapshot;
+}
+
+const MULTI_SHOT_TAG_RE = /\[Shot\s*2\]/i;
+const SHOT_SPLIT_RE = /\[Shot\s*\d+\]\s*/gi;
+
+function splitH3PromptIntoSingleShots(rawPrompt: string): string[] {
+  const text = (rawPrompt || "").trim();
+  const hasH3Headers =
+    text.includes("integrated_multimodal_description:") &&
+    text.includes("overall_soundscape:") &&
+    text.includes("non_diegetic_music:");
+
+  if (!hasH3Headers) {
+    const parts = text
+      .split(SHOT_SPLIT_RE)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length >= 2 ? parts : [text];
+  }
+
+  const descIdx = text.indexOf("integrated_multimodal_description:");
+  const soundIdx = text.indexOf("overall_soundscape:");
+  const musicIdx = text.indexOf("non_diegetic_music:");
+
+  const descBody = text
+    .slice(descIdx + "integrated_multimodal_description:".length, soundIdx)
+    .trim();
+  const tailSections = text.slice(soundIdx).trim();
+
+  // Preserve any leading [Visual Style: ...] line if present before [Shot 1]
+  const stylePrefixMatch = /^(\[Visual Style:[^\]]*\])\s*/i.exec(descBody);
+  const stylePrefix = stylePrefixMatch ? `${stylePrefixMatch[1]}\n` : "";
+  const bodyWithoutStyle = stylePrefixMatch ? descBody.slice(stylePrefixMatch[0].length) : descBody;
+
+  const shotSegments = bodyWithoutStyle
+    .split(SHOT_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (shotSegments.length < 2 || musicIdx < 0) {
+    return [text];
+  }
+
+  return shotSegments.map(
+    (seg) => `integrated_multimodal_description:\n${stylePrefix}${seg}\n${tailSections}`,
+  );
+}
+
+function splitZhPromptForShots(rawZh: string | undefined, count: number): string[] {
+  const zh = (rawZh || "").trim();
+  if (!zh || count <= 1) return Array(count).fill(zh);
+  const parts = zh
+    .split(/(?:[;；。\n]?\s*(?:\[Shot\s*\d+\]|镜头\s*\d+\s*[:：]?))/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length >= count) {
+    return parts.slice(0, count);
+  }
+  return Array.from({ length: count }, (_, idx) => `${zh}（拆镜 ${idx + 1}/${count}）`);
+}
+
+export function splitMultiShotLongClips(state: DirectorWorkspaceState): SplitMultiShotResult {
+  const undoSnapshot: PreflightUndoSnapshot = {
+    actionLabel: "一键拆分多镜长镜头",
+    clips: deepCloneClips(state.clips),
+  };
+
+  const usedIds = new Set(state.clips.map((c) => c.clip_id));
+  const nextClips: DirectorClip[] = [];
+  const staleToAdd: string[] = [];
+  let splitCount = 0;
+  let addedClipCount = 0;
+
+  for (const clip of state.clips) {
+    const isMultiShotLong =
+      clip.frames >= 141 && MULTI_SHOT_TAG_RE.test(clip.prompt || "");
+    if (!isMultiShotLong) {
+      nextClips.push(clip);
+      continue;
+    }
+
+    const splitPrompts = splitH3PromptIntoSingleShots(clip.prompt || "");
+    if (splitPrompts.length < 2) {
+      // Fallback: shorten frames cleanly to 124f if [Shot 2] couldn't be cleanly segmented
+      clip.frames = 124;
+      clip.prompt = (clip.prompt || "").replace(/\[Shot\s*2\]/gi, "");
+      nextClips.push(clip);
+      staleToAdd.push(clip.clip_id);
+      splitCount += 1;
+      continue;
+    }
+
+    const perClipFrames = snapTo17kPlus5(
+      Math.max(73, Math.min(124, Math.round(clip.frames / splitPrompts.length))),
+      73,
+    );
+    const zhParts = splitZhPromptForShots(clip.prompt_zh, splitPrompts.length);
+
+    splitPrompts.forEach((promptText, idx) => {
+      if (idx === 0) {
+        const updatedFirst: DirectorClip = {
+          ...clip,
+          frames: perClipFrames,
+          prompt: promptText,
+          ...(zhParts[0] ? { prompt_zh: zhParts[0] } : {}),
+        };
+        nextClips.push(updatedFirst);
+        staleToAdd.push(updatedFirst.clip_id);
+      } else {
+        const suffixChar = String.fromCharCode(97 + idx); // b, c, d...
+        let candidateId = `${clip.clip_id}_${suffixChar}`;
+        let counter = 2;
+        while (usedIds.has(candidateId)) {
+          candidateId = `${clip.clip_id}_${suffixChar}${counter}`;
+          counter += 1;
+        }
+        usedIds.add(candidateId);
+        const cloned: DirectorClip = {
+          ...JSON.parse(JSON.stringify(clip)),
+          clip_id: candidateId,
+          frames: perClipFrames,
+          prompt: promptText,
+          ...(zhParts[idx] ? { prompt_zh: zhParts[idx] } : {}),
+          previz_rel_path: `03_previz/${candidateId}.mp4`,
+          final_rel_path: `04_final_shots/${candidateId}.mp4`,
+        };
+        nextClips.push(cloned);
+        staleToAdd.push(candidateId);
+        addedClipCount += 1;
+      }
+    });
+    splitCount += 1;
+  }
+
+  if (splitCount > 0) {
+    state.clips = nextClips;
+    const nextStale = new Set(state.stale_clip_ids || []);
+    staleToAdd.forEach((id) => nextStale.add(id));
+    state.stale_clip_ids = Array.from(nextStale);
+  }
+
+  return { splitCount, addedClipCount, undoSnapshot };
+}
+
 export function restorePreflightUndo(
   state: DirectorWorkspaceState,
   snapshot: PreflightUndoSnapshot | null,

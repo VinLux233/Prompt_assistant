@@ -1643,6 +1643,16 @@
                 ⚠ {{ lintResult.warnings.length }} 预警
               </span>
             </div>
+            <div v-if="multiShotLongClipCount > 0" class="vertical-btns">
+              <button
+                type="button"
+                class="dw-btn small primary full-btn"
+                title="将所有 ≥141 帧且含 [Shot 2] 切镜的长镜头自动拆成独立单镜（73f/90f），大幅提升 MiniMax-H3 画面稳定性（支持撤销）"
+                @click="onSplitMultiShotLongClips"
+              >
+                ✂ 一键拆分多镜长镜头 ({{ multiShotLongClipCount }})
+              </button>
+            </div>
 
             <ul v-if="lintResult.errors.length > 0" class="issue-list errors">
               <li v-for="(err, i) in lintResult.errors" :key="`err-${i}`">
@@ -2251,6 +2261,7 @@ import {
   removeAsset,
   removeClip,
   restorePreflightUndo,
+  splitMultiShotLongClips,
   updateAssetType,
   type PreflightStats,
   type PreflightUndoSnapshot,
@@ -2618,6 +2629,9 @@ export default Vue.extend({
     },
     dirtyClipCount(): number {
       return this.state.clips.filter((c) => c.needs_update).length;
+    },
+    multiShotLongClipCount(): number {
+      return this.lintResult.warnings.filter((w) => w.code === "MULTI_SHOT_LONG_CLIP").length;
     },
     dirtyAssetZhCount(): number {
       return this.state.assets.filter((a) => Boolean(a.prompt_zh_dirty) && Boolean(a.prompt_zh?.trim())).length;
@@ -3579,6 +3593,18 @@ export default Vue.extend({
         this.exportMessage = `✓ 已自动为 ${res.boundCount} 个 Ref2VA 镜头匹配并挂载视觉参考图`;
       } else {
         this.exportMessage = "全部 Ref2VA 镜头均已挂载有效视觉参考图，无需补挂";
+      }
+    },
+    async onSplitMultiShotLongClips(): Promise<void> {
+      const res = splitMultiShotLongClips(this.state);
+      if (res.splitCount > 0) {
+        this.lastPreflightUndo = res.undoSnapshot;
+        const baseMsg = `✓ 已将 ${res.splitCount} 个多镜长镜头拆分为独立单镜（新增 ${res.addedClipCount} 镜，Linter 预警已清零）`;
+        this.exportMessage = baseMsg;
+        if (this.hubBridgeOnline && this.activeProjectRoot) {
+          await this.saveProjectDirectToDisk(true);
+          this.exportMessage = `${baseMsg} · 已自动同步写盘`;
+        }
       }
     },
     onConvertAllToRef2VA(): void {

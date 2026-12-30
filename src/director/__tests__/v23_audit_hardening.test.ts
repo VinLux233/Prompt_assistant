@@ -4,9 +4,16 @@ import { buildAutoCanvasLayout } from "../canvasLayout";
 import { pollJobUntilDone } from "../comfyBridge";
 import { buildScopedManifest, exportScriptMarkdown, exportShotsCsv } from "../exporter";
 import { autoFixFilmAuditIssues } from "../filmAudit";
+import { lintManifest } from "../linter";
 import { resetDownstreamFromUnifiedScript } from "../pipelineValve";
-import { addAsset, addClip, removeAsset } from "../preflight";
-import { createDemoWorkspaceState } from "../state";
+import {
+  addAsset,
+  addClip,
+  removeAsset,
+  restorePreflightUndo,
+  splitMultiShotLongClips,
+} from "../preflight";
+import { createDemoWorkspaceState, toProjectManifest } from "../state";
 import { createBlankProject, loadProjectSnapshot, saveProjectSnapshot } from "../storage";
 
 describe("v2.3 Full-Stack Audit P0 Hardening (TDD)", () => {
@@ -145,5 +152,61 @@ describe("v2.3 Full-Stack Audit P0 Hardening (TDD)", () => {
     ];
     const layout = buildAutoCanvasLayout(state.assets, portraitClips);
     expect(layout["clip:C3"].y - layout["clip:C1"].y).toBeGreaterThanOrEqual(440);
+  });
+
+  it("splitMultiShotLongClips splits frames>=141 [Shot 2] H3 clips into valid single-shot clips with 0 lint warnings and supports undo", () => {
+    const state = createDemoWorkspaceState();
+    state.clips = [
+      {
+        scene_id: "SC01",
+        needs_update: false,
+        clip_id: "SH010_C01",
+        track: "Ref2VA",
+        width: 576,
+        height: 1024,
+        frames: 175,
+        accel_preset: "pdd_8step",
+        sampler: "euler",
+        steps: 8,
+        residual_forecast: false,
+        ref_asset_ids: ["prod_tea_can"],
+        voice_ref_asset_id: null,
+        previz_rel_path: "03_previz/SH010_C01.mp4",
+        final_rel_path: "04_final_shots/SH010_C01.mp4",
+        prompt_zh: "镜头1：麻雀蹲在瓦当边缘；镜头2：麻雀振翅冲向金箔光尘。",
+        prompt: [
+          "integrated_multimodal_description:",
+          "[Shot 1] Close-up of a tiny sparrow perched on a massive roof tile.",
+          "[Shot 2] Fast dolly-in as the sparrow leaps toward floating golden dust.",
+          "overall_soundscape:",
+          "Soft wind chimes and wing flaps. No spoken dialogue.",
+          "non_diegetic_music:",
+          "Delicate guzheng pluck.",
+        ].join("\n"),
+      },
+    ];
+
+    const beforeLint = lintManifest(toProjectManifest(state));
+    expect(beforeLint.warnings.some((w) => w.code === "MULTI_SHOT_LONG_CLIP")).toBe(true);
+
+    const res = splitMultiShotLongClips(state);
+    expect(res.splitCount).toBe(1);
+    expect(res.addedClipCount).toBe(1);
+    expect(state.clips).toHaveLength(2);
+    expect(state.clips[0].clip_id).toBe("SH010_C01");
+    expect(state.clips[1].clip_id).toBe("SH010_C01_b");
+    expect(state.clips[0].frames).toBeLessThanOrEqual(124);
+    expect(state.clips[1].frames).toBeLessThanOrEqual(124);
+    expect(state.clips[0].prompt).toContain("integrated_multimodal_description:");
+    expect(state.clips[1].prompt).toContain("overall_soundscape:");
+    expect(state.clips[1].prompt).toContain("non_diegetic_music:");
+
+    const afterLint = lintManifest(toProjectManifest(state));
+    expect(afterLint.errors).toEqual([]);
+    expect(afterLint.warnings).toEqual([]);
+
+    expect(restorePreflightUndo(state, res.undoSnapshot)).toBe(true);
+    expect(state.clips).toHaveLength(1);
+    expect(state.clips[0].frames).toBe(175);
   });
 });
