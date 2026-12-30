@@ -1243,6 +1243,16 @@ export async function expandUnitToFullScript(
   };
 }
 
+const PLACEHOLDER_ASSET_RE =
+  /角色全身三视图定妆卡（左正面|大广角全场景建立镜头，展现|大广角纯空镜全场景建立镜头|独立影棚微距道具设定（纯色|Full-body character turnaround sheet for |Wide cinematic (?:empty architectural and landscape )?establishing vista of |Isolated studio macro (?:hero prop shot|shot of a single inanimate prop)/i;
+
+function isPlaceholderAssetPrompt(asset: ManifestAsset): boolean {
+  const p = (asset.prompt || "").trim();
+  const zh = (asset.prompt_zh || "").trim();
+  if (!p && !zh) return true;
+  return PLACEHOLDER_ASSET_RE.test(p) || PLACEHOLDER_ASSET_RE.test(zh);
+}
+
 export async function extractAllProjectAssets(
   state: DirectorWorkspaceState,
   aiConfig: DirectorAIConfig | null = null,
@@ -1286,6 +1296,11 @@ export async function extractAllProjectAssets(
     buildLivingSpecContext(state),
     options?.customSkill,
   );
+  // Only tell the LLM to skip already-rich assets; let 0-Token placeholder assets be enriched!
+  const protectedExistingIds = state.assets
+    .filter((a) => !isPlaceholderAssetPrompt(a))
+    .map((a) => a.asset_id);
+
   const userPrompt = buildProjectAssetUserPrompt({
     title: state.title,
     genre_preset: state.genre_preset,
@@ -1295,7 +1310,7 @@ export async function extractAllProjectAssets(
         ? `${state.creative_brief || ""}\n【全局画面风格铁律：${state.visual_style.name_zh}】${state.visual_style.prompt_zh || state.visual_style.prompt_en}`.trim()
         : state.creative_brief,
     scenes: targetScenes,
-    existingAssetIds: state.assets.map((a) => a.asset_id),
+    existingAssetIds: protectedExistingIds,
   });
 
   try {
@@ -1323,7 +1338,10 @@ export async function extractAllProjectAssets(
       return { addedCount: 0, skippedExistingCount: 0, countsByType };
     }
 
-    const existingIds = new Set(state.assets.map((a) => a.asset_id));
+    const existingById = new Map(state.assets.map((a) => [a.asset_id, a]));
+    const existingByTypeName = new Map(
+      state.assets.map((a) => [`${a.type}:${(a.name || "").trim().toLowerCase()}`, a]),
+    );
     let addedCount = 0;
     let skippedExistingCount = 0;
 
@@ -1337,26 +1355,44 @@ export async function extractAllProjectAssets(
 
       const rawId = typeof obj.asset_id === "string" ? obj.asset_id.trim() : "";
       const cleanId = rawId.replace(/[^A-Za-z0-9_-]+/g, "_") || `${assetType}_${String(idx + 1).padStart(2, "0")}`;
-
-      if (existingIds.has(cleanId)) {
-        skippedExistingCount += 1;
-        return;
-      }
-
       const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : cleanId;
       const tier: "hero" | "transient" = obj.tier === "transient" ? "transient" : "hero";
       const rawPrompt =
         typeof obj.prompt === "string" && obj.prompt.trim()
           ? obj.prompt.trim()
           : `Cinematic ${assetType} visual asset for ${name}, consistent lighting`;
-      const prompt = enforceCharacterTurnaroundPrompt(assetType, cleanId, rawPrompt);
+      const turnaround = enforceCharacterTurnaroundPrompt(assetType, cleanId, rawPrompt);
+      const prompt = applyVisualStyleToPrompt(turnaround, state.visual_style, assetType);
       const promptZh =
         typeof obj.prompt_zh === "string" && obj.prompt_zh.trim()
           ? obj.prompt_zh.trim()
           : undefined;
 
-      existingIds.add(cleanId);
-      state.assets.push({
+      const existingMatch =
+        existingById.get(cleanId) || existingByTypeName.get(`${assetType}:${name.trim().toLowerCase()}`);
+
+      if (existingMatch) {
+        if (isPlaceholderAssetPrompt(existingMatch)) {
+          // Enrich 0-Token placeholder in-place with full AI description!
+          existingMatch.name = name;
+          existingMatch.tier = tier;
+          existingMatch.prompt = prompt;
+          if (promptZh) existingMatch.prompt_zh = promptZh;
+          existingMatch.prompt_zh_dirty = false;
+          existingMatch.status = "pending";
+          if (!Array.isArray(state.stale_asset_ids)) state.stale_asset_ids = [];
+          if (!state.stale_asset_ids.includes(existingMatch.asset_id)) {
+            state.stale_asset_ids.push(existingMatch.asset_id);
+          }
+          addedCount += 1;
+          countsByType[assetType] += 1;
+          return;
+        }
+        skippedExistingCount += 1;
+        return;
+      }
+
+      const created: ManifestAsset = {
         asset_id: cleanId,
         name,
         type: assetType,
@@ -1367,7 +1403,10 @@ export async function extractAllProjectAssets(
         prompt_zh_dirty: false,
         output_rel_path: `01_assets/${cleanId}.png`,
         candidate_prefix: `01_assets/_candidates/${cleanId}`,
-      });
+      };
+      existingById.set(cleanId, created);
+      existingByTypeName.set(`${assetType}:${name.trim().toLowerCase()}`, created);
+      state.assets.push(created);
       addedCount += 1;
       countsByType[assetType] += 1;
     });

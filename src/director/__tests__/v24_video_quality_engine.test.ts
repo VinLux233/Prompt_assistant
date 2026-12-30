@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CHARACTER_TURNAROUND_EN_PREFIX } from "../agentParser";
 import { resetDownstreamFromUnifiedScript } from "../pipelineValve";
-import { createDemoWorkspaceState } from "../state";
+import { createDemoWorkspaceState, extractAllProjectAssets } from "../state";
 import {
   compileCleanVideoPromptForH3,
   compressVisualStyleForVideo,
@@ -116,5 +116,71 @@ describe("v2.4 Video Prompt Slimming & Reference Grounding Engine (TDD)", () => 
     resetDownstreamFromUnifiedScript(state, "assets_and_clips");
     expect(state.assets[0].prompt).toContain("missing left wing feather");
     expect(state.assets[0].prompt_zh).toContain("左翅缺一羽");
+  });
+
+  it("extractAllProjectAssets enriches existing 0-Token placeholder assets in-place instead of skipping them", async () => {
+    const state = createDemoWorkspaceState();
+    state.assets = [
+      {
+        asset_id: "character_02",
+        name: "灰褐麻雀",
+        type: "character",
+        tier: "hero",
+        status: "pending",
+        prompt: "Full-body character turnaround sheet for 灰褐麻雀, front side and back views.",
+        prompt_zh: "灰褐麻雀 角色全身三视图定妆卡（左正面、中侧面、右背面，纯中性浅灰无缝影棚背景）",
+        output_rel_path: "01_assets/character_02.png",
+      },
+      {
+        asset_id: "scene_rich",
+        name: "青绿纸雕山峦",
+        type: "scene",
+        tier: "hero",
+        status: "approved",
+        prompt: "Rich already-crafted blue-green paper-cut mountain vista with warm golden shafts of light.",
+        prompt_zh: "已精修好的青绿纸雕山峦提示词，不可被覆盖。",
+        output_rel_path: "01_assets/scene_rich.png",
+      },
+    ];
+
+    let capturedUserPrompt = "";
+    const res = await extractAllProjectAssets(
+      state,
+      { enabled: true, baseUrl: "https://example.com/v1", apiKey: "test-key", model: "test-model" },
+      {
+        scope: "all",
+        callLLM: async (_cfg, messages) => {
+          capturedUserPrompt = messages[1].content;
+          return JSON.stringify({
+            assets: [
+              {
+                asset_id: "character_02",
+                name: "灰褐麻雀",
+                type: "character",
+                tier: "hero",
+                prompt_zh: "精细手工纸雕灰褐小麻雀三视图，短喙黑眼，左翅缺一羽，纯灰影棚背景。",
+                prompt: "Tiny grey-brown handcrafted paper-cut sparrow bird with short beak, glossy black eyes, missing left wing feather.",
+              },
+              {
+                asset_id: "scene_rich",
+                name: "青绿纸雕山峦",
+                type: "scene",
+                tier: "hero",
+                prompt_zh: "不应覆盖的文案",
+                prompt: "Should NOT overwrite rich asset.",
+              },
+            ],
+          });
+        },
+      },
+    );
+
+    // Placeholder ID must NOT be listed as already-done/skip; rich asset stays protected
+    expect(capturedUserPrompt).not.toContain("character_02");
+    expect(res.addedCount).toBe(1);
+    expect(res.skippedExistingCount).toBe(1);
+    expect(state.assets[0].prompt).toContain("sparrow bird with short beak");
+    expect(state.assets[0].prompt_zh).toContain("短喙黑眼");
+    expect(state.assets[1].prompt_zh).toBe("已精修好的青绿纸雕山峦提示词，不可被覆盖。");
   });
 });
