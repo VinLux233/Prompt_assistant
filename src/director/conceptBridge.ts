@@ -185,6 +185,54 @@ export async function requestListConcepts(
   return Array.isArray(data.items) ? (data.items as ConceptItem[]) : [];
 }
 
+export type ConceptToolType = "qwen_edit" | "split_layers" | "remove_bg";
+
+export interface ConceptToolRequest {
+  conceptRoot: string;
+  sourceRelPath: string;
+  outputId: string;
+  tool: ConceptToolType;
+  prompt?: string;
+  promptZh?: string;
+  layers?: number;
+  seed?: number;
+}
+
+export interface ConceptToolResponse {
+  ok: boolean;
+  prompt_id: string;
+  tool: ConceptToolType;
+  output_ids: string[];
+  expected_output_rel_paths: string[];
+  seed?: number;
+}
+
+export async function requestConceptTool(
+  req: ConceptToolRequest,
+  baseUrl: string = DEFAULT_COMFY_BRIDGE_URL,
+): Promise<ConceptToolResponse> {
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/director_bridge/concept_tool`;
+  const resp = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      concept_root: req.conceptRoot,
+      source_rel_path: req.sourceRelPath,
+      output_id: req.outputId,
+      tool: req.tool,
+      prompt: req.prompt || "",
+      prompt_zh: req.promptZh || "",
+      layers: req.layers ?? 4,
+      seed: req.seed,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.error || `HTTP ${resp.status}`);
+  }
+  return data as ConceptToolResponse;
+}
+
 export interface ImportConceptToAssetRequest {
   conceptRoot: string;
   conceptRelPath: string;

@@ -292,10 +292,13 @@
         </div>
       </div>
 
-      <div v-if="generating" class="cs-progress-banner">
+      <div v-if="generating || toolBusy" class="cs-progress-banner">
         <div class="cs-spinner"></div>
-        <span>
-          正在使用 <strong>{{ engine === "z_image_turbo" ? "Z-Image-Turbo" : "MiniMax-H3" }}</strong>
+        <span v-if="toolBusy">
+          正在执行 <strong>{{ toolBusyLabel }}</strong>...
+        </span>
+        <span v-else>
+          正在使用 <strong>{{ activeEngineSpec.label }}</strong>
           渲染第 {{ genCurrent }} / {{ genTotal }} 张概念图...
         </span>
       </div>
@@ -316,10 +319,10 @@
           :class="{ selected: selectedId === item.concept_id }"
           @click="selectedId = item.concept_id"
         >
-          <div class="cs-card-media">
+          <div class="cs-card-media" :class="{ 'alpha-checker': isTransparentEngine(item.engine) }">
             <img :src="mediaUrl(item.rel_path)" :alt="item.concept_id" loading="lazy" />
             <span class="cs-engine-badge" :class="item.engine">
-              {{ item.engine === "flux2_dev" ? "FLUX.2" : item.engine === "minimax_h3" ? "H3" : item.engine === "z_image_turbo" ? "Z-Turbo" : "IMG" }}
+              {{ engineBadgeText(item.engine) }}
             </span>
             <button
               type="button"
@@ -351,13 +354,18 @@
         <p>点击画廊中的任意一张概念图，在这里查看大图、对比参数、换 H3 精修或送入导演工作台。</p>
       </div>
       <template v-else>
-        <div class="cs-inspector-preview" @click="lightboxOpen = true" title="点击放大查看">
+        <div
+          class="cs-inspector-preview"
+          :class="{ 'alpha-checker': isTransparentEngine(selectedItem.engine) }"
+          @click="lightboxOpen = true"
+          title="点击放大查看"
+        >
           <img :src="mediaUrl(selectedItem.rel_path)" :alt="selectedItem.concept_id" />
         </div>
 
         <div class="cs-meta-pills">
           <span class="cs-meta-pill">
-            {{ selectedItem.engine === "flux2_dev" ? "🏆 FLUX.2 [dev]" : selectedItem.engine === "minimax_h3" ? "🎨 MiniMax-H3" : "⚡ Z-Image-Turbo" }}
+            {{ engineLabelText(selectedItem.engine) }}
           </span>
           <span v-if="selectedItem.width && selectedItem.height" class="cs-meta-pill">
             {{ selectedItem.width }}×{{ selectedItem.height }}
@@ -390,6 +398,57 @@
             <span class="cs-en-status">{{ selectedItem.prompt.length }}c</span>
           </button>
           <div v-if="showRightEnPrompt" class="cs-readonly-box mono">{{ selectedItem.prompt }}</div>
+        </div>
+
+        <!-- 进阶精修专项工具（复用本机 D 盘权重：Qwen-Edit 4步 / RGBA 拆层 / BiRefNet 抠图） -->
+        <div class="cs-tools-box">
+          <label class="cs-label">🛠 进阶精修（当前选中图）</label>
+          <div class="cs-tools-grid">
+            <button
+              type="button"
+              class="cs-tool-btn"
+              :class="{ active: editDrawerOpen }"
+              :disabled="toolBusy || generating || !bridgeOnline"
+              title="Qwen-Image-Edit 4步极速局部修图或改字"
+              @click="editDrawerOpen = !editDrawerOpen"
+            >
+              ✏ 定向修图
+            </button>
+            <button
+              type="button"
+              class="cs-tool-btn"
+              :disabled="toolBusy || generating || !bridgeOnline"
+              title="Qwen-Image-Layered 语义拆出 4 张透明 RGBA 图层"
+              @click="runSpecialtyTool('split_layers', selectedItem)"
+            >
+              🧅 拆4层透明
+            </button>
+            <button
+              type="button"
+              class="cs-tool-btn"
+              :disabled="toolBusy || generating || !bridgeOnline"
+              title="BiRefNet 一键抠除背景，输出透明 RGBA PNG"
+              @click="runSpecialtyTool('remove_bg', selectedItem)"
+            >
+              ✂ 一键抠图
+            </button>
+          </div>
+          <div v-if="editDrawerOpen" class="cs-edit-drawer">
+            <textarea
+              v-model="editInstructionZh"
+              class="cs-textarea cs-edit-input"
+              rows="2"
+              placeholder="中文描述局部修改或改字，例如：把左手武器换成金箔折扇，招牌改为“聚宝阁”，其余保持不变"
+            ></textarea>
+            <button
+              type="button"
+              class="cs-btn full primary-soft"
+              :disabled="toolBusy || generating || !bridgeOnline || !editInstructionZh.trim()"
+              @click="runSpecialtyTool('qwen_edit', selectedItem)"
+            >
+              {{ toolBusy ? "正在执行 4 步修图..." : "🚀 执行 4 步极速修图 (Qwen-Edit)" }}
+            </button>
+          </div>
         </div>
 
         <div class="cs-inspector-actions">
@@ -579,6 +638,7 @@ import {
   buildConceptId,
   loadConceptFavorites,
   loadSavedConceptRoot,
+  requestConceptTool,
   requestGenerateConcept,
   requestImportConceptToAsset,
   requestListConcepts,
@@ -587,11 +647,14 @@ import {
   upsertConceptAssetIntoDirectorProject,
   type ConceptEngine,
   type ConceptItem,
+  type ConceptToolType,
 } from "./conceptBridge";
 import {
   IMAGE_ENGINE_SPECS,
+  buildOfficialEditUserMessage,
   buildOfficialPromptUserMessage,
   getImageEngineSpec,
+  getOfficialEditSystemPrompt,
   getOfficialPromptSystemPrompt,
   sanitizeCompiledPromptForEngine,
   type ImageEngineSpec,
@@ -654,6 +717,10 @@ export default Vue.extend({
       genCurrent: 0,
       genTotal: 0,
       aiBusy: false,
+      toolBusy: false,
+      toolBusyLabel: "",
+      editDrawerOpen: false,
+      editInstructionZh: "",
       statusNotice: "",
       statusNoticeType: "info" as "info" | "ok" | "error",
       mediaCacheBust: Date.now(),
@@ -1151,6 +1218,122 @@ export default Vue.extend({
         this.setNotice(`导入失败：${err instanceof Error ? err.message : String(err)}`, "error");
       } finally {
         this.importingAsset = false;
+      }
+    },
+    isTransparentEngine(eng: string): boolean {
+      return eng === "rgba_layer" || eng === "rmbg";
+    },
+    engineBadgeText(eng: string): string {
+      if (eng === "flux2_dev") return "FLUX.2";
+      if (eng === "minimax_h3") return "H3";
+      if (eng === "z_image_turbo") return "Z-Turbo";
+      if (eng === "qwen_edit") return "Edit";
+      if (eng === "rgba_layer") return "RGBA";
+      if (eng === "rmbg") return "抠图";
+      return "IMG";
+    },
+    engineLabelText(eng: string): string {
+      if (eng === "flux2_dev") return "🏆 FLUX.2 [dev]";
+      if (eng === "minimax_h3") return "🎨 MiniMax-H3";
+      if (eng === "z_image_turbo") return "⚡ Z-Image-Turbo";
+      if (eng === "qwen_edit") return "✏ Qwen-Edit 4步";
+      if (eng === "rgba_layer") return "🧅 透明图层 (RGBA)";
+      if (eng === "rmbg") return "✂ 一键抠图 (RGBA)";
+      return eng || "概念图";
+    },
+    async runSpecialtyTool(tool: ConceptToolType, item: ConceptItem) {
+      if (!this.bridgeOnline || !this.conceptRoot.trim() || this.toolBusy || this.generating) return;
+      const toolLabels: Record<ConceptToolType, string> = {
+        qwen_edit: "✏ Qwen-Edit 4步定向修图",
+        split_layers: "🧅 Qwen-Layered 拆4层透明 RGBA",
+        remove_bg: "✂ BiRefNet 一键抠图去背",
+      };
+      const prefixMap: Record<ConceptToolType, string> = {
+        qwen_edit: "edit",
+        split_layers: "layer",
+        remove_bg: "rmbg",
+      };
+
+      const rawZh = this.editInstructionZh.trim();
+      if (tool === "qwen_edit" && !rawZh) {
+        this.setNotice("请先输入中文定向修图或改字指令。", "error");
+        return;
+      }
+
+      this.toolBusy = true;
+      this.toolBusyLabel = toolLabels[tool];
+      try {
+        let compiledPrompt = rawZh;
+        if (tool === "qwen_edit") {
+          const cfg = loadAIConfig();
+          if (isAIConfigured(cfg)) {
+            try {
+              const rawEn = await this.callByokChat(
+                getOfficialEditSystemPrompt(),
+                buildOfficialEditUserMessage(rawZh),
+              );
+              compiledPrompt = sanitizeCompiledPromptForEngine("flux2_dev", rawEn) || rawZh;
+            } catch {
+              // Fallback gracefully to direct Chinese instruction (Qwen2.5-VL 7B natively understands Chinese)
+              compiledPrompt = rawZh;
+            }
+          }
+        }
+
+        const now = new Date();
+        const stamp = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, "0"),
+          String(now.getDate()).padStart(2, "0"),
+          String(now.getHours()).padStart(2, "0"),
+          String(now.getMinutes()).padStart(2, "0"),
+          String(now.getSeconds()).padStart(2, "0"),
+        ].join("");
+        const rand = Math.floor(1000 + Math.random() * 9000);
+        const outputId = `concept_${prefixMap[tool]}_${stamp}_${rand}`;
+        const seed = Math.floor(1 + Math.random() * 2147483640);
+
+        const submitted = await requestConceptTool(
+          {
+            conceptRoot: this.conceptRoot.trim(),
+            sourceRelPath: item.rel_path,
+            outputId,
+            tool,
+            prompt: compiledPrompt,
+            promptZh: tool === "qwen_edit" ? rawZh : "",
+            layers: 4,
+            seed,
+          },
+          this.bridgeUrl,
+        );
+
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: this.bridgeUrl,
+          intervalMs: 1200,
+        });
+        if (job.status !== "done") {
+          throw new Error(job.error || `专项工具执行失败 (${job.status})`);
+        }
+
+        await this.refreshGallery();
+        if (submitted.output_ids && submitted.output_ids.length > 0) {
+          this.selectedId = submitted.output_ids[0];
+        }
+        if (tool === "qwen_edit") {
+          this.editDrawerOpen = false;
+        }
+        const extraMsg =
+          tool === "split_layers"
+            ? `已拆出 ${submitted.output_ids.length} 张透明 RGBA 图层到画廊！`
+            : tool === "remove_bg"
+              ? "已输出透明背景 RGBA 抠图到画廊！"
+              : "4 步极速定向修图完成，已加入画廊！";
+        this.setNotice(`✅ ${extraMsg}`, "ok");
+      } catch (err) {
+        this.setNotice(`${toolLabels[tool]}失败：${err instanceof Error ? err.message : String(err)}`, "error");
+      } finally {
+        this.toolBusy = false;
+        this.toolBusyLabel = "";
       }
     },
     async copyText(text: string) {
@@ -1766,6 +1949,16 @@ export default Vue.extend({
   position: relative;
   aspect-ratio: 16 / 10;
   background: rgba(0, 0, 0, 0.3);
+  &.alpha-checker {
+    background-color: #182032;
+    background-image:
+      linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+      linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+      linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
   img {
     width: 100%;
     height: 100%;
@@ -1784,8 +1977,18 @@ export default Vue.extend({
   border-radius: 6px;
   background: rgba(15, 23, 42, 0.78);
   color: #38bdf8;
+  &.flux2_dev {
+    color: #fbbf24;
+  }
   &.minimax_h3 {
     color: #c084fc;
+  }
+  &.qwen_edit {
+    color: #fb7185;
+  }
+  &.rgba_layer,
+  &.rmbg {
+    color: #34d399;
   }
 }
 
@@ -1847,6 +2050,16 @@ export default Vue.extend({
   border: 1px solid var(--pa-border);
   background: rgba(0, 0, 0, 0.35);
   cursor: zoom-in;
+  &.alpha-checker {
+    background-color: #182032;
+    background-image:
+      linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+      linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+      linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
   img {
     width: 100%;
     max-height: 280px;
@@ -1901,6 +2114,62 @@ export default Vue.extend({
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
   }
+}
+
+.cs-tools-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(15, 23, 42, 0.32);
+}
+
+.cs-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cs-tool-btn {
+  padding: 6px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-glass-pill);
+  color: var(--pa-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+
+  &:hover:not(:disabled) {
+    border-color: rgba(56, 189, 248, 0.55);
+    color: var(--pa-text-1);
+    background: rgba(56, 189, 248, 0.14);
+  }
+  &.active {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.22);
+    color: #e0f2fe;
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.cs-edit-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.cs-edit-input {
+  min-height: 54px;
+  font-size: 12px;
 }
 
 .cs-inspector-actions {

@@ -131,3 +131,23 @@ export function sanitizeCompiledPromptForEngine(
     .replace(/\s{2,}/g, " ")
     .trim();
 }
+
+export function getOfficialEditSystemPrompt(): string {
+  return [
+    "You are an official Qwen-Image-Edit (Alibaba Qwen-Image-Edit-2511) editing instruction compiler.",
+    "Rewrite the user's Chinese local image editing request into ONE concise, unambiguous English editing instruction.",
+    "Official Qwen-Image-Edit rules:",
+    "1. Specify ONLY the exact object, region, attribute, or text to add, replace, recolor, or remove.",
+    "2. Wrap any literal text to render or replace strictly in double quotes (\"...\") and preserve exact Chinese or English characters when requested.",
+    "3. End with an explicit preservation anchor such as 'Keep everything else unchanged' so lighting, camera angle, subject identity, and untouched background stay locked.",
+    "4. Do NOT invent unrequested changes, style shifts, or legacy SDXL buzzwords.",
+    "Output ONLY the final editing instruction with no markdown fences or commentary.",
+  ].join("\n");
+}
+
+export function buildOfficialEditUserMessage(editZh: string): string {
+  return [
+    "目标模型：Qwen-Image-Edit-2511（4步极速定向修图/改字）",
+    `用户中文修图指令：\n${String(editZh || "").trim()}`,
+  ].join("\n\n");
+}
