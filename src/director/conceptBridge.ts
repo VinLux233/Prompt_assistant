@@ -8,6 +8,31 @@ export const DEFAULT_CONCEPT_ENGINE: ConceptEngine = "z_image_turbo";
 
 export const CONCEPT_ROOT_STORAGE_KEY = "concept_studio_local_root_v1";
 export const CONCEPT_FAVORITES_STORAGE_KEY = "concept_studio_favorites_v1";
+export const CONCEPT_STYLE_ANCHORS_STORAGE_KEY = "concept_studio_style_anchors_v1";
+
+export type StyleAnchorSlot = "texture" | "color";
+export type StyleTargetMode = "new_scene" | "character_turnaround" | "free_evolve";
+
+export interface StyleAnchorRef {
+  conceptId: string;
+  relPath: string;
+}
+
+export interface StyleAnchorsState {
+  enabled: boolean;
+  texture: StyleAnchorRef | null;
+  color: StyleAnchorRef | null;
+  targetMode: StyleTargetMode;
+}
+
+export function createEmptyStyleAnchorsState(): StyleAnchorsState {
+  return {
+    enabled: true,
+    texture: null,
+    color: null,
+    targetMode: "new_scene",
+  };
+}
 
 export const CONCEPT_RESOLUTION_PRESETS = [
   { key: "1536x864", label: "16:9 电影横屏 1536×864 (推荐)", width: 1536, height: 864 },
@@ -135,6 +160,65 @@ export function toggleConceptFavorite(conceptId: string, storage?: StorageLike):
     }
   }
   return next;
+}
+
+function normalizeAnchorRef(raw: unknown): StyleAnchorRef | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const relPath = String(obj.relPath || "").trim();
+  const conceptId = String(obj.conceptId || "").trim();
+  if (!relPath) return null;
+  return { conceptId: conceptId || relPath, relPath };
+}
+
+export function loadStyleAnchors(conceptRoot: string, storage?: StorageLike): StyleAnchorsState {
+  const fallback = createEmptyStyleAnchorsState();
+  const key = String(conceptRoot || "").trim().toLowerCase();
+  const s = resolveStorage(storage);
+  if (!key || !s) return fallback;
+  try {
+    const raw = s.getItem(CONCEPT_STYLE_ANCHORS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const all = JSON.parse(raw);
+    const entry = all && typeof all === "object" ? all[key] : null;
+    if (!entry || typeof entry !== "object") return fallback;
+    const mode =
+      entry.targetMode === "character_turnaround" || entry.targetMode === "free_evolve"
+        ? entry.targetMode
+        : "new_scene";
+    return {
+      enabled: typeof entry.enabled === "boolean" ? entry.enabled : true,
+      texture: normalizeAnchorRef(entry.texture),
+      color: normalizeAnchorRef(entry.color),
+      targetMode: mode,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStyleAnchors(
+  conceptRoot: string,
+  state: StyleAnchorsState,
+  storage?: StorageLike,
+): void {
+  const key = String(conceptRoot || "").trim().toLowerCase();
+  const s = resolveStorage(storage);
+  if (!key || !s) return;
+  try {
+    const raw = s.getItem(CONCEPT_STYLE_ANCHORS_STORAGE_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    const bucket = all && typeof all === "object" ? all : {};
+    bucket[key] = {
+      enabled: Boolean(state.enabled),
+      texture: normalizeAnchorRef(state.texture),
+      color: normalizeAnchorRef(state.color),
+      targetMode: state.targetMode || "new_scene",
+    };
+    s.setItem(CONCEPT_STYLE_ANCHORS_STORAGE_KEY, JSON.stringify(bucket));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export async function requestGenerateConcept(

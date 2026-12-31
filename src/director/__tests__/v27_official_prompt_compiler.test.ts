@@ -3,11 +3,16 @@ import {
   IMAGE_ENGINE_SPECS,
   buildOfficialEditUserMessage,
   buildOfficialPromptUserMessage,
+  composeStyleAnchorExecution,
   getOfficialEditSystemPrompt,
   getOfficialPromptSystemPrompt,
   sanitizeCompiledPromptForEngine,
 } from "../modelPromptCompiler";
-import { requestConceptTool } from "../conceptBridge";
+import {
+  loadStyleAnchors,
+  requestConceptTool,
+  saveStyleAnchors,
+} from "../conceptBridge";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -112,5 +117,96 @@ describe("v2.7 Official per-model prompt compiler", () => {
     expect(body.output_id).toBe("concept_edit_1");
     expect(body.tool).toBe("qwen_edit");
     expect(body.prompt).toContain("Keep everything else unchanged");
+  });
+
+  it("persists 2-slot style anchors per conceptRoot in storage", () => {
+    const map = new Map<string, string>();
+    const memStorage = {
+      getItem: (k: string) => (map.has(k) ? map.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+
+    const empty = loadStyleAnchors("./root_a", memStorage);
+    expect(empty.enabled).toBe(true);
+    expect(empty.texture).toBeNull();
+    expect(empty.color).toBeNull();
+    expect(empty.targetMode).toBe("new_scene");
+
+    saveStyleAnchors(
+      "./root_a",
+      {
+        enabled: true,
+        texture: { conceptId: "c1", relPath: "01_assets/c1.png" },
+        color: { conceptId: "c2", relPath: "01_assets/c2.png" },
+        targetMode: "character_turnaround",
+      },
+      memStorage,
+    );
+
+    const loadedA = loadStyleAnchors("./root_a", memStorage);
+    expect(loadedA.texture?.relPath).toBe("01_assets/c1.png");
+    expect(loadedA.color?.relPath).toBe("01_assets/c2.png");
+    expect(loadedA.targetMode).toBe("character_turnaround");
+
+    const loadedB = loadStyleAnchors("./root_b", memStorage);
+    expect(loadedB.texture).toBeNull();
+  });
+
+  it("composes role-split multi-ref instructions for new_scene and character_turnaround without leaking composition", () => {
+    const anchors = {
+      enabled: true,
+      texture: { conceptId: "tex_01", relPath: "01_assets/tex_01.png" },
+      color: { conceptId: "col_02", relPath: "01_assets/col_02.png" },
+      targetMode: "new_scene" as const,
+    };
+
+    // Unsupported engine passes through unchanged
+    const passThru = composeStyleAnchorExecution({
+      basePrompt: "A misty bamboo bridge",
+      engine: "z_image_turbo",
+      anchors,
+      subjectRefRelPaths: [],
+    });
+    expect(passThru.anchorCount).toBe(0);
+    expect(passThru.finalRefRelPaths).toEqual([]);
+    expect(passThru.finalPrompt).toBe("A misty bamboo bridge");
+
+    // New scene with 2 anchors discards anchor composition
+    const sceneRes = composeStyleAnchorExecution({
+      basePrompt: "An ancient wooden harbor under lantern light",
+      engine: "flux2_dev",
+      anchors,
+      subjectRefRelPaths: [],
+    });
+    expect(sceneRes.anchorCount).toBe(2);
+    expect(sceneRes.finalRefRelPaths).toEqual(["01_assets/tex_01.png", "01_assets/col_02.png"]);
+    expect(sceneRes.finalPrompt).toContain("Image 1");
+    expect(sceneRes.finalPrompt).toContain("Image 2");
+    expect(sceneRes.finalPrompt).toMatch(/discard|ignore|do NOT copy/i);
+    expect(sceneRes.finalPrompt).toContain("An ancient wooden harbor under lantern light");
+
+    // Character turnaround with 2 anchors + 1 face ref locks style (1-2), identity (3), and neutral studio background
+    const charRes = composeStyleAnchorExecution({
+      basePrompt: "Young swordswoman in vermilion cloak",
+      engine: "flux2_dev",
+      anchors: { ...anchors, targetMode: "character_turnaround" },
+      subjectRefRelPaths: ["01_assets/face_01.png", "01_assets/tex_01.png"], // duplicate should be deduped
+    });
+    expect(charRes.anchorCount).toBe(2);
+    expect(charRes.finalRefRelPaths).toEqual([
+      "01_assets/tex_01.png",
+      "01_assets/col_02.png",
+      "01_assets/face_01.png",
+    ]);
+    expect(charRes.finalPrompt).toContain("Image 1");
+    expect(charRes.finalPrompt).toContain("Image 2");
+    expect(charRes.finalPrompt).toContain("Image 3");
+    expect(charRes.finalPrompt).toMatch(/turnaround|three-view|front, side, and back/i);
+    expect(charRes.finalPrompt).toMatch(/neutral|plain|solid/i);
   });
 });

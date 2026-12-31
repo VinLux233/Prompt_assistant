@@ -1,4 +1,4 @@
-import type { ConceptEngine } from "./conceptBridge";
+import type { ConceptEngine, StyleAnchorsState, StyleTargetMode } from "./conceptBridge";
 
 export interface ImageEngineSpec {
   id: ConceptEngine;
@@ -150,4 +150,92 @@ export function buildOfficialEditUserMessage(editZh: string): string {
     "目标模型：Qwen-Image-Edit-2511（4步极速定向修图/改字）",
     `用户中文修图指令：\n${String(editZh || "").trim()}`,
   ].join("\n\n");
+}
+
+export interface ComposeStyleAnchorInput {
+  basePrompt: string;
+  engine: ConceptEngine;
+  anchors: StyleAnchorsState;
+  subjectRefRelPaths: string[];
+  targetMode?: StyleTargetMode;
+}
+
+export interface ComposeStyleAnchorResult {
+  finalPrompt: string;
+  finalRefRelPaths: string[];
+  anchorCount: number;
+}
+
+export function composeStyleAnchorExecution(
+  input: ComposeStyleAnchorInput,
+): ComposeStyleAnchorResult {
+  const cleanBase = String(input.basePrompt || "").trim();
+  const spec = getImageEngineSpec(input.engine);
+  const subjectRefs = (input.subjectRefRelPaths || []).map((p) => String(p || "").trim()).filter(Boolean);
+
+  if (!spec.supportsRefs) {
+    return { finalPrompt: cleanBase, finalRefRelPaths: [], anchorCount: 0 };
+  }
+
+  const anchors = input.anchors;
+  const texPath = anchors?.enabled && anchors.texture?.relPath ? anchors.texture.relPath.trim() : "";
+  const colPath = anchors?.enabled && anchors.color?.relPath ? anchors.color.relPath.trim() : "";
+
+  const orderedAnchors: Array<{ slot: "texture" | "color"; path: string }> = [];
+  if (texPath) orderedAnchors.push({ slot: "texture", path: texPath });
+  if (colPath && colPath !== texPath) orderedAnchors.push({ slot: "color", path: colPath });
+
+  if (orderedAnchors.length === 0) {
+    const dedupSubjects = Array.from(new Set(subjectRefs)).slice(0, spec.maxRefs);
+    return { finalPrompt: cleanBase, finalRefRelPaths: dedupSubjects, anchorCount: 0 };
+  }
+
+  const anchorPathSet = new Set(orderedAnchors.map((a) => a.path));
+  const extraSubjects = Array.from(new Set(subjectRefs)).filter((p) => !anchorPathSet.has(p));
+  const finalRefs = [...orderedAnchors.map((a) => a.path), ...extraSubjects].slice(0, spec.maxRefs);
+  const anchorCount = orderedAnchors.length;
+  const subjectStartIdx = anchorCount + 1;
+  const hasSubjectRefs = finalRefs.length > anchorCount;
+
+  const anchorClauses: string[] = [];
+  orderedAnchors.forEach((a, i) => {
+    const imgNum = i + 1;
+    if (a.slot === "texture") {
+      anchorClauses.push(
+        `strictly inherit the artistic medium, handcrafted material craft, surface texture, and brushwork from Image ${imgNum}`,
+      );
+    } else {
+      anchorClauses.push(
+        `strictly match the color palette, tonal harmony, and lighting atmosphere from Image ${imgNum}`,
+      );
+    }
+  });
+  const styleJoin = anchorClauses.join("; ");
+  const mode: StyleTargetMode = input.targetMode || anchors.targetMode || "new_scene";
+
+  let directive = "";
+  if (mode === "character_turnaround") {
+    const identityClause = hasSubjectRefs
+      ? `Preserve the exact facial features, hairstyle, proportions, and costume identity from Image ${subjectStartIdx}${finalRefs.length > subjectStartIdx ? `-${finalRefs.length}` : ""}. `
+      : "";
+    directive =
+      `[Style Anchor Protocol] ${styleJoin}. ${identityClause}` +
+      `Completely ignore and discard any background scenery or camera composition from Image 1${anchorCount > 1 ? "-2" : ""}. ` +
+      `Render a clean, evenly lit full-body character three-view turnaround sheet (front, side, and back views side-by-side) on a solid neutral studio background with zero clutter. `;
+  } else if (mode === "new_scene") {
+    const subjectClause = hasSubjectRefs
+      ? `Incorporate the subject/prop design from Image ${subjectStartIdx}${finalRefs.length > subjectStartIdx ? `-${finalRefs.length}` : ""}. `
+      : "";
+    directive =
+      `[Style Anchor Protocol] ${styleJoin}. ${subjectClause}` +
+      `Do NOT copy the subjects, characters, or camera layout of Image 1${anchorCount > 1 ? "-2" : ""} — discard the anchor composition completely and compose a brand-new scene/prop as described: `;
+  } else {
+    directive = `[Style Anchor Protocol] ${styleJoin}, while naturally evolving the scene and references as described: `;
+  }
+
+  return {
+    finalPrompt: `${directive}${cleanBase}`.trim(),
+    finalRefRelPaths: finalRefs,
+    anchorCount,
+  };
 }

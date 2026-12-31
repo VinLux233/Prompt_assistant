@@ -167,10 +167,111 @@
         </div>
       </div>
 
+      <!-- Project Visual Style Anchors (2 slots: Texture + Color) -->
+      <div class="cs-section cs-anchor-box">
+        <div class="cs-row-between">
+          <label class="cs-label">🔒 全片画风锚点（最多 2 张）</label>
+          <label class="cs-anchor-switch" title="开启后出图自动锁定锚点画风并按分工防串构图">
+            <input
+              v-model="styleAnchors.enabled"
+              type="checkbox"
+              @change="onStyleAnchorsChanged"
+            />
+            <span>{{ styleAnchors.enabled ? "已开启" : "已暂停" }}</span>
+          </label>
+        </div>
+
+        <div class="cs-anchor-slots">
+          <div class="cs-anchor-slot" :class="{ filled: Boolean(styleAnchors.texture) }">
+            <div class="cs-anchor-slot-head">
+              <span>🖌 材质笔触 (图1)</span>
+              <button
+                v-if="styleAnchors.texture"
+                type="button"
+                class="cs-anchor-clear"
+                title="移除材质锚点"
+                @click="clearStyleAnchor('texture')"
+              >
+                ×
+              </button>
+            </div>
+            <img
+              v-if="styleAnchors.texture"
+              :src="mediaUrl(styleAnchors.texture.relPath)"
+              alt="材质笔触锚点"
+              class="cs-anchor-thumb"
+            />
+            <div v-else class="cs-anchor-empty">右侧选图绑定</div>
+          </div>
+
+          <div class="cs-anchor-slot" :class="{ filled: Boolean(styleAnchors.color) }">
+            <div class="cs-anchor-slot-head">
+              <span>🎨 色彩氛围 (图2)</span>
+              <button
+                v-if="styleAnchors.color"
+                type="button"
+                class="cs-anchor-clear"
+                title="移除色彩锚点"
+                @click="clearStyleAnchor('color')"
+              >
+                ×
+              </button>
+            </div>
+            <img
+              v-if="styleAnchors.color"
+              :src="mediaUrl(styleAnchors.color.relPath)"
+              alt="色彩氛围锚点"
+              class="cs-anchor-thumb"
+            />
+            <div v-else class="cs-anchor-empty">可选·氛围图</div>
+          </div>
+        </div>
+
+        <template v-if="hasAnyStyleAnchor && styleAnchors.enabled">
+          <div class="cs-seg cs-anchor-mode-seg">
+            <button
+              type="button"
+              class="cs-seg-btn"
+              :class="{ active: styleAnchors.targetMode === 'new_scene' }"
+              title="仅继承锚点画风材质与配色，弃用锚点原构图，适合画其他场景与道具"
+              @click="setStyleTargetMode('new_scene')"
+            >
+              🏞 新场景/道具
+            </button>
+            <button
+              type="button"
+              class="cs-seg-btn"
+              :class="{ active: styleAnchors.targetMode === 'character_turnaround' }"
+              title="继承锚点画风 + 锁定下方主体参考图五官，纯色底生成正/侧/背三视图"
+              @click="setStyleTargetMode('character_turnaround')"
+            >
+              👤 角色三视图
+            </button>
+            <button
+              type="button"
+              class="cs-seg-btn"
+              :class="{ active: styleAnchors.targetMode === 'free_evolve' }"
+              title="自然融合画风与构图继续演进"
+              @click="setStyleTargetMode('free_evolve')"
+            >
+              🎭 自由演进
+            </button>
+          </div>
+          <div v-if="!activeEngineSpec.supportsRefs" class="cs-anchor-warn">
+            <span>Z-Turbo 不支持参考图，画风锚点未生效</span>
+            <button type="button" class="cs-btn xs primary-soft" @click="engine = 'flux2_dev'">
+              切至 FLUX.2
+            </button>
+          </div>
+        </template>
+      </div>
+
       <!-- Reference Images (FLUX.2 [dev] & MiniMax-H3) -->
       <div v-if="activeEngineSpec.supportsRefs" class="cs-section">
         <div class="cs-row-between">
-          <label class="cs-label">参考图（{{ refRelPaths.length }}/{{ activeEngineSpec.maxRefs }}）</label>
+          <label class="cs-label">
+            {{ hasAnyStyleAnchor && styleAnchors.enabled ? "主体 / 锁脸参考图" : "参考图" }}（{{ refRelPaths.length }}/{{ activeEngineSpec.maxRefs }}）
+          </label>
           <button
             v-if="refRelPaths.length > 0"
             type="button"
@@ -492,8 +593,28 @@
           >
             🎨 同词换 MiniMax-H3 高精重绘
           </button>
+          <div class="cs-anchor-btn-row">
+            <button
+              type="button"
+              class="cs-tool-btn"
+              :class="{ active: styleAnchors.texture && styleAnchors.texture.relPath === selectedItem.rel_path }"
+              title="锁定为全片材质与笔触风格锚点（参考图 1）"
+              @click="setAsStyleAnchor('texture', selectedItem)"
+            >
+              🖌 设为材质锚点
+            </button>
+            <button
+              type="button"
+              class="cs-tool-btn"
+              :class="{ active: styleAnchors.color && styleAnchors.color.relPath === selectedItem.rel_path }"
+              title="锁定为全片色彩与光影氛围锚点（参考图 2）"
+              @click="setAsStyleAnchor('color', selectedItem)"
+            >
+              🎨 设为色彩锚点
+            </button>
+          </div>
           <button type="button" class="cs-btn full" @click="addAsReference(selectedItem)">
-            🖼 设为参考图继续演化
+            🖼 设为{{ hasAnyStyleAnchor && styleAnchors.enabled ? "主体/锁脸" : "" }}参考图
           </button>
           <button type="button" class="cs-btn full director-btn" @click="handoffToDirector(selectedItem)">
             🎬 送入导演工作台立项
@@ -638,21 +759,27 @@ import {
   buildConceptId,
   loadConceptFavorites,
   loadSavedConceptRoot,
+  loadStyleAnchors,
   requestConceptTool,
   requestGenerateConcept,
   requestImportConceptToAsset,
   requestListConcepts,
   saveConceptRoot,
+  saveStyleAnchors,
   toggleConceptFavorite,
   upsertConceptAssetIntoDirectorProject,
   type ConceptEngine,
   type ConceptItem,
   type ConceptToolType,
+  type StyleAnchorSlot,
+  type StyleAnchorsState,
+  type StyleTargetMode,
 } from "./conceptBridge";
 import {
   IMAGE_ENGINE_SPECS,
   buildOfficialEditUserMessage,
   buildOfficialPromptUserMessage,
+  composeStyleAnchorExecution,
   getImageEngineSpec,
   getOfficialEditSystemPrompt,
   getOfficialPromptSystemPrompt,
@@ -707,6 +834,7 @@ export default Vue.extend({
       batchCount: 1 as number,
       seedInput: "",
       refRelPaths: [] as string[],
+      styleAnchors: loadStyleAnchors(initialRoot) as StyleAnchorsState,
       items: [] as ConceptItem[],
       favorites: loadConceptFavorites(),
       filterMode: "all" as "all" | "fav" | "flux2_dev" | "z_image_turbo" | "minimax_h3",
@@ -745,6 +873,9 @@ export default Vue.extend({
   computed: {
     activeEngineSpec(): ImageEngineSpec {
       return getImageEngineSpec(this.engine);
+    },
+    hasAnyStyleAnchor(): boolean {
+      return Boolean(this.styleAnchors.texture || this.styleAnchors.color);
     },
     activePreset(): (typeof CONCEPT_RESOLUTION_PRESETS)[number] {
       return (
@@ -791,7 +922,15 @@ export default Vue.extend({
     });
     this.unsubscribeWorkshop = subscribeAssetWorkshopSession((session) => {
       this.workshopSession = session;
+      if (session && this.hasAnyStyleAnchor) {
+        this.styleAnchors.targetMode = session.assetType === "character" ? "character_turnaround" : "new_scene";
+        saveStyleAnchors(this.conceptRoot, this.styleAnchors);
+      }
     });
+    if (this.workshopSession && this.hasAnyStyleAnchor) {
+      this.styleAnchors.targetMode =
+        this.workshopSession.assetType === "character" ? "character_turnaround" : "new_scene";
+    }
     await this.checkBridge();
     if (this.bridgeOnline && this.conceptRoot.trim()) {
       await this.refreshGallery();
@@ -884,9 +1023,33 @@ export default Vue.extend({
     },
     onRootManualChange() {
       saveConceptRoot(this.conceptRoot);
+      this.styleAnchors = loadStyleAnchors(this.conceptRoot);
       if (this.bridgeOnline && this.conceptRoot.trim()) {
         this.refreshGallery();
       }
+    },
+    onStyleAnchorsChanged() {
+      saveStyleAnchors(this.conceptRoot, this.styleAnchors);
+    },
+    setStyleTargetMode(mode: StyleTargetMode) {
+      this.styleAnchors.targetMode = mode;
+      saveStyleAnchors(this.conceptRoot, this.styleAnchors);
+    },
+    setAsStyleAnchor(slot: StyleAnchorSlot, item: ConceptItem) {
+      this.styleAnchors[slot] = { conceptId: item.concept_id, relPath: item.rel_path };
+      this.styleAnchors.enabled = true;
+      saveStyleAnchors(this.conceptRoot, this.styleAnchors);
+      let switchedHint = "";
+      if (!this.activeEngineSpec.supportsRefs) {
+        this.engine = "flux2_dev";
+        switchedHint = "（已自动切换至 🏆 FLUX.2 [dev] 以启用多图画风锁）";
+      }
+      const slotLabel = slot === "texture" ? "材质笔触锚点 (图1)" : "色彩氛围锚点 (图2)";
+      this.setNotice(`🔒 已锁定 ${item.concept_id} 为全片「${slotLabel}」${switchedHint}`, "ok");
+    },
+    clearStyleAnchor(slot: StyleAnchorSlot) {
+      this.styleAnchors[slot] = null;
+      saveStyleAnchors(this.conceptRoot, this.styleAnchors);
     },
     async checkBridge() {
       this.checkingBridge = true;
@@ -911,6 +1074,7 @@ export default Vue.extend({
         if (!res.cancelled && res.selected_dir) {
           this.conceptRoot = res.selected_dir;
           saveConceptRoot(this.conceptRoot);
+          this.styleAnchors = loadStyleAnchors(this.conceptRoot);
           await this.refreshGallery();
           this.setNotice(`已绑定概念库目录：${this.conceptRoot}`, "ok");
         }
@@ -1021,19 +1185,25 @@ export default Vue.extend({
           this.genCurrent = i + 1;
           const conceptId = buildConceptId(this.engine, i);
           const seed = baseSeed !== null ? baseSeed + i : Math.floor(1 + Math.random() * 2147483640);
+          const composed = composeStyleAnchorExecution({
+            basePrompt: this.effectivePrompt,
+            engine: this.engine,
+            anchors: this.styleAnchors,
+            subjectRefRelPaths: this.activeEngineSpec.supportsRefs ? [...this.refRelPaths] : [],
+          });
           const submitted = await requestGenerateConcept(
             {
               conceptRoot: this.conceptRoot.trim(),
               conceptId,
               engine: this.engine,
-              prompt: this.effectivePrompt,
+              prompt: composed.finalPrompt,
               promptZh: this.promptZh.trim(),
               negativePrompt: (this.negativePromptEn.trim() || this.negativePromptZh.trim()),
               negativePromptZh: this.negativePromptZh.trim(),
               width: this.activePreset.width,
               height: this.activePreset.height,
               seed,
-              refRelPaths: this.activeEngineSpec.supportsRefs ? [...this.refRelPaths] : [],
+              refRelPaths: composed.finalRefRelPaths,
             },
             this.bridgeUrl,
           );
@@ -2170,6 +2340,107 @@ export default Vue.extend({
 .cs-edit-input {
   min-height: 54px;
   font-size: 12px;
+}
+
+.cs-anchor-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: rgba(88, 28, 135, 0.14);
+}
+
+.cs-anchor-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--pa-text-2);
+  cursor: pointer;
+}
+
+.cs-anchor-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cs-anchor-slot {
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.4);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  &.filled {
+    border-style: solid;
+    border-color: rgba(192, 132, 252, 0.55);
+  }
+}
+
+.cs-anchor-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--pa-text-2);
+}
+
+.cs-anchor-clear {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(244, 63, 94, 0.28);
+  color: #fecdd3;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cs-anchor-thumb {
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+
+.cs-anchor-empty {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  color: var(--pa-text-muted);
+}
+
+.cs-anchor-mode-seg {
+  margin-top: 2px;
+  .cs-seg-btn {
+    font-size: 10.5px;
+    padding: 4px 4px;
+  }
+}
+
+.cs-anchor-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.cs-anchor-btn-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .cs-inspector-actions {
