@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  NARRATION_VOICE_PRESETS,
   VIDEO_RESOLUTION_PRESETS,
   applyVideoResolutionPresetToClips,
   buildMediaUrl,
@@ -8,8 +9,10 @@ import {
   pingBridge,
   pollJobUntilDone,
   requestEditClipKeyframe,
+  requestExportPostPackage,
   requestExtractLastFrame,
   requestGenerateClipKeyframe,
+  requestGenerateNarration,
   runSerialQueue,
   saveProjectRoot,
 } from "../comfyBridge";
@@ -245,5 +248,80 @@ describe("comfyBridge", () => {
     expect(extRes.keyframe_rel_path).toBe("03_previz/_keyframes/SH01_C02.png");
     expect(calls[2].url).toBe("http://127.0.0.1:8188/director_bridge/extract_last_frame");
     expect(calls[2].body.target_clip_id).toBe("SH01_C02");
+  });
+
+  it("exposes narration voice presets and calls generate_narration & export_post_package", async () => {
+    expect(NARRATION_VOICE_PRESETS.length).toBeGreaterThanOrEqual(6);
+    const calls: Array<{ url: string; body: any }> = [];
+    const mockFetch = (async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url, body });
+      if (url.endsWith("/generate_narration")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            clip_id: "SH01_C01",
+            audio_rel_path: "04_audio/SH01_C01.wav",
+            duration_sec: 4.2,
+            recommended_frames: 110,
+            speaker_id: 58,
+            speed: 1.0,
+          }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          mp4_rel_path: "05_post_package/rough_cut_narrated.mp4",
+          srt_rel_path: "05_post_package/subtitles.srt",
+          fcpxml_rel_path: "05_post_package/timeline.fcpxml",
+          total_duration_sec: 12.5,
+          clip_count: 3,
+        }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const ttsRes = await requestGenerateNarration(
+      {
+        project_root: "./proj",
+        clip_id: "SH01_C01",
+        text: "瓦缝间一线金箔光尘正往下漏。",
+        speaker_id: 58,
+        speed: 1.0,
+        fps: 24,
+      },
+      "http://127.0.0.1:8188",
+      mockFetch,
+    );
+    expect(ttsRes.audio_rel_path).toBe("04_audio/SH01_C01.wav");
+    expect(ttsRes.recommended_frames).toBe(110);
+    expect(calls[0].url).toBe("http://127.0.0.1:8188/director_bridge/generate_narration");
+
+    const pkgRes = await requestExportPostPackage(
+      {
+        project_root: "./proj",
+        project_title: "剪纸世界",
+        fps: 24,
+        width: 576,
+        height: 1024,
+        clips: [
+          {
+            clip_id: "SH01_C01",
+            video_rel_path: "03_previz/SH01_C01.mp4",
+            audio_rel_path: "04_audio/SH01_C01.wav",
+            narration_zh: "瓦缝间一线金箔光尘正往下漏。",
+          },
+        ],
+      },
+      "http://127.0.0.1:8188",
+      mockFetch,
+    );
+    expect(pkgRes.fcpxml_rel_path).toBe("05_post_package/timeline.fcpxml");
+    expect(pkgRes.srt_rel_path).toBe("05_post_package/subtitles.srt");
+    expect(calls[1].url).toBe("http://127.0.0.1:8188/director_bridge/export_post_package");
   });
 });

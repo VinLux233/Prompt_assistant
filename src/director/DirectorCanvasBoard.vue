@@ -535,6 +535,36 @@
                 class="cb-narration-input"
                 placeholder="中文旁白/台词（留空=纯环境音）"
               />
+              <button
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !clip.narration_zh || !clip.narration_zh.trim() || !!runningCardId"
+                title="使用本机 D 盘 Kokoro 离线配音（0 显存）生成 WAV 旁白并测算时长"
+                @click="onGenerateClipNarration(clip)"
+              >
+                {{ runningCardId === `tts:${clip.clip_id}` ? "配音中..." : "🎙 配音" }}
+              </button>
+            </div>
+
+            <div v-if="clipAudioUrl(clip.clip_id)" class="cb-audio-strip" @pointerdown.stop>
+              <audio
+                :src="clipAudioUrl(clip.clip_id)"
+                controls
+                preload="metadata"
+                class="cb-mini-audio"
+              />
+              <span v-if="clipAudioMeta[clip.clip_id]" class="cb-audio-dur">
+                {{ clipAudioMeta[clip.clip_id].duration_sec.toFixed(1) }}s
+              </span>
+              <button
+                v-if="clipAudioMeta[clip.clip_id] && clipAudioMeta[clip.clip_id].recommended_frames > clip.frames"
+                type="button"
+                class="cb-mini-btn primary"
+                title="语音时长超过当前镜头帧数，一键按实测语速校准帧数"
+                @click="applyRecommendedFrames(clip)"
+              >
+                ⏱ 校准 {{ Math.ceil(clipAudioMeta[clip.clip_id].recommended_frames / 24) }}s
+              </button>
             </div>
 
             <p class="cb-prompt-preview" :title="clip.prompt_zh || clip.prompt">
@@ -672,14 +702,46 @@
               </div>
             </div>
 
+            <div class="cb-tts-bar" @pointerdown.stop>
+              <select v-model.number="narrationSpeakerId" class="cb-stage-select cb-tts-sel" aria-label="本地离线旁白音色">
+                <option v-for="vp in narrationVoicePresets" :key="vp.id" :value="vp.speakerId">
+                  {{ vp.label }}
+                </option>
+              </select>
+              <select v-model.number="narrationSpeed" class="cb-stage-select cb-tts-spd" aria-label="旁白语速">
+                <option :value="0.9">0.9× 舒缓</option>
+                <option :value="1.0">1.0× 标准</option>
+                <option :value="1.1">1.1× 紧凑</option>
+                <option :value="1.2">1.2× 快节奏</option>
+              </select>
+              <button
+                type="button"
+                class="cb-mini-btn accent"
+                :disabled="!bridgeOnline || !projectRoot.trim() || batchRunning || !!runningCardId || narratedClips.length === 0"
+                title="用本机 D 盘 Kokoro 离线批量合成所有含旁白镜头的 WAV 并自动校准帧数"
+                @click="onBatchGenerateAllNarrations"
+              >
+                🎙 全集配音 ({{ narratedClips.length }})
+              </button>
+            </div>
+
             <div class="cb-card-actions">
               <button
                 type="button"
                 class="cb-mini-btn primary"
                 :disabled="!bridgeOnline || !projectRoot.trim() || roughCutRunning || readyClipRelPaths.length === 0"
+                title="一键输出带旁白粗剪 MP4 + 毫秒级 SRT 字幕 + 剪映 12.2 / 达芬奇 FCPXML 多轨工程至 05_post_package/"
+                @click="onExportPostPackage"
+              >
+                {{ roughCutRunning ? "导出中..." : `📦 导出剪映剪辑包 (${readyClipRelPaths.length}镜)` }}
+              </button>
+              <button
+                type="button"
+                class="cb-mini-btn"
+                :disabled="!bridgeOnline || !projectRoot.trim() || roughCutRunning || readyClipRelPaths.length === 0"
                 @click="onBuildRoughCut(false)"
               >
-                {{ roughCutRunning ? "处理中..." : `🎬 极速拼接 (${readyClipRelPaths.length} 镜)` }}
+                🎬 无损拼接
               </button>
               <button
                 type="button"
@@ -688,8 +750,12 @@
                 title="将全部定版镜头 2× 超分至 2K 后无损拼接输出至 06_export/rough_cut_2k.mp4"
                 @click="onBuildRoughCut(true)"
               >
-                ✨ 2K超分拼接
+                ✨ 2K超分
               </button>
+            </div>
+
+            <div v-if="mediaScan.post_package" class="cb-post-pkg-hint">
+              ✓ 剪映剪辑包已就绪：<code>05_post_package/timeline.fcpxml</code> · <code>subtitles.srt</code> · <code>rough_cut_narrated.mp4</code>
             </div>
           </div>
         </section>
@@ -730,6 +796,7 @@ import {
 } from "./canvasLayout";
 import {
   DEFAULT_COMFY_BRIDGE_URL,
+  NARRATION_VOICE_PRESETS,
   VIDEO_RESOLUTION_PRESETS,
   applyVideoResolutionPresetToClips,
   buildMediaUrl,
@@ -740,10 +807,12 @@ import {
   requestApproveAsset,
   requestApproveClip,
   requestEditClipKeyframe,
+  requestExportPostPackage,
   requestExtractLastFrame,
   requestGenerateAsset,
   requestGenerateClip,
   requestGenerateClipKeyframe,
+  requestGenerateNarration,
   requestPickDirectory,
   requestRoughCut,
   requestSaveProject,
@@ -751,6 +820,7 @@ import {
   saveProjectRoot,
   scanProjectMedia,
   type KeyframeEngine,
+  type PostPackageClipItem,
   type ProjectMediaScan,
 } from "./comfyBridge";
 import {
@@ -831,6 +901,10 @@ export default Vue.extend({
       clipViewMode: {} as Record<string, "keyframe" | "video">,
       editingKfClipId: "" as string,
       editingKfPromptZh: "" as string,
+      narrationVoicePresets: NARRATION_VOICE_PRESETS,
+      narrationSpeakerId: 58 as number,
+      narrationSpeed: 1.0 as number,
+      clipAudioMeta: {} as Record<string, { duration_sec: number; recommended_frames: number }>,
       scanning: false as boolean,
       savingProject: false as boolean,
       pickingRootDir: false as boolean,
@@ -966,10 +1040,11 @@ export default Vue.extend({
         .filter((p): p is string => Boolean(p));
     },
     roughCutVideoUrl(): string {
-      if (!this.bridgeOnline || !this.projectRoot.trim() || !this.mediaScan.rough_cut) return "";
+      const targetRel = this.mediaScan.post_package?.mp4 || this.mediaScan.rough_cut;
+      if (!this.bridgeOnline || !this.projectRoot.trim() || !targetRel) return "";
       return buildMediaUrl(
         this.projectRoot.trim(),
-        this.mediaScan.rough_cut,
+        targetRel,
         this.bridgeUrl,
         this.mediaCacheBust,
       );
@@ -978,6 +1053,9 @@ export default Vue.extend({
       const aCount = this.activeAssets.filter((a) => !a.prompt_zh?.trim() && Boolean(a.prompt?.trim())).length;
       const cCount = this.activeClips.filter((c) => !c.prompt_zh?.trim() && Boolean(c.prompt?.trim())).length;
       return aCount + cCount;
+    },
+    narratedClips(): DirectorClip[] {
+      return this.activeClips.filter((c) => Boolean(c.narration_zh && c.narration_zh.trim()));
     },
   },
   watch: {
@@ -1176,6 +1254,131 @@ export default Vue.extend({
     onCanvasKeydown(event: KeyboardEvent): void {
       if (event.key === "Escape" && this.isFullscreen) {
         this.isFullscreen = false;
+      }
+    },
+    clipAudioUrl(clipId: string): string {
+      const rel = this.mediaScan.clips?.[clipId]?.audio;
+      if (!rel || !this.projectRoot.trim()) return "";
+      return buildMediaUrl(this.projectRoot, rel, this.bridgeUrl, this.mediaCacheBust);
+    },
+    applyRecommendedFrames(clip: DirectorClip): void {
+      const meta = this.clipAudioMeta[clip.clip_id];
+      if (!meta) return;
+      clip.frames = meta.recommended_frames;
+      this.setNotice(
+        `✓ 已按实测旁白时长 (${meta.duration_sec.toFixed(1)}s) 将 ${clip.clip_id} 帧数校准为 ${meta.recommended_frames} 帧`,
+        "ok",
+      );
+    },
+    async onGenerateClipNarration(clip: DirectorClip): Promise<void> {
+      const text = (clip.narration_zh || "").trim();
+      if (!text || !this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `tts:${clip.clip_id}`;
+      try {
+        const res = await requestGenerateNarration(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_id: clip.clip_id,
+            text,
+            speaker_id: this.narrationSpeakerId,
+            speed: this.narrationSpeed,
+            fps: 24,
+          },
+          this.bridgeUrl,
+        );
+        this.$set(this.clipAudioMeta, clip.clip_id, {
+          duration_sec: res.duration_sec,
+          recommended_frames: res.recommended_frames,
+        });
+        await this.onScanProject();
+        const overHint =
+          res.recommended_frames > clip.frames
+            ? `（建议点「⏱ 校准」升至 ${res.recommended_frames} 帧以防截断）`
+            : "";
+        this.setNotice(`✓ ${clip.clip_id} 离线旁白生成完毕（${res.duration_sec.toFixed(1)}s）${overHint}`, "ok");
+      } catch (err) {
+        this.setNotice(`本地配音失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+        throw err;
+      } finally {
+        this.runningCardId = "";
+      }
+    },
+    async onBatchGenerateAllNarrations(): Promise<void> {
+      const targets = [...this.narratedClips];
+      if (targets.length === 0 || !this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.batchRunning = true;
+      this.batchAbortRequested = false;
+      let syncedCount = 0;
+      try {
+        const res = await runSerialQueue(
+          targets,
+          async (clip, idx) => {
+            this.batchProgressText = `本地离线配音 ${idx + 1}/${targets.length}：${clip.clip_id}`;
+            await this.onGenerateClipNarration(clip);
+            const meta = this.clipAudioMeta[clip.clip_id];
+            if (meta && meta.recommended_frames > clip.frames) {
+              clip.frames = meta.recommended_frames;
+              syncedCount += 1;
+            }
+          },
+          { shouldAbort: () => this.batchAbortRequested },
+        );
+        this.setNotice(
+          `✓ 全集离线旁白完成 ${res.completed}/${targets.length} 镜${syncedCount > 0 ? `，已自动校准 ${syncedCount} 镜帧数` : ""}`,
+          "ok",
+        );
+      } finally {
+        this.batchRunning = false;
+        this.batchProgressText = "";
+      }
+    },
+    async onExportPostPackage(): Promise<void> {
+      if (!this.bridgeOnline || !this.projectRoot.trim()) return;
+      const items: PostPackageClipItem[] = [];
+      for (const clip of this.activeClips) {
+        const entry = this.mediaScan.clips?.[clip.clip_id];
+        const videoRel =
+          entry?.final ||
+          entry?.previz ||
+          (entry?.final_candidates && entry.final_candidates[entry.final_candidates.length - 1]) ||
+          (entry?.previz_candidates && entry.previz_candidates[entry.previz_candidates.length - 1]) ||
+          "";
+        if (!videoRel) continue;
+        items.push({
+          clip_id: clip.clip_id,
+          video_rel_path: videoRel,
+          audio_rel_path: entry?.audio || null,
+          narration_zh: (clip.narration_zh || "").trim(),
+        });
+      }
+      if (items.length === 0) {
+        this.setNotice("尚无已生成的镜头视频，无法导出剪辑包", "warn");
+        return;
+      }
+      this.roughCutRunning = true;
+      try {
+        const firstClip = this.activeClips[0];
+        this.setNotice(`正在打包 ${items.length} 条镜头（带声粗剪 MP4 + SRT 字幕 + 剪映 12.2 FCPXML）...`, "info");
+        const res = await requestExportPostPackage(
+          {
+            project_root: this.projectRoot.trim(),
+            project_title: this.state.title || this.state.project_id,
+            fps: 24,
+            width: firstClip?.width || 576,
+            height: firstClip?.height || 1024,
+            clips: items,
+          },
+          this.bridgeUrl,
+        );
+        await this.onScanProject();
+        this.setNotice(
+          `✓ 剪映剪辑包已导出至 05_post_package/（${res.clip_count} 镜 · ${res.total_duration_sec.toFixed(1)}s），剪映 12.2 直接导入 timeline.fcpxml 与 subtitles.srt 即可！`,
+          "ok",
+        );
+      } catch (err) {
+        this.setNotice(`导出剪辑包失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.roughCutRunning = false;
       }
     },
     async onBuildRoughCut(upscale2k = false): Promise<void> {
@@ -2797,5 +3000,58 @@ export default Vue.extend({
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.55);
   border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.cb-audio-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.cb-mini-audio {
+  height: 24px;
+  flex: 1;
+  min-width: 110px;
+}
+
+.cb-audio-dur {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.cb-tts-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.cb-tts-sel {
+  flex: 1;
+  min-width: 140px;
+}
+
+.cb-tts-spd {
+  width: 88px;
+}
+
+.cb-post-pkg-hint {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  word-break: break-all;
 }
 </style>

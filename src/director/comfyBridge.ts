@@ -31,9 +31,72 @@ export interface ProjectMediaScan {
       final_candidates?: string[];
       keyframe?: string | null;
       keyframe_candidates?: string[];
+      audio?: string | null;
     }
   >;
   rough_cut?: string | null;
+  post_package?: {
+    mp4: string | null;
+    srt: string | null;
+    fcpxml: string | null;
+  } | null;
+}
+
+export interface NarrationVoicePreset {
+  id: string;
+  speakerId: number;
+  label: string;
+}
+
+export const NARRATION_VOICE_PRESETS: readonly NarrationVoicePreset[] = [
+  { id: "zm_009", speakerId: 58, label: "🎙 沉稳叙事男声 (推荐)" },
+  { id: "zf_001", speakerId: 3, label: "🎙 温润讲述女声 (推荐)" },
+  { id: "zm_010", speakerId: 59, label: "🎙 磁性低沉男声" },
+  { id: "zf_002", speakerId: 4, label: "🎙 清雅古风女声" },
+  { id: "zm_025", speakerId: 74, label: "🎙 清亮少年男声" },
+  { id: "zf_018", speakerId: 20, label: "🎙 干练现代女声" },
+] as const;
+
+export interface GenerateNarrationPayload {
+  project_root: string;
+  clip_id: string;
+  text: string;
+  speaker_id?: number;
+  speed?: number;
+  fps?: number;
+}
+
+export interface GenerateNarrationResult {
+  clip_id: string;
+  audio_rel_path: string;
+  duration_sec: number;
+  recommended_frames: number;
+  speaker_id: number;
+  speed: number;
+}
+
+export interface PostPackageClipItem {
+  clip_id: string;
+  video_rel_path: string;
+  audio_rel_path?: string | null;
+  narration_zh?: string;
+}
+
+export interface ExportPostPackagePayload {
+  project_root: string;
+  project_title?: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  clips: PostPackageClipItem[];
+}
+
+export interface ExportPostPackageResult {
+  mp4_rel_path: string;
+  srt_rel_path: string;
+  fcpxml_rel_path: string;
+  total_duration_sec: number;
+  clip_count: number;
 }
 
 export const VIDEO_RESOLUTION_PRESETS = [
@@ -391,6 +454,24 @@ export async function requestExtractLastFrame(
 ): Promise<{ keyframe_rel_path: string }> {
   const base = normalizeBaseUrl(baseUrl);
   return postJson(`${base}/director_bridge/extract_last_frame`, payload, fetchImpl);
+}
+
+export async function requestGenerateNarration(
+  payload: GenerateNarrationPayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GenerateNarrationResult> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/generate_narration`, payload, fetchImpl);
+}
+
+export async function requestExportPostPackage(
+  payload: ExportPostPackagePayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ExportPostPackageResult> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/export_post_package`, payload, fetchImpl);
 }
 
 export async function requestApproveClipKeyframe(
