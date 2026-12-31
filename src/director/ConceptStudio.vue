@@ -46,27 +46,25 @@
         </div>
       </div>
 
-      <!-- Engine Switcher (Default: Z-Image-Turbo) -->
+      <!-- Engine Switcher (3-Engine Matrix: FLUX.2 [dev] / Z-Image-Turbo / MiniMax-H3) -->
       <div class="cs-section">
-        <label class="cs-label">生图引擎</label>
-        <div class="cs-engine-grid">
+        <div class="cs-row-between">
+          <label class="cs-label">生图引擎</label>
+          <span class="cs-protocol-tag" :title="activeEngineSpec.protocolName">
+            {{ activeEngineSpec.protocolName }}
+          </span>
+        </div>
+        <div class="cs-engine-grid three-col">
           <button
+            v-for="spec in engineSpecs"
+            :key="spec.id"
             type="button"
             class="cs-engine-card"
-            :class="{ active: engine === 'z_image_turbo' }"
-            @click="engine = 'z_image_turbo'"
+            :class="{ active: engine === spec.id }"
+            @click="engine = spec.id"
           >
-            <div class="cs-engine-title">⚡ Z-Image-Turbo</div>
-            <div class="cs-engine-sub">~18秒极速抽卡</div>
-          </button>
-          <button
-            type="button"
-            class="cs-engine-card"
-            :class="{ active: engine === 'minimax_h3' }"
-            @click="engine = 'minimax_h3'"
-          >
-            <div class="cs-engine-title">🎨 MiniMax-H3</div>
-            <div class="cs-engine-sub">高精 / 多图参考</div>
+            <div class="cs-engine-title">{{ spec.label }}</div>
+            <div class="cs-engine-sub">{{ spec.sublabel }}</div>
           </button>
         </div>
       </div>
@@ -169,10 +167,10 @@
         </div>
       </div>
 
-      <!-- Reference Images (MiniMax-H3 Only) -->
-      <div v-if="engine === 'minimax_h3'" class="cs-section">
+      <!-- Reference Images (FLUX.2 [dev] & MiniMax-H3) -->
+      <div v-if="activeEngineSpec.supportsRefs" class="cs-section">
         <div class="cs-row-between">
-          <label class="cs-label">参考图（{{ refRelPaths.length }}/4）</label>
+          <label class="cs-label">参考图（{{ refRelPaths.length }}/{{ activeEngineSpec.maxRefs }}）</label>
           <button
             v-if="refRelPaths.length > 0"
             type="button"
@@ -183,7 +181,7 @@
           </button>
         </div>
         <div v-if="refRelPaths.length === 0" class="cs-hint-box">
-          点击右侧或画廊任意图上的「🖼 设为参考图」，即可用 MiniMax-H3 多图融合演化。
+          点击右侧或画廊任意图上的「🖼 设为参考图」，即可用 {{ activeEngineSpec.label }} 多图融合演化。
         </div>
         <div v-else class="cs-ref-strip">
           <div v-for="(rel, idx) in refRelPaths" :key="rel" class="cs-ref-thumb">
@@ -209,7 +207,7 @@
           :disabled="!canGenerate"
           @click="runGenerateBatch"
         >
-          🚀 立即出图（{{ engine === "z_image_turbo" ? "Z-Image 极速" : "MiniMax-H3" }} × {{ batchCount }}）
+          🚀 立即出图（{{ activeEngineSpec.badge }} × {{ batchCount }}）
         </button>
         <button
           v-else
@@ -258,6 +256,14 @@
             @click="filterMode = 'fav'"
           >
             ★ 收藏 ({{ favorites.length }})
+          </button>
+          <button
+            type="button"
+            class="cs-chip"
+            :class="{ active: filterMode === 'flux2_dev' }"
+            @click="filterMode = 'flux2_dev'"
+          >
+            🏆 FLUX.2
           </button>
           <button
             type="button"
@@ -313,7 +319,7 @@
           <div class="cs-card-media">
             <img :src="mediaUrl(item.rel_path)" :alt="item.concept_id" loading="lazy" />
             <span class="cs-engine-badge" :class="item.engine">
-              {{ item.engine === "minimax_h3" ? "H3" : item.engine === "z_image_turbo" ? "Z-Turbo" : "IMG" }}
+              {{ item.engine === "flux2_dev" ? "FLUX.2" : item.engine === "minimax_h3" ? "H3" : item.engine === "z_image_turbo" ? "Z-Turbo" : "IMG" }}
             </span>
             <button
               type="button"
@@ -351,7 +357,7 @@
 
         <div class="cs-meta-pills">
           <span class="cs-meta-pill">
-            {{ selectedItem.engine === "minimax_h3" ? "🎨 MiniMax-H3" : "⚡ Z-Image-Turbo" }}
+            {{ selectedItem.engine === "flux2_dev" ? "🏆 FLUX.2 [dev]" : selectedItem.engine === "minimax_h3" ? "🎨 MiniMax-H3" : "⚡ Z-Image-Turbo" }}
           </span>
           <span v-if="selectedItem.width && selectedItem.height" class="cs-meta-pill">
             {{ selectedItem.width }}×{{ selectedItem.height }}
@@ -415,12 +421,20 @@
             type="button"
             class="cs-btn full primary-soft"
             :disabled="generating || !bridgeOnline"
-            @click="refineItemWithH3(selectedItem)"
+            @click="refineItemWithEngine(selectedItem, 'flux2_dev')"
+          >
+            🏆 同词换 FLUX.2 [dev] 最高画质重绘
+          </button>
+          <button
+            type="button"
+            class="cs-btn full"
+            :disabled="generating || !bridgeOnline"
+            @click="refineItemWithEngine(selectedItem, 'minimax_h3')"
           >
             🎨 同词换 MiniMax-H3 高精重绘
           </button>
           <button type="button" class="cs-btn full" @click="addAsReference(selectedItem)">
-            🖼 设为参考图继续演化（H3）
+            🖼 设为参考图继续演化
           </button>
           <button type="button" class="cs-btn full director-btn" @click="handoffToDirector(selectedItem)">
             🎬 送入导演工作台立项
@@ -575,6 +589,14 @@ import {
   type ConceptItem,
 } from "./conceptBridge";
 import {
+  IMAGE_ENGINE_SPECS,
+  buildOfficialPromptUserMessage,
+  getImageEngineSpec,
+  getOfficialPromptSystemPrompt,
+  sanitizeCompiledPromptForEngine,
+  type ImageEngineSpec,
+} from "./modelPromptCompiler";
+import {
   clearAssetWorkshopSession,
   consumePendingConceptPrompt,
   getAssetWorkshopSession,
@@ -610,6 +632,7 @@ export default Vue.extend({
       checkingBridge: false,
       conceptRoot: initialRoot,
       engine: DEFAULT_CONCEPT_ENGINE as ConceptEngine,
+      engineSpecs: IMAGE_ENGINE_SPECS,
       promptZh: "",
       promptEn: "",
       negativePromptZh: "",
@@ -623,7 +646,7 @@ export default Vue.extend({
       refRelPaths: [] as string[],
       items: [] as ConceptItem[],
       favorites: loadConceptFavorites(),
-      filterMode: "all" as "all" | "fav" | "z_image_turbo" | "minimax_h3",
+      filterMode: "all" as "all" | "fav" | "flux2_dev" | "z_image_turbo" | "minimax_h3",
       selectedId: "",
       loadingGallery: false,
       generating: false,
@@ -653,6 +676,9 @@ export default Vue.extend({
     };
   },
   computed: {
+    activeEngineSpec(): ImageEngineSpec {
+      return getImageEngineSpec(this.engine);
+    },
     activePreset(): (typeof CONCEPT_RESOLUTION_PRESETS)[number] {
       return (
         CONCEPT_RESOLUTION_PRESETS.find((p) => p.key === this.resolutionKey) ||
@@ -675,7 +701,7 @@ export default Vue.extend({
         const favSet = new Set(this.favorites);
         return this.items.filter((it) => favSet.has(it.concept_id));
       }
-      if (this.filterMode === "z_image_turbo" || this.filterMode === "minimax_h3") {
+      if (this.filterMode === "flux2_dev" || this.filterMode === "z_image_turbo" || this.filterMode === "minimax_h3") {
         return this.items.filter((it) => it.engine === this.filterMode);
       }
       return this.items;
@@ -891,12 +917,17 @@ export default Vue.extend({
       if (!this.promptZh.trim()) return;
       this.aiBusy = true;
       try {
-        const en = await this.callByokChat(
-          "You are a cinematic concept art prompt engineer. Translate and adapt the user's Chinese visual description into a single fluent, richly detailed English natural-language paragraph suitable for high-end diffusion models (Z-Image-Turbo / MiniMax-H3). Preserve composition, material, lighting, and atmosphere. Output ONLY the English paragraph, no markdown or labels.",
-          this.promptZh.trim(),
-        );
-        this.promptEn = en;
-        this.setNotice("🔄 已编译为英文自然段提示词。", "ok");
+        const sysPrompt = getOfficialPromptSystemPrompt(this.engine, {
+          hasRefs: this.activeEngineSpec.supportsRefs && this.refRelPaths.length > 0,
+        });
+        const userMsg = buildOfficialPromptUserMessage(this.engine, {
+          promptZh: this.promptZh.trim(),
+          negativeZh: this.negativePromptZh.trim(),
+          refCount: this.activeEngineSpec.supportsRefs ? this.refRelPaths.length : 0,
+        });
+        const rawEn = await this.callByokChat(sysPrompt, userMsg);
+        this.promptEn = sanitizeCompiledPromptForEngine(this.engine, rawEn);
+        this.setNotice(`🔄 已按「${this.activeEngineSpec.protocolName}」编译为精准英文提示词。`, "ok");
       } catch (err) {
         this.setNotice(err instanceof Error ? err.message : String(err), "error");
       } finally {
@@ -935,7 +966,7 @@ export default Vue.extend({
               width: this.activePreset.width,
               height: this.activePreset.height,
               seed,
-              refRelPaths: this.engine === "minimax_h3" ? [...this.refRelPaths] : [],
+              refRelPaths: this.activeEngineSpec.supportsRefs ? [...this.refRelPaths] : [],
             },
             this.bridgeUrl,
           );
@@ -974,8 +1005,8 @@ export default Vue.extend({
       if (item.seed) this.seedInput = String(item.seed);
       this.setNotice(`已载入 ${item.concept_id} 的提示词与种子到左侧。`, "ok");
     },
-    async refineItemWithH3(item: ConceptItem) {
-      this.engine = "minimax_h3";
+    async refineItemWithEngine(item: ConceptItem, targetEngine: ConceptEngine) {
+      this.engine = targetEngine;
       this.promptZh = item.prompt_zh || this.promptZh;
       this.promptEn = item.prompt || this.promptEn;
       this.negativePromptZh = item.negative_prompt_zh || this.negativePromptZh;
@@ -986,14 +1017,17 @@ export default Vue.extend({
       await this.runGenerateBatch();
     },
     addAsReference(item: ConceptItem) {
-      this.engine = "minimax_h3";
+      if (!this.activeEngineSpec.supportsRefs) {
+        this.engine = "flux2_dev";
+      }
+      const limit = getImageEngineSpec(this.engine).maxRefs || 4;
       if (!this.refRelPaths.includes(item.rel_path)) {
-        if (this.refRelPaths.length >= 4) {
+        if (this.refRelPaths.length >= limit) {
           this.refRelPaths.shift();
         }
         this.refRelPaths.push(item.rel_path);
       }
-      this.setNotice(`已将 ${item.concept_id} 加入 MiniMax-H3 参考图列表。`, "ok");
+      this.setNotice(`已将 ${item.concept_id} 加入 ${getImageEngineSpec(this.engine).label} 参考图列表。`, "ok");
     },
     handoffToDirector(item: ConceptItem) {
       const text = item.prompt_zh || item.prompt;
@@ -1337,10 +1371,23 @@ export default Vue.extend({
   }
 }
 
+.cs-protocol-tag {
+  font-size: 10.5px;
+  color: #38bdf8;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cs-engine-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
+  &.three-col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
 }
 
 .cs-engine-card {

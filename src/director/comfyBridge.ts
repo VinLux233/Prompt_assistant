@@ -84,6 +84,7 @@ export interface GenerateClipPayload {
   ref_rel_paths: string[];
   voice_rel_path?: string | null;
   render_stage?: "previz" | "final" | "ultra";
+  video_engine?: "minimax_h3" | "wan22_i2v";
   use_candidate_path?: boolean;
   auto_approve?: boolean;
 }

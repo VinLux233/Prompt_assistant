@@ -111,6 +111,10 @@
             {{ vp.label }}
           </option>
         </select>
+        <select v-model="videoEngine" class="cb-stage-select" aria-label="视频生成引擎">
+          <option value="minimax_h3">🎬 MiniMax-H3 (多图+音画)</option>
+          <option value="wan22_i2v">🎞 Wan 2.2 I2V 14B (电影大片·无声)</option>
+        </select>
         <select v-model="renderStage" class="cb-stage-select" aria-label="视频生成阶段">
           <option value="previz">预览抽卡 (PDD 8步)</option>
           <option value="final">精修高质 (20步 Balanced)</option>
@@ -749,6 +753,7 @@ export default Vue.extend({
       assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
       videoResolutionPresets: VIDEO_RESOLUTION_PRESETS,
       renderStage: "previz" as "previz" | "final" | "ultra",
+      videoEngine: "minimax_h3" as "minimax_h3" | "wan22_i2v",
       scanning: false as boolean,
       savingProject: false as boolean,
       pickingRootDir: false as boolean,
@@ -1534,6 +1539,7 @@ export default Vue.extend({
             ref_rel_paths: finalRefRelPaths,
             voice_rel_path: voiceRel,
             render_stage: this.renderStage,
+            video_engine: this.videoEngine,
             use_candidate_path: true,
             auto_approve: !this.clipHasApproved(clip.clip_id),
           },

@@ -2,7 +2,7 @@ import { DEFAULT_COMFY_BRIDGE_URL } from "./comfyBridge";
 import type { AssetType, ManifestAsset } from "./schema";
 import { loadProjectSnapshot, saveProjectSnapshot, type StorageLike } from "./storage";
 
-export type ConceptEngine = "z_image_turbo" | "minimax_h3";
+export type ConceptEngine = "flux2_dev" | "z_image_turbo" | "minimax_h3";
 
 export const DEFAULT_CONCEPT_ENGINE: ConceptEngine = "z_image_turbo";
 
@@ -68,7 +68,7 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
 }
 
 export function buildConceptId(engine: ConceptEngine = DEFAULT_CONCEPT_ENGINE, index = 0): string {
-  const prefix = engine === "minimax_h3" ? "h3" : "zt";
+  const prefix = engine === "flux2_dev" ? "fx2" : engine === "minimax_h3" ? "h3" : "zt";
   const now = new Date();
   const stamp = [
     now.getFullYear(),
