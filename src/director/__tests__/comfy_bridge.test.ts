@@ -7,6 +7,9 @@ import {
   loadSavedProjectRoot,
   pingBridge,
   pollJobUntilDone,
+  requestEditClipKeyframe,
+  requestExtractLastFrame,
+  requestGenerateClipKeyframe,
   runSerialQueue,
   saveProjectRoot,
 } from "../comfyBridge";
@@ -171,5 +174,76 @@ describe("comfyBridge", () => {
     expect(changed).toBe(2);
     expect(clips[0]).toEqual({ clip_id: "C1", width: 704, height: 1248 });
     expect(clips[1]).toEqual({ clip_id: "C2", width: 704, height: 1248 });
+  });
+
+  it("supports flux2_dev keyframe generation, 4-step keyframe edit, and last-frame extraction", async () => {
+    const calls: Array<{ url: string; body: any }> = [];
+    const mockFetch = (async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url, body });
+      if (url.endsWith("/extract_last_frame")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, keyframe_rel_path: "03_previz/_keyframes/SH01_C02.png" }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          prompt_id: "pid-kf-1",
+          engine: body.engine || "flux2_dev",
+          seed: 42,
+          expected_output_rel_path: "03_previz/_keyframes/SH01_C01.png",
+        }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const kfRes = await requestGenerateClipKeyframe(
+      {
+        project_root: "./proj",
+        clip_id: "SH01_C01",
+        engine: "flux2_dev",
+        prompt: "Sparrow on vermilion roof",
+        width: 576,
+        height: 1024,
+        ref_rel_paths: ["01_assets/hero.png"],
+      },
+      "http://127.0.0.1:8188",
+      mockFetch,
+    );
+    expect(kfRes.prompt_id).toBe("pid-kf-1");
+    expect(calls[0].url).toBe("http://127.0.0.1:8188/director_bridge/generate_clip_keyframe");
+    expect(calls[0].body.engine).toBe("flux2_dev");
+
+    const editRes = await requestEditClipKeyframe(
+      {
+        project_root: "./proj",
+        clip_id: "SH01_C01",
+        prompt: "Add glowing gold feather. Keep everything else unchanged.",
+        prompt_zh: "加上一根发光的金羽",
+        seed: 7,
+      },
+      "http://127.0.0.1:8188",
+      mockFetch,
+    );
+    expect(editRes.prompt_id).toBe("pid-kf-1");
+    expect(calls[1].url).toBe("http://127.0.0.1:8188/director_bridge/edit_clip_keyframe");
+    expect(calls[1].body.clip_id).toBe("SH01_C01");
+
+    const extRes = await requestExtractLastFrame(
+      {
+        project_root: "./proj",
+        source_video_rel_path: "03_previz/SH01_C01.mp4",
+        target_clip_id: "SH01_C02",
+      },
+      "http://127.0.0.1:8188",
+      mockFetch,
+    );
+    expect(extRes.keyframe_rel_path).toBe("03_previz/_keyframes/SH01_C02.png");
+    expect(calls[2].url).toBe("http://127.0.0.1:8188/director_bridge/extract_last_frame");
+    expect(calls[2].body.target_clip_id).toBe("SH01_C02");
   });
 });

@@ -111,6 +111,10 @@
             {{ vp.label }}
           </option>
         </select>
+        <select v-model="keyframeEngine" class="cb-stage-select" aria-label="首帧生成引擎">
+          <option value="flux2_dev">🏆 FLUX.2 首帧 (32B 最高画质)</option>
+          <option value="minimax_h3">🎨 MiniMax-H3 首帧 (6步同源)</option>
+        </select>
         <select v-model="videoEngine" class="cb-stage-select" aria-label="视频生成引擎">
           <option value="minimax_h3">🎬 MiniMax-H3 (多图+音画)</option>
           <option value="wan22_i2v">🎞 Wan 2.2 I2V 14B (电影大片·无声)</option>
@@ -459,8 +463,30 @@
 
           <div class="cb-card-body">
             <div class="cb-media-box video" :class="{ portrait: clip.height > clip.width }">
+              <div
+                v-if="clipVideoUrl(clip.clip_id) && clipKeyframeUrl(clip.clip_id)"
+                class="cb-view-toggle"
+                @pointerdown.stop
+              >
+                <button
+                  type="button"
+                  class="cb-vt-btn"
+                  :class="{ active: effectiveClipViewMode(clip.clip_id) === 'keyframe' }"
+                  @click="setClipViewMode(clip.clip_id, 'keyframe')"
+                >
+                  🖼 首帧
+                </button>
+                <button
+                  type="button"
+                  class="cb-vt-btn"
+                  :class="{ active: effectiveClipViewMode(clip.clip_id) === 'video' }"
+                  @click="setClipViewMode(clip.clip_id, 'video')"
+                >
+                  🎬 视频
+                </button>
+              </div>
               <video
-                v-if="clipVideoUrl(clip.clip_id)"
+                v-if="effectiveClipViewMode(clip.clip_id) === 'video' && clipVideoUrl(clip.clip_id)"
                 :src="clipVideoUrl(clip.clip_id)"
                 controls
                 preload="metadata"
@@ -520,16 +546,37 @@
                 type="button"
                 class="cb-mini-btn accent"
                 :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
-                title="先用本机高精生图模型 M_A 合成一张 100% 比例正确的首帧关键帧，满意后再驱动视频"
+                title="先用旗舰生图模型合成构图与比例 100% 正确的首帧，满意后再驱动视频"
                 @click="onClickGenerateClipKeyframe(clip)"
               >
                 {{
                   runningCardId === `kf:${clip.clip_id}`
                     ? "出首帧..."
                     : clipKeyframeRelPath(clip.clip_id)
-                      ? "🖼 重抽首帧"
-                      : "🖼 生成首帧"
+                      ? "🏆 重抽首帧"
+                      : "🏆 生成首帧"
                 }}
+              </button>
+              <button
+                v-if="prevClipVideoRelPath(clip.clip_id)"
+                type="button"
+                class="cb-mini-btn"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                title="用 FFmpeg 抽取上一镜已渲染视频的最后一帧作为本镜首帧，实现无跳切连贯"
+                @click="onExtractPrevLastFrame(clip)"
+              >
+                {{ runningCardId === `ext:${clip.clip_id}` ? "抽尾帧..." : "⏮ 接上镜尾帧" }}
+              </button>
+              <button
+                v-if="clipKeyframeRelPath(clip.clip_id)"
+                type="button"
+                class="cb-mini-btn"
+                :class="{ accent: editingKfClipId === clip.clip_id }"
+                :disabled="!bridgeOnline || !projectRoot.trim() || !!runningCardId"
+                title="使用 Qwen-Edit 4步极速原地微调当前首帧（自动备份旧版）"
+                @click="toggleEditKeyframeDrawer(clip.clip_id)"
+              >
+                {{ runningCardId === `edkf:${clip.clip_id}` ? "修首帧..." : "✏ 4步修首帧" }}
               </button>
               <button
                 type="button"
@@ -569,6 +616,24 @@
                 @click="onSingleBackfillZh('clip', clip.clip_id)"
               >
                 🌐 译中文
+              </button>
+            </div>
+
+            <div v-if="editingKfClipId === clip.clip_id" class="cb-kf-edit-bar" @pointerdown.stop>
+              <input
+                v-model="editingKfPromptZh"
+                type="text"
+                class="cb-narration-input"
+                placeholder="中文修首帧指令，例如：把麻雀移到屋檐右侧，加上一根发光金羽"
+                @keyup.enter="onRunEditClipKeyframe(clip)"
+              />
+              <button
+                type="button"
+                class="cb-mini-btn primary"
+                :disabled="!editingKfPromptZh.trim() || !!runningCardId"
+                @click="onRunEditClipKeyframe(clip)"
+              >
+                执行
               </button>
             </div>
           </div>
@@ -674,6 +739,8 @@ import {
   pollJobUntilDone,
   requestApproveAsset,
   requestApproveClip,
+  requestEditClipKeyframe,
+  requestExtractLastFrame,
   requestGenerateAsset,
   requestGenerateClip,
   requestGenerateClipKeyframe,
@@ -683,8 +750,14 @@ import {
   runSerialQueue,
   saveProjectRoot,
   scanProjectMedia,
+  type KeyframeEngine,
   type ProjectMediaScan,
 } from "./comfyBridge";
+import {
+  buildOfficialEditUserMessage,
+  getOfficialEditSystemPrompt,
+  sanitizeCompiledPromptForEngine,
+} from "./modelPromptCompiler";
 import { buildScopedManifest } from "./exporter";
 import { clearAssetStale, clearClipStale } from "./pipelineValve";
 import { autoBindClipRefAssets, matchVisualAssetsForClip } from "./preflight";
@@ -753,7 +826,11 @@ export default Vue.extend({
       assetResolution: "2560x1440" as "2560x1440" | "2048x2048" | "1920x1088",
       videoResolutionPresets: VIDEO_RESOLUTION_PRESETS,
       renderStage: "previz" as "previz" | "final" | "ultra",
+      keyframeEngine: "flux2_dev" as KeyframeEngine,
       videoEngine: "minimax_h3" as "minimax_h3" | "wan22_i2v",
+      clipViewMode: {} as Record<string, "keyframe" | "video">,
+      editingKfClipId: "" as string,
+      editingKfPromptZh: "" as string,
       scanning: false as boolean,
       savingProject: false as boolean,
       pickingRootDir: false as boolean,
@@ -1384,6 +1461,7 @@ export default Vue.extend({
           {
             project_root: this.projectRoot.trim(),
             clip_id: clip.clip_id,
+            engine: this.keyframeEngine,
             prompt: `Cinematic still film frame, single frozen moment of the opening shot: ${kfPrompt}`,
             width: clip.width,
             height: clip.height,
@@ -1392,7 +1470,8 @@ export default Vue.extend({
           },
           this.bridgeUrl,
         );
-        this.setNotice(`已提交分镜 ${clip.clip_id} 高精首帧关键帧（M_A），等待本机 3090 Ti 完成...`, "info");
+        const kfEngineLabel = this.keyframeEngine === "flux2_dev" ? "FLUX.2 [dev]" : "MiniMax-H3";
+        this.setNotice(`已提交分镜 ${clip.clip_id} 首帧（${kfEngineLabel}），等待本机 3090 Ti 完成...`, "info");
         const job = await pollJobUntilDone(submitted.prompt_id, {
           baseUrl: this.bridgeUrl,
           shouldAbort: () => this.batchAbortRequested,
@@ -1401,10 +1480,125 @@ export default Vue.extend({
           throw new Error(job.error || "首帧关键帧生成失败");
         }
         await this.onScanProject();
-        this.setNotice(`✓ 分镜 ${clip.clip_id} 首帧已定版！点击「▶ 首帧驱动」即可锁定此构图与比例生成视频`, "ok");
+        this.$set(this.clipViewMode, clip.clip_id, "keyframe");
+        this.setNotice(`✓ 分镜 ${clip.clip_id} 首帧已定版！可点击「✏ 4步修首帧」或「▶ 首帧驱动」出视频`, "ok");
       } catch (err) {
         this.setNotice(`首帧生成失败：${err instanceof Error ? err.message : String(err)}`, "danger");
         throw err;
+      } finally {
+        this.runningCardId = "";
+      }
+    },
+    effectiveClipViewMode(clipId: string): "keyframe" | "video" {
+      const explicit = this.clipViewMode[clipId];
+      if (explicit === "keyframe" && this.clipKeyframeUrl(clipId)) return "keyframe";
+      if (explicit === "video" && this.clipVideoUrl(clipId)) return "video";
+      if (this.clipVideoUrl(clipId)) return "video";
+      return "keyframe";
+    },
+    setClipViewMode(clipId: string, mode: "keyframe" | "video"): void {
+      this.$set(this.clipViewMode, clipId, mode);
+    },
+    prevClipVideoRelPath(clipId: string): string {
+      const idx = this.activeClips.findIndex((c) => c.clip_id === clipId);
+      if (idx <= 0) return "";
+      const prevClip = this.activeClips[idx - 1];
+      if (!prevClip) return "";
+      const entry = this.mediaScan.clips?.[prevClip.clip_id];
+      if (entry?.approved) return entry.approved;
+      if (entry?.candidates && entry.candidates.length > 0) {
+        return entry.candidates[entry.candidates.length - 1];
+      }
+      return "";
+    },
+    toggleEditKeyframeDrawer(clipId: string): void {
+      if (this.editingKfClipId === clipId) {
+        this.editingKfClipId = "";
+        this.editingKfPromptZh = "";
+      } else {
+        this.editingKfClipId = clipId;
+        this.editingKfPromptZh = "";
+      }
+    },
+    async onExtractPrevLastFrame(clip: DirectorClip): Promise<void> {
+      const srcVideo = this.prevClipVideoRelPath(clip.clip_id);
+      if (!srcVideo || !this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `ext:${clip.clip_id}`;
+      try {
+        await requestExtractLastFrame(
+          {
+            project_root: this.projectRoot.trim(),
+            source_video_rel_path: srcVideo,
+            target_clip_id: clip.clip_id,
+          },
+          this.bridgeUrl,
+        );
+        await this.onScanProject();
+        this.$set(this.clipViewMode, clip.clip_id, "keyframe");
+        this.setNotice(`✓ 已抽取上一镜尾帧作为 ${clip.clip_id} 首帧，可直接驱动连续镜头！`, "ok");
+      } catch (err) {
+        this.setNotice(`抽尾帧失败：${err instanceof Error ? err.message : String(err)}`, "danger");
+      } finally {
+        this.runningCardId = "";
+      }
+    },
+    async onRunEditClipKeyframe(clip: DirectorClip): Promise<void> {
+      const rawZh = this.editingKfPromptZh.trim();
+      if (!rawZh || !this.bridgeOnline || !this.projectRoot.trim()) return;
+      this.runningCardId = `edkf:${clip.clip_id}`;
+      try {
+        let compiledPrompt = rawZh;
+        if (this.aiConfig && this.aiConfig.baseUrl && this.aiConfig.model) {
+          try {
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (this.aiConfig.apiKey && this.aiConfig.apiKey.trim()) {
+              headers.Authorization = `Bearer ${this.aiConfig.apiKey.trim()}`;
+            }
+            const resp = await fetch(`${this.aiConfig.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                model: this.aiConfig.model,
+                temperature: 0.4,
+                messages: [
+                  { role: "system", content: getOfficialEditSystemPrompt() },
+                  { role: "user", content: buildOfficialEditUserMessage(rawZh) },
+                ],
+              }),
+            });
+            const data = await resp.json();
+            const rawEn = String(data?.choices?.[0]?.message?.content || "").trim();
+            if (resp.ok && rawEn) {
+              compiledPrompt = sanitizeCompiledPromptForEngine("flux2_dev", rawEn) || rawZh;
+            }
+          } catch {
+            compiledPrompt = rawZh;
+          }
+        }
+        const submitted = await requestEditClipKeyframe(
+          {
+            project_root: this.projectRoot.trim(),
+            clip_id: clip.clip_id,
+            prompt: compiledPrompt,
+            prompt_zh: rawZh,
+          },
+          this.bridgeUrl,
+        );
+        this.setNotice(`正在使用 Qwen-Edit 4步极速微调 ${clip.clip_id} 首帧...`, "info");
+        const job = await pollJobUntilDone(submitted.prompt_id, {
+          baseUrl: this.bridgeUrl,
+          shouldAbort: () => this.batchAbortRequested,
+        });
+        if (job.status === "error") {
+          throw new Error(job.error || "4步修首帧失败");
+        }
+        await this.onScanProject();
+        this.$set(this.clipViewMode, clip.clip_id, "keyframe");
+        this.editingKfClipId = "";
+        this.editingKfPromptZh = "";
+        this.setNotice(`✓ ${clip.clip_id} 首帧微调完成（旧版已自动备份到 _history）！`, "ok");
+      } catch (err) {
+        this.setNotice(`修首帧失败：${err instanceof Error ? err.message : String(err)}`, "danger");
       } finally {
         this.runningCardId = "";
       }
@@ -1568,6 +1762,7 @@ export default Vue.extend({
         if (takes.length > 0) {
           this.$set(this.selectedClipCandidateIdx, clip.clip_id, takes.length - 1);
         }
+        this.$set(this.clipViewMode, clip.clip_id, "video");
         this.setNotice(`分镜 ${clip.clip_id} 抽卡完成（共 ${takes.length || 1} 版）`, "ok");
       } catch (err) {
         this.setNotice(`分镜渲染失败：${err instanceof Error ? err.message : String(err)}`, "danger");
@@ -2563,5 +2758,44 @@ export default Vue.extend({
   color: #6ee7b7;
   border: 1px solid rgba(16, 185, 129, 0.4);
   white-space: nowrap;
+}
+
+.cb-view-toggle {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.cb-vt-btn {
+  padding: 2px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  &.active {
+    background: rgba(56, 189, 248, 0.28);
+    color: #e0f2fe;
+  }
+}
+
+.cb-kf-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(56, 189, 248, 0.35);
 }
 </style>

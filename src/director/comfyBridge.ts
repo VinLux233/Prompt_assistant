@@ -89,15 +89,32 @@ export interface GenerateClipPayload {
   auto_approve?: boolean;
 }
 
+export type KeyframeEngine = "flux2_dev" | "minimax_h3";
+
 export interface GenerateClipKeyframePayload {
   project_root: string;
   clip_id: string;
+  engine?: KeyframeEngine;
   prompt: string;
   width: number;
   height: number;
   seed?: number;
   ref_rel_paths: string[];
   auto_approve?: boolean;
+}
+
+export interface EditClipKeyframePayload {
+  project_root: string;
+  clip_id: string;
+  prompt: string;
+  prompt_zh?: string;
+  seed?: number;
+}
+
+export interface ExtractLastFramePayload {
+  project_root: string;
+  source_video_rel_path: string;
+  target_clip_id: string;
 }
 
 export interface BridgeJobStatus {
@@ -353,9 +370,27 @@ export async function requestGenerateClipKeyframe(
   payload: GenerateClipKeyframePayload,
   baseUrl?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ prompt_id: string; seed: number; expected_output_rel_path: string }> {
+): Promise<{ prompt_id: string; engine?: KeyframeEngine; seed: number; expected_output_rel_path: string }> {
   const base = normalizeBaseUrl(baseUrl);
   return postJson(`${base}/director_bridge/generate_clip_keyframe`, payload, fetchImpl);
+}
+
+export async function requestEditClipKeyframe(
+  payload: EditClipKeyframePayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ prompt_id: string; seed: number; expected_output_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/edit_clip_keyframe`, payload, fetchImpl);
+}
+
+export async function requestExtractLastFrame(
+  payload: ExtractLastFramePayload,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ keyframe_rel_path: string }> {
+  const base = normalizeBaseUrl(baseUrl);
+  return postJson(`${base}/director_bridge/extract_last_frame`, payload, fetchImpl);
 }
 
 export async function requestApproveClipKeyframe(
